@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use genet_host_api::{Asker, ResourceRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::a11y::{
@@ -74,6 +75,8 @@ pub struct SessionSpawnRequest {
     pub http_response: Option<HttpDocumentResponse>,
     pub viewport: (u32, u32),
     pub hidden: bool,
+    #[serde(default)]
+    pub asker: Asker,
 }
 
 impl SessionSpawnRequest {
@@ -87,7 +90,13 @@ impl SessionSpawnRequest {
             http_response: None,
             viewport: (0, 0),
             hidden: false,
+            asker: Asker::default(),
         }
+    }
+
+    pub fn with_asker(mut self, asker: Asker) -> Self {
+        self.asker = asker;
+        self
     }
 
     pub fn with_body(mut self, body: impl Into<String>) -> Self {
@@ -558,22 +567,8 @@ pub struct HostMutationReport {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionDocumentRequest {
-    pub url: String,
-    pub method: String,
-    pub headers: Vec<(String, String)>,
-    pub body: Option<Vec<u8>>,
-    pub cache: String,
-    pub redirect: String,
-    pub mode: String,
-    pub referrer: String,
-    pub referrer_policy: String,
-    pub credentials: String,
-    pub integrity: String,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionEncodedFormSubmission {
-    pub request: SessionDocumentRequest,
+    pub request: ResourceRequest,
     pub target: String,
 }
 pub struct SessionRequestSpawnResult<F> {
@@ -688,7 +683,7 @@ pub trait SessionEngine<F>: Send + Sync {
     fn spawn_request(
         &self,
         _spawn: &SessionSpawnRequest,
-        _request: &SessionDocumentRequest,
+        _request: &ResourceRequest,
     ) -> Result<SessionRequestSpawnResult<F>, SessionError> {
         Err(SessionError::Unsupported("request-aware document construction".into()))
     }
@@ -703,6 +698,8 @@ pub trait DocumentSession<F>: Any {
     fn author_stylesheet_editing(&mut self) -> Option<&mut dyn crate::authoring_stylesheet::AuthorStylesheetEditing> { None }
     fn authoring_reads(&self) -> Option<&dyn crate::authoring_reads::AuthoringReads> { None }
     fn take_encoded_form_submission(&mut self) -> Option<SessionEncodedFormSubmission> { None }
+    fn take_asker(&mut self) -> Option<Asker> { None }
+    fn link_asker_at(&self, _x: f32, _y: f32) -> Option<Asker> { None }
     fn current_address(&self) -> Option<String> { None }
     fn document_capabilities(&self) -> DocumentCapabilities {
         DocumentCapabilities::default()
@@ -1301,10 +1298,8 @@ mod tests {
         _request: &SessionSpawnRequest,
         _bytes: &[u8],
     ) -> Result<(), SessionError> {
-        let request = SessionDocumentRequest { url: _request.address.clone(), method: "POST".into(),
-            headers: vec![], body: Some(_bytes.to_vec()), cache: "default".into(), redirect: "follow".into(),
-            mode: "navigate".into(), referrer: String::new(), referrer_policy: String::new(),
-            credentials: "include".into(), integrity: String::new() };
+        let request = ResourceRequest { method: "POST".into(), body: Some(_bytes.to_vec()),
+            ..Asker::default().request(&_request.address, genet_host_api::Destination::Document) };
         _engine.spawn_request(_request, &request).map(|_| ())
     }
     #[test]
@@ -1358,7 +1353,8 @@ mod tests {
     fn phase_c_t5_api_legacy_spawn_unicode_body() {
         let request = SessionSpawnRequest { address: "https://forms.test/".into(),
             body: Some("café".into()), content_type: Some("text/html".into()),
-            body_bytes: None, source_revision: None, http_response: None, viewport: (320, 240), hidden: false };
+            body_bytes: None, source_revision: None, http_response: None, viewport: (320, 240), hidden: false,
+            asker: Default::default() };
         assert_eq!(request.body.as_deref(), Some("café"));
         assert_eq!(request.body_bytes(), Some("café".as_bytes()));
         assert_eq!(SessionSpawnRequest::new("a").with_body("café").body, request.body);

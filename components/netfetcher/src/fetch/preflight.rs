@@ -1,23 +1,22 @@
 use url::Url;
 
-use crate::FetchContext;
 use crate::cors;
 use crate::referrer;
-use crate::request::{Credentials, Method, ReferrerPolicy};
+use crate::request::Method;
 use crate::transport::WireRequest;
+use crate::{FetchContext, Request};
 
 use super::USER_AGENT;
+use super::metadata::metadata_headers;
 
 pub(super) async fn run_preflight(
     cx: &FetchContext,
+    request: &Request,
     target: &Url,
-    origin: Option<&url::Origin>,
     method: &Method,
     requested_headers: &[String],
-    credentials: Credentials,
-    referrer: Option<&Url>,
-    referrer_policy: ReferrerPolicy,
 ) -> Option<u64> {
+    let origin = request.origin.as_ref();
     let mut headers = vec![
         ("accept".to_owned(), "*/*".to_owned()),
         ("user-agent".to_owned(), USER_AGENT.to_owned()),
@@ -29,11 +28,12 @@ pub(super) async fn run_preflight(
     if let Some(o) = origin {
         headers.push(("origin".to_owned(), o.ascii_serialization()));
     }
-    if let Some(r) = referrer {
-        if let Some(value) = referrer::referrer_header(r, target, referrer_policy) {
+    if let Some(r) = &request.referrer {
+        if let Some(value) = referrer::referrer_header(r, target, request.referrer_policy) {
             headers.push(("referer".to_owned(), value.to_string()));
         }
     }
+    headers.extend(metadata_headers(request, std::slice::from_ref(target)));
     if !requested_headers.is_empty() {
         headers.push((
             "access-control-request-headers".to_owned(),
@@ -54,5 +54,11 @@ pub(super) async fn run_preflight(
     if !(200..300).contains(&raw.status) {
         return None;
     }
-    cors::preflight_verdict(origin, credentials, method, requested_headers, &raw.headers)
+    cors::preflight_verdict(
+        origin,
+        request.credentials,
+        method,
+        requested_headers,
+        &raw.headers,
+    )
 }

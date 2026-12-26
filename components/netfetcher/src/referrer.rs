@@ -7,64 +7,7 @@ pub(crate) fn referrer_header(
     target: &Url,
     policy: ReferrerPolicy,
 ) -> Option<String> {
-    use ReferrerPolicy::*;
-    if !matches!(referrer.scheme(), "http" | "https") {
-        return None;
-    }
-    let policy = match policy {
-        Empty => StrictOriginWhenCrossOrigin,
-        other => other,
-    };
-    if matches!(policy, NoReferrer) {
-        return None;
-    }
-    let same_origin = referrer.origin() == target.origin();
-    let downgrade = is_secure(referrer) && !is_secure(target);
-    let origin = || origin_referrer(referrer);
-    let full = || {
-        let stripped = strip_referrer(referrer);
-        if stripped.len() > MAX_REFERRER_LEN {
-            origin()
-        } else {
-            stripped
-        }
-    };
-    match policy {
-        UnsafeUrl => Some(full()),
-        NoReferrerWhenDowngrade => (!downgrade).then(full),
-        Origin => Some(origin()),
-        SameOrigin => same_origin.then(full),
-        StrictOrigin => (!downgrade).then(origin),
-        OriginWhenCrossOrigin => Some(if same_origin { full() } else { origin() }),
-        StrictOriginWhenCrossOrigin => {
-            if same_origin {
-                Some(full())
-            } else if downgrade {
-                None
-            } else {
-                Some(origin())
-            }
-        },
-        Empty | NoReferrer => None,
-    }
-}
-
-const MAX_REFERRER_LEN: usize = 4096;
-
-fn is_secure(u: &Url) -> bool {
-    matches!(u.scheme(), "https" | "wss")
-}
-
-fn strip_referrer(u: &Url) -> String {
-    let mut u = u.clone();
-    u.set_fragment(None);
-    let _ = u.set_username("");
-    let _ = u.set_password(None);
-    u.to_string()
-}
-
-fn origin_referrer(u: &Url) -> String {
-    format!("{}/", u.origin().ascii_serialization())
+    genet_host_api::referrer::shown(referrer, target, policy.as_str())
 }
 
 pub(crate) fn parse_policy(token: &str) -> Option<ReferrerPolicy> {

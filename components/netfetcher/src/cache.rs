@@ -88,7 +88,11 @@ pub(crate) fn registrable<Name: AsRef<str>>(host: &url::Host<Name>) -> String {
     match host {
         url::Host::Domain(name) => {
             let name = name.as_ref();
-            psl::domain_str(name).unwrap_or(name).to_ascii_lowercase()
+            let mut domain = psl::domain_str(name).unwrap_or(name).to_ascii_lowercase();
+            if name.ends_with('.') && !domain.ends_with('.') {
+                domain.push('.');
+            }
+            domain
         },
         url::Host::Ipv4(address) => address.to_string(),
         url::Host::Ipv6(address) => format!("[{address}]"),

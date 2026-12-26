@@ -19,6 +19,7 @@ pub struct Response {
     pub internal: Option<Internal>,
     pub filtered: Option<Url>,
     pub unreached: Option<WireError>,
+    pub(crate) referrer: Option<Url>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +54,15 @@ impl Response {
             internal: None,
             filtered: None,
             unreached: None,
+            referrer: None,
         }
+    }
+
+    pub fn shown_referrer(&self) -> String {
+        self.referrer
+            .as_ref()
+            .map(Url::to_string)
+            .unwrap_or_default()
     }
 
     pub fn network_error() -> Self {

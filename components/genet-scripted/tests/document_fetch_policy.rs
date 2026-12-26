@@ -3,8 +3,8 @@
 use std::sync::{Arc, Mutex};
 
 use genet_host_api::{
-    DocumentFetchKind, DocumentFetchResult, ResourceFetchResponse, ResourceFetcher,
-    ResourceRequest, ResourceResponse,
+    Asker, Destination, DocumentFetchKind, DocumentFetchResult, ResourceFetchResponse,
+    ResourceFetcher, ResourceRequest, ResourceResponse,
 };
 use genet_scripted::LiveryScriptedDocument;
 use script_engine_api::ScriptEngine;
@@ -41,6 +41,7 @@ fn response(url: &str, bytes: &[u8]) -> ResourceFetchResponse {
         ],
         response_type: "basic".into(),
         redirected: false,
+        referrer: None,
     }
 }
 
@@ -92,7 +93,10 @@ fn product_document_policy<E: ScriptEngine>() {
     let requests = host.documents.lock().unwrap();
     assert_eq!(requests.len(), 3);
     assert_eq!(requests[0].0, DocumentFetchKind::TopLevel);
-    assert!(requests[0].1.is_plain_get());
+    assert_eq!(
+        requests[0].1,
+        Asker::default().request("https://site.test/start", Destination::Document)
+    );
     for (path, policy) in [("child", "unsafe-url"), ("dynamic", "no-referrer")] {
         let (_, request) = requests
             .iter()

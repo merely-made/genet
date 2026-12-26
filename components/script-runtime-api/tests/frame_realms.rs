@@ -2,7 +2,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
-    FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,
+    DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime,
+    ScriptResourceLoader,
 };
 
 struct Documents;
@@ -318,8 +319,8 @@ fn eager_iframe_carries_document_policy<E: ScriptEngine>() {
     struct Requests(Rc<RefCell<Vec<FetchRequest>>>);
 
     impl FetchHandler for Requests {
-        fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
-            Some(self.fetch(request))
+        fn fetch_document(&self, request: FetchRequest) -> Option<DocumentAnswer> {
+            Some(self.fetch(request).into())
         }
 
         fn fetch(&self, request: FetchRequest) -> FetchOutcome {
@@ -378,7 +379,22 @@ fn eager_iframe_carries_document_policy<E: ScriptEngine>() {
     drain(&mut runtime);
     let requests = requests.0.borrow();
     let navigations: Vec<_> = requests.iter().filter(|r| r.mode == "navigate").collect();
-    assert_eq!(navigations.len(), 2);
+    assert_eq!(navigations.len(), 4);
+    let nested = navigations
+        .iter()
+        .filter(|r| r.url == "https://parent.test/nested");
+    let mut parents: Vec<_> = nested
+        .inspect(|r| assert_eq!(r.referrer_policy, "same-origin"))
+        .map(|r| r.referrer.as_str())
+        .collect();
+    parents.sort_unstable();
+    assert_eq!(
+        parents,
+        [
+            "https://parent.test/assets/dynamic",
+            "https://parent.test/assets/parser"
+        ]
+    );
     for (path, policy) in [("parser", "no-referrer"), ("dynamic", "origin")] {
         let request = navigations
             .iter()
@@ -391,7 +407,7 @@ fn eager_iframe_carries_document_policy<E: ScriptEngine>() {
         assert!(request.block_all_mixed_content);
     }
     let probes: Vec<_> = requests.iter().filter(|r| r.url.ends_with("/probe")).collect();
-    assert_eq!(probes.len(), 2);
+    assert_eq!(probes.len(), 4);
     assert!(probes.iter().all(|r| r.referrer_policy == "same-origin"));
     check(&mut runtime, "loadedFrames === 2 && dynamicLoads === 1");
 }
@@ -399,8 +415,8 @@ fn eager_iframe_carries_document_policy<E: ScriptEngine>() {
 fn eager_iframe_failure_does_not_fall_back_to_url_loader<E: ScriptEngine>() {
     struct FailedRequest;
     impl FetchHandler for FailedRequest {
-        fn fetch_iframe(&self, _: FetchRequest) -> Option<FetchOutcome> {
-            Some(FetchOutcome::network_error())
+        fn fetch_document(&self, _: FetchRequest) -> Option<DocumentAnswer> {
+            Some(FetchOutcome::network_error().into())
         }
     }
 

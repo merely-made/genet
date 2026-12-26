@@ -8,7 +8,7 @@ use document_session_api::session_engine::{
     DocumentZoomState, SessionButtonState, SessionClick, SessionCursor, SessionEffect,
     SessionEngine, SessionError, SessionFocusDirection, SessionFormMethod, SessionFormSubmission,
     SessionIme, SessionKey, SessionLink, SessionModifiers, SessionScrollKey, SessionSpawnRequest,
-    SessionTextTarget, SessionDocumentRequest, SessionEncodedFormSubmission, SessionRequestSpawnResult,
+    SessionTextTarget, SessionEncodedFormSubmission, SessionRequestSpawnResult,
     SessionInput, SessionInputResult, dispatch_session_input,
 };
 use document_session_api::{
@@ -37,6 +37,7 @@ use netrender::Scene;
 
 use super::*;
 
+mod askers;
 mod author_sheets;
 mod page_defaults;
 mod authoring_reads;
@@ -220,18 +221,18 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
         let navigation = genet_livery::NavigationFragment::parse(&request.address);
         let requested_resource = navigation.resource_url.as_str();
-        let source_response = match &request.body {
-            Some(body) => ResourceResponse {
+        let (source_response, headers) = match &request.body {
+            Some(body) => (ResourceResponse {
                 final_url: request.address.clone(),
                 content_type: request
                     .content_type
                     .clone()
                     .or_else(|| Some("text/html".to_string())),
                 bytes: if request.source_revision.is_some() { request.body_bytes().unwrap_or_default() } else { body.as_bytes() }.to_vec(),
-            },
-            None => self
-                .fetcher
-                .fetch_response(requested_resource)
+            }, policy_headers(request)),
+            None => request
+                .asker
+                .open(&self.fetcher, requested_resource)
                 .ok_or_else(|| {
                     SessionError::SpawnFailed(format!("could not load {requested_resource}"))
                 })?,
@@ -260,12 +261,11 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
         };
         let navigation = genet_livery::NavigationFragment::parse(&redirected_navigation_address(
             &request.address, &source_response.final_url));
-        let headers = request.http_response.as_ref().map_or(&[][..], |response| response.policy_headers());
         let page = PageContext::visited(base_resource)
-            .with_referrer_policy(document_referrer_policy(headers, &decoded.source));
-        self.spawn_livery_document(request, dom, page, source_response, navigation)
+            .with_referrer_policy(document_referrer_policy(&headers, &decoded.source));
+        self.spawn_livery_document(request, dom, page, source_response, navigation, headers)
     }
-    fn spawn_request(&self, spawn: &SessionSpawnRequest, request: &SessionDocumentRequest)
+    fn spawn_request(&self, spawn: &SessionSpawnRequest, request: &genet_host_api::ResourceRequest)
         -> Result<SessionRequestSpawnResult<Scene>, SessionError> {
         self.spawn_document_request(spawn, request)
     }
@@ -307,6 +307,14 @@ fn collect_ids_with_prefix<D: LayoutDom>(
 }
 
 #[cfg(feature = "livery")]
+fn policy_headers(request: &SessionSpawnRequest) -> Vec<(String, String)> {
+    request
+        .http_response
+        .as_ref()
+        .map_or_else(Vec::new, |response| response.policy_headers().to_vec())
+}
+
+#[cfg(feature = "livery")]
 pub(super) fn document_referrer_policy(headers: &[(String, String)], source: &str) -> &'static str {
     let metas = genet_scripted_dom::meta_keywords(source, "referrer");
     referrer_policy::of_document(headers, metas.iter().map(String::as_str))
@@ -314,21 +322,13 @@ pub(super) fn document_referrer_policy(headers: &[(String, String)], source: &st
 
 #[cfg(feature = "livery")]
 impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
-    pub fn spawn_document_request(&self, spawn: &SessionSpawnRequest, request: &SessionDocumentRequest)
+    pub fn spawn_document_request(&self, spawn: &SessionSpawnRequest, request: &genet_host_api::ResourceRequest)
         -> Result<SessionRequestSpawnResult<Scene>, SessionError>
     {
         if spawn.body.is_some() || spawn.address != request.url {
             return Err(SessionError::Unsupported("request spawn address or Unicode source mismatch".into()));
         }
-        let transport = genet_host_api::ResourceRequest {
-            method: request.method.clone(), headers: request.headers.clone(),
-            body: request.body.clone(), cache: request.cache.clone(), redirect: request.redirect.clone(),
-            mode: request.mode.clone(), referrer: request.referrer.clone(),
-            referrer_policy: request.referrer_policy.clone(), credentials: request.credentials.clone(),
-            integrity: request.integrity.clone(),
-            ..genet_host_api::ResourceRequest::plain_get(request.url.clone())
-        };
-        let response = self.fetcher.fetch_request(&transport)
+        let response = self.fetcher.fetch_request(request)
             .ok_or_else(|| SessionError::SpawnFailed(format!("could not load {}", request.url)))?;
         if matches!(response.status, 0 | 204 | 205)
             || !matches!(response.response_type.as_str(), "basic" | "cors" | "default") {
@@ -345,7 +345,7 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
             genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, self.decode_options);
         let page = PageContext::visited(base_resource)
             .with_referrer_policy(document_referrer_policy(&headers, &decoded.source));
-        let session = self.spawn_livery_document(spawn, dom, page, source_response, navigation)?;
+        let session = self.spawn_livery_document(spawn, dom, page, source_response, navigation, headers)?;
         Ok(SessionRequestSpawnResult { session, navigation_address })
     }
 
@@ -356,6 +356,7 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
         page: PageContext,
         source_response: ResourceResponse,
         navigation: genet_livery::NavigationFragment,
+        policy_headers: Vec<(String, String)>,
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
         let fetcher = PageFetcher::new(&self.fetcher as &dyn ResourceFetcher, page);
         let (resources, snapshot) = ResolvedDocumentResources::resolve_with_limits_and_snapshot(
@@ -364,7 +365,7 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
             &fetcher,
             self.resource_limits,
         );
-        self.spawn_livery_document_with_resources(
+        let mut session = self.spawn_livery_document_with_resources(
             request,
             dom,
             source_response,
@@ -372,7 +373,9 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
             resources,
             snapshot,
             Some(&fetcher),
-        )
+        )?;
+        session.policy_headers = policy_headers;
+        Ok(session)
     }
 }
 
@@ -398,7 +401,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             &request.address,
             &source_response.final_url,
         ));
-        self.spawn_livery_document_with_resources(
+        let mut session = self.spawn_livery_document_with_resources(
             request,
             dom,
             source_response,
@@ -406,7 +409,9 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             resources,
             snapshot,
             None,
-        )
+        )?;
+        session.policy_headers = policy_headers(request);
+        Ok(session)
     }
 
     fn spawn_livery_document_with_resources(
@@ -418,7 +423,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         resources: ResolvedDocumentResources,
         snapshot: ResourceResponseSnapshot,
         fetcher: Option<&PageFetcher<'_, dyn ResourceFetcher + '_>>,
-    ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
+    ) -> Result<Box<LiveryDocumentSession>, SessionError> {
         let encoding = dom.document_encoding(dom.document()).unwrap_or_default();
         let decode_options = dom.html_decode_options();
         let source_mount = (request.body_bytes() == Some(source_response.bytes.as_slice()))
@@ -505,6 +510,8 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             pressed_submit: None,
             pressed_target: None,
             pending_submission: None,
+            asker: None,
+            policy_headers: Vec::new(),
             latest_submission: None,
             validation_message_catalog: self.validation_message_catalog.clone(),
             validation_notice: RefCell::new(None),
@@ -608,6 +615,8 @@ pub struct LiveryDocumentSession {
     pressed_submit: Option<genet_scripted_dom::NodeId>,
     pressed_target: Option<genet_scripted_dom::NodeId>,
     pending_submission: Option<SessionEncodedFormSubmission>,
+    asker: Option<genet_host_api::Asker>,
+    policy_headers: Vec<(String, String)>,
     latest_submission: Option<SessionFormSubmission>,
     validation_message_catalog: genet_scripted_dom::ValidationMessageCatalog,
     validation_notice: RefCell<Option<NativeValidationNotice>>,
@@ -1216,7 +1225,7 @@ impl LiveryDocumentSession {
         self.activate_hit(x, y);
         let click = self.doc.click_at(x, y);
         self.show_focus();
-        self.resolve_click(click, submit)
+        self.resolve_click(hit, click, submit)
     }
 
     fn click_default(&mut self, target: genet_scripted_dom::NodeId, submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>) -> SessionClick {
@@ -1224,16 +1233,24 @@ impl LiveryDocumentSession {
         self.activate_node(Some(target));
         let click = self.doc.click_on_node(target);
         self.show_focus();
-        self.resolve_click(click, submit)
+        self.resolve_click(Some(target), click, submit)
     }
 
-    fn resolve_click(&mut self, click: genet_livery::ClickOutcome, submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>) -> SessionClick {
+    fn resolve_click(
+        &mut self,
+        clicked: Option<genet_scripted_dom::NodeId>,
+        click: genet_livery::ClickOutcome,
+        submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>,
+    ) -> SessionClick {
         match click {
             genet_livery::ClickOutcome::None => SessionClick::Miss,
             genet_livery::ClickOutcome::Focused | genet_livery::ClickOutcome::Scrolled => {
                 submit.map_or(SessionClick::Handled, |(submit, position)| self.submit_click(submit, position))
             },
-            genet_livery::ClickOutcome::Navigate(href) => SessionClick::Navigate(href),
+            genet_livery::ClickOutcome::Navigate(href) => {
+                self.asker = clicked.and_then(|clicked| self.asker_of_link(clicked));
+                SessionClick::Navigate(href)
+            },
         }
     }
 
@@ -1380,14 +1397,14 @@ impl LiveryDocumentSession {
             url.set_query(Some(std::str::from_utf8(&bytes).expect("ASCII form query")));
             (None, Vec::new())
         };
-        let referrer_policy = if self.attribute(form, "rel").is_some_and(|rel|
-            rel.split_ascii_whitespace().any(|v| v.eq_ignore_ascii_case("noreferrer"))) {
-            "no-referrer"
-        } else { "" };
-        let request = SessionDocumentRequest { url: url.to_string(), method: if post { "POST" } else { "GET" }.into(),
-            headers, body, cache: "default".into(), redirect: "follow".into(), mode: "navigate".into(),
-            referrer: self.address.clone(), referrer_policy: referrer_policy.into(),
-            credentials: "include".into(), integrity: String::new() };
+        let asker = genet_host_api::Asker::link(&self.page(), self.attribute(form, "rel"), None);
+        let request = genet_host_api::ResourceRequest {
+            method: if post { "POST" } else { "GET" }.into(),
+            headers,
+            body,
+            ..asker.request(url, genet_host_api::Destination::Document)
+        };
+        self.asker = Some(asker);
         self.active_form = Some(form);
         self.latest_submission = Some(legacy);
         self.pending_submission = Some(SessionEncodedFormSubmission { request, target });
@@ -1575,10 +1592,17 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
     fn input(&mut self, input: SessionInput) -> SessionInputResult {
         self.pending_submission = None;
         self.latest_submission = None;
+        self.asker = None;
         dispatch_session_input(self, input)
     }
     fn take_encoded_form_submission(&mut self) -> Option<SessionEncodedFormSubmission> {
         self.pending_submission.take()
+    }
+    fn take_asker(&mut self) -> Option<genet_host_api::Asker> {
+        self.asker.take()
+    }
+    fn link_asker_at(&self, x: f32, y: f32) -> Option<genet_host_api::Asker> {
+        self.asker_of_link(self.doc.hit_test(x, y)?)
     }
     fn current_address(&self) -> Option<String> { Some(self.address.clone()) }
 

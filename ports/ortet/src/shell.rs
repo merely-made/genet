@@ -113,7 +113,9 @@ impl SessionDriver<'_> {
     fn navigate(&mut self, target: &str) -> DriverOutcome {
         let resolved = resolve_href(self.address, target);
         if resolved == *self.address { return DriverOutcome::default(); }
-        let request = SessionSpawnRequest::new(&resolved).with_viewport(self.viewport.0, self.viewport.1);
+        let request = SessionSpawnRequest::new(&resolved)
+            .with_viewport(self.viewport.0, self.viewport.1)
+            .with_asker(self.session.take_asker().unwrap_or_default());
         match self.engine.spawn(&request) {
             Ok(session) => self.install(session, resolved),
             Err(error) => DriverOutcome { declined: true, error: Some(error.to_string()), ..Default::default() },
@@ -1647,10 +1649,7 @@ mod tests {
         fn take_encoded_form_submission(&mut self)->Option<document_session_api::SessionEncodedFormSubmission> {
             self.log.lock().unwrap().push("take-encoded".into());
             self.encoded.take().map(|r| document_session_api::SessionEncodedFormSubmission {
-                target: String::new(), request: document_session_api::SessionDocumentRequest {
-                    url:r.url,method:r.method,headers:r.headers,body:r.body,cache:r.cache,redirect:r.redirect,
-                    mode:r.mode,referrer:r.referrer,referrer_policy:r.referrer_policy,credentials:r.credentials,integrity:r.integrity,
-                }
+                target: String::new(), request: r,
             })
         }
         fn links(&self)->Vec<document_session_api::SessionLink> {vec![]}
@@ -1666,7 +1665,7 @@ mod tests {
             Ok(Box::new(T5ShellSession { marker:"NEW".into(),projected:Some(self.reply.final_address.clone()),pending_projection:None,
                 effects:Default::default(),encoded:None,log:self.log.clone() }))
         }
-        fn spawn_request(&self,_spawn:&SessionSpawnRequest,_request:&document_session_api::SessionDocumentRequest)
+        fn spawn_request(&self,_spawn:&SessionSpawnRequest,_request:&genet_host_api::ResourceRequest)
             ->Result<document_session_api::SessionRequestSpawnResult<Scene>,document_session_api::SessionError> {
             self.log.lock().unwrap().push(format!("rich:{}",self.id));
             if self.reply.fail {return Err(document_session_api::SessionError::SpawnFailed("fixture network failure".into()));}

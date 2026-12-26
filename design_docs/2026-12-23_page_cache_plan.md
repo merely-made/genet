@@ -221,10 +221,6 @@ mode, with every lost pass explained:
 - `Clear-Site-Data` for `"storage"` and `"executionContexts"` isn't acted on. Page storage
   belongs to the script runtime, and netfetcher has no way to reach it. `"clientHints"`
   has nothing to clear.
-- When a frame navigates, the request doesn't say who asked, and it counts as a page visit:
-  it uses its own part of the cache and first-party cookies (`queue_navigation` and
-  `perform_navigation` in `script-runtime-api/frames.rs`). Only the first load of a frame
-  names its page. `document.referrer` is always empty.
 - `Refresh` headers and `<meta http-equiv="refresh">` do nothing in frames, so 54 subtests
   of `referrer-policy/generic` can't pass yet.
 - A page's referrer policy follows its first `<meta name="referrer">`, not the one added or
@@ -234,10 +230,10 @@ mode, with every lost pass explained:
   canvas (not checked).
 - Connections aren't split by visited site, as the standard asks for next to the cache.
 - Not built: keeping 206 answers, `No-Vary-Search`, `stale-while-revalidate`.
-- A page opened from a link names no page it came from. It sends no `Referer`, and
-  `SameSite=Strict` cookies go along although the link was on another site.
-- No `Sec-Fetch-*` headers are sent. `Sec-Fetch-Site: none` stands for an address a person
-  typed, so it would be wrong for a followed link until the point above is solved.
+- Closed 2026-12-26 by
+  [F13](2026-10-20_fetch_request_security_plan.md#f13-every-page-load-counted-as-typed-by-the-person-2026-12-26)
+  of the fetch plan: a page opened from a link, a form or a navigating frame named no page it
+  came from, `document.referrer` was empty, and no `Sec-Fetch-*` headers were sent.
 
 ## Progress
 

@@ -64,7 +64,7 @@ impl PageContext {
 
     pub fn request(&self, url: impl Into<String>, destination: Destination) -> ResourceRequest {
         let (mode, credentials) = match destination {
-            Destination::Iframe => ("navigate", "include"),
+            Destination::Document | Destination::Iframe => ("navigate", "include"),
             Destination::Font => ("cors", "same-origin"),
             _ => ("no-cors", "include"),
         };

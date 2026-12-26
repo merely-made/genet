@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use genet_host_api::Asker;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BrowsingContextId {
     index: u32,
@@ -169,6 +171,7 @@ pub struct HistoryEntry {
     pub state: Option<String>,
     pub title: Option<String>,
     pub document: u64,
+    pub asker: Asker,
 }
 
 impl HistoryEntry {
@@ -178,6 +181,7 @@ impl HistoryEntry {
             state: None,
             title: None,
             document: 0,
+            asker: Asker::default(),
         }
     }
 
@@ -277,6 +281,7 @@ pub struct ActiveDocument {
     pub url: String,
     pub origin: Origin,
     pub initial_about_blank: bool,
+    pub asker: Asker,
 }
 
 impl ActiveDocument {
@@ -285,6 +290,7 @@ impl ActiveDocument {
             url: "about:blank".to_owned(),
             origin,
             initial_about_blank: true,
+            asker: Asker::default(),
         }
     }
 }
@@ -361,8 +367,21 @@ impl BrowsingContext {
         self.document_serial
     }
 
-    pub fn navigate_with(&mut self, document: ActiveDocument, replace: bool) {
+    pub fn set_asker(&mut self, asker: Asker) {
+        self.document.asker = asker;
+    }
+
+    fn leave_document(&mut self) {
+        for entry in &mut self.history.entries {
+            if entry.document == self.document_serial {
+                entry.asker.clone_from(&self.document.asker);
+            }
+        }
         self.document_serial += 1;
+    }
+
+    pub fn navigate_with(&mut self, document: ActiveDocument, replace: bool) {
+        self.leave_document();
         let entry = HistoryEntry::for_url(document.url.clone()).in_document(self.document_serial);
         if replace || self.document.initial_about_blank {
             self.history.replace(entry);
@@ -374,7 +393,7 @@ impl BrowsingContext {
 
     pub fn activate_traversed_document(&mut self, document: ActiveDocument) {
         let old_serial = self.history.current().document;
-        self.document_serial += 1;
+        self.leave_document();
         for entry in &mut self.history.entries {
             if entry.document == old_serial {
                 entry.document = self.document_serial;
@@ -431,6 +450,7 @@ impl BrowsingContextTree {
                 url: url.clone(),
                 origin,
                 initial_about_blank: false,
+                asker: Asker::default(),
             },
             history: SessionHistory::new(HistoryEntry::for_url(url)),
             sandbox: SandboxFlags::NONE,
@@ -813,6 +833,7 @@ mod tests {
             url: "https://example.com/a.html".into(),
             origin: origin.clone(),
             initial_about_blank: false,
+            asker: Asker::default(),
         });
         assert_eq!(context.history().len(), 1);
         assert_eq!(
@@ -823,9 +844,40 @@ mod tests {
             url: "https://example.com/b.html".into(),
             origin,
             initial_about_blank: false,
+            asker: Asker::default(),
         });
         assert_eq!(context.history().len(), 2);
         assert_eq!(context.history().index(), 1);
+    }
+
+    #[test]
+    fn an_entry_remembers_who_asked_for_its_document() {
+        let mut tree = BrowsingContextTree::new("https://example.com/a");
+        let top = tree.top();
+        let asker = |origin: &str| Asker {
+            origin: origin.into(),
+            ..Asker::default()
+        };
+        let page = |url: &str, from: &str| ActiveDocument {
+            url: url.into(),
+            origin: Origin::of_url(url, 0),
+            initial_about_blank: false,
+            asker: asker(from),
+        };
+        let context = tree.get_mut(top).unwrap();
+        context.set_asker(asker("first"));
+        let pushed = HistoryEntry::for_url("https://example.com/a?2");
+        context.history_mut().push(pushed.in_document(0));
+        context.navigate_with(page("https://example.com/b", "second"), false);
+        let askers = |context: &BrowsingContext| -> Vec<String> {
+            let entries = context.history().entries().iter();
+            entries.map(|entry| entry.asker.origin.clone()).collect()
+        };
+        assert_eq!(askers(context), ["first", "first", ""]);
+        context.history_mut().go(-1);
+        context.activate_traversed_document(page("https://example.com/a?2", "first"));
+        assert_eq!(askers(context), ["first", "first", "second"]);
+        assert_eq!(context.document().asker.origin, "first");
     }
 
     #[test]
@@ -842,19 +894,15 @@ mod tests {
         assert_eq!(history.index(), 0);
         assert!(history.can_go(2));
         history.push(HistoryEntry {
-            url: "https://example.com/a".into(),
             state: Some("{\"n\":1}".into()),
-            title: None,
-            document: 0,
+            ..HistoryEntry::for_url("https://example.com/a")
         });
         assert_eq!(history.len(), 2);
         assert_eq!(history.index(), 1);
         assert_eq!(history.current().state.as_deref(), Some("{\"n\":1}"));
         history.replace(HistoryEntry {
-            url: "https://example.com/a".into(),
             state: Some("{\"n\":2}".into()),
-            title: None,
-            document: 0,
+            ..HistoryEntry::for_url("https://example.com/a")
         });
         assert_eq!(history.len(), 2);
         assert_eq!(history.current().state.as_deref(), Some("{\"n\":2}"));

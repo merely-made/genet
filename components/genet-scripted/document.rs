@@ -276,8 +276,9 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             Some((res, frag)) => (res, (!frag.is_empty()).then(|| frag.to_string())),
             None => (url, None),
         };
-        let response = fetcher
-            .fetch_response(resource)
+        let (response, _) = options
+            .asker
+            .open(fetcher, resource)
             .ok_or_else(|| format!("could not load {resource}"))?;
         let decoded = genet_scripted_dom::html_encoding::decode_html_document(
             &response.bytes,
@@ -375,6 +376,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         rt.set_html_decode_options(decode_options);
         if let Some((_, base)) = loader {
             let _ = rt.set_base_url(&crate::document_url(base));
+            rt.set_asker(options.asker);
         }
         if let Some(cookies) = cookies {
             rt.set_cookie_provider(cookies);
@@ -728,38 +730,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     {
         let navigation = NavigationFragment::parse(url);
         let fetcher = ScriptResourceBridge::new_with_generation(fetcher, wake, generation);
-        let request = genet_host_api::ResourceRequest::plain_get(&navigation.resource_url);
-        let (response, response_headers) =
-            match fetcher.fetch_document(&request, genet_host_api::DocumentFetchKind::TopLevel) {
-                genet_host_api::DocumentFetchResult::Unsupported => (
-                    fetcher
-                        .fetch_response(&navigation.resource_url)
-                        .ok_or_else(|| format!("could not load {}", navigation.resource_url))?,
-                    Vec::new(),
-                ),
-                genet_host_api::DocumentFetchResult::Response(mut response) => {
-                    if matches!(response.status, 204 | 205)
-                        || matches!(
-                            response.response_type.as_str(),
-                            "opaque" | "opaqueredirect" | "error"
-                        )
-                    {
-                        return Err(format!("could not load {}", navigation.resource_url));
-                    }
-                    if response.content_type.is_none() {
-                        response.content_type = response
-                            .headers
-                            .iter()
-                            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
-                            .map(|(_, value)| value.clone());
-                    }
-                    let headers = std::mem::take(&mut response.headers);
-                    (response.into_legacy_response(), headers)
-                },
-                genet_host_api::DocumentFetchResult::Failed => {
-                    return Err(format!("could not load {}", navigation.resource_url));
-                },
-            };
+        let (response, response_headers) = options
+            .asker
+            .open(&fetcher, &navigation.resource_url)
+            .ok_or_else(|| format!("could not load {}", navigation.resource_url))?;
         let decoded = genet_scripted_dom::html_encoding::decode_html_document(
             &response.bytes,
             response.content_type.as_deref(),
@@ -958,6 +932,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             worker_wake.notify_worker_for(generation)
         }));
         let _ = rt.set_base_url(&crate::document_url(base_url));
+        rt.set_asker(options.asker);
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
@@ -1500,6 +1475,14 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
     pub fn click_target_at(&self, x: f32, y: f32) -> Option<NodeId> {
         self.cssom.activation_target_at(&self.rt, x, y)
+    }
+
+    pub fn take_link_asker(&mut self) -> Option<genet_host_api::Asker> {
+        self.rt.take_link_asker()
+    }
+
+    pub fn link_asker_at(&self, x: f32, y: f32) -> Option<genet_host_api::Asker> {
+        self.rt.asker_of_link_around(self.click_target_at(x, y)?)
     }
 
     pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {

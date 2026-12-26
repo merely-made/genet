@@ -20,6 +20,7 @@ pub struct Request {
     pub integrity: String,
     pub upgrade_insecure_requests: bool,
     pub block_all_mixed_content: bool,
+    pub user_activation: bool,
 }
 
 impl Request {
@@ -100,6 +101,7 @@ impl Request {
         request.integrity = host.integrity.clone();
         request.upgrade_insecure_requests = host.upgrade_insecure_requests;
         request.block_all_mixed_content = host.block_all_mixed_content;
+        request.user_activation = host.user_activation;
         request.destination = match host.destination {
             Destination::Empty if request.mode == RequestMode::Navigate => Destination::Document,
             stated => stated,
@@ -125,6 +127,7 @@ impl Request {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            user_activation: false,
         }
     }
 
@@ -235,6 +238,22 @@ pub enum ReferrerPolicy {
     OriginWhenCrossOrigin,
     StrictOriginWhenCrossOrigin,
     UnsafeUrl,
+}
+
+impl ReferrerPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Empty => "",
+            Self::NoReferrer => "no-referrer",
+            Self::NoReferrerWhenDowngrade => "no-referrer-when-downgrade",
+            Self::SameOrigin => "same-origin",
+            Self::Origin => "origin",
+            Self::StrictOrigin => "strict-origin",
+            Self::OriginWhenCrossOrigin => "origin-when-cross-origin",
+            Self::StrictOriginWhenCrossOrigin => "strict-origin-when-cross-origin",
+            Self::UnsafeUrl => "unsafe-url",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

@@ -100,6 +100,7 @@ where
             options.viewport = Some(request.viewport);
         }
         options.content_type = request.content_type.clone();
+        options.asker = request.asker.clone();
         let source = authoring::ScriptedSourceMount::new(request, &mut options);
         let body = source.as_ref().map(authoring::ScriptedSourceMount::body).or(request.body.as_deref());
         let doc = match (body, &request.http_response) {
@@ -294,6 +295,12 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     }
     fn scroll_for_key(&mut self, key: SessionScrollKey) -> bool {
         self.doc.scroll_for_key(scripted_scroll_key(key))
+    }
+    fn take_asker(&mut self) -> Option<genet_host_api::Asker> {
+        self.doc.take_link_asker()
+    }
+    fn link_asker_at(&self, x: f32, y: f32) -> Option<genet_host_api::Asker> {
+        self.doc.link_asker_at(x, y)
     }
     fn click_at(&mut self, x: f32, y: f32) -> SessionClick {
         match self.doc.click_at_result(x, y) {

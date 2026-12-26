@@ -197,6 +197,7 @@ fn build_child_frame(
             url: frame.resolved_url.clone(),
             origin,
             initial_about_blank: false,
+            asker: Default::default(),
         });
     }
 

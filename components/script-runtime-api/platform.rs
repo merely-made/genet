@@ -118,6 +118,14 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentLastModified {
     }
 }
 
+struct DocumentReferrer;
+impl<E: ScriptEngine> NativeFn<E> for DocumentReferrer {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let referrer = with_host::<E, _>(cx, |host| host.document_referrer.clone());
+        cx.make_string(&referrer.unwrap_or_default())
+    }
+}
+
 struct NodeBaseURI;
 impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -492,10 +500,9 @@ fn history_write<E: ScriptEngine>(
     };
     let joined = context_history::<E, _>(cx, |context| {
         let entry = browsing_context_api::HistoryEntry {
-            url: entry_url.clone(),
             state: Some(state.clone()),
-            title: None,
             document: context.document_serial(),
+            ..browsing_context_api::HistoryEntry::for_url(entry_url.clone())
         };
         if replace {
             context.history_mut().replace(entry);
@@ -601,6 +608,7 @@ pub(crate) fn install_platform_surface<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<LocationField>("__locationField", 1)?;
     engine.set_function::<DocumentLastModified>("__documentLastModified", 0)?;
+    engine.set_function::<DocumentReferrer>("__documentReferrer", 0)?;
     engine.set_function::<NodeBaseURI>("__nodeBaseURI", 3)?;
     engine.set_function::<ParseDocumentUrl>("__parseDocumentUrl", 4)?;
     engine.set_function::<SetHyperlinkUrlComponent>("__setHyperlinkUrlComponent", 3)?;
@@ -751,12 +759,14 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   if (globalThis.window === globalThis) {
     var readEnvironmentOrigin = __environmentOrigin, originRealm = readEnvironmentOrigin('realm');
     var readLocation = __locationField, readLastModified = __documentLastModified;
+    var readReferrer = __documentReferrer;
     var parsePlatformURL = __url_parse, parsePlatformJSON = JSON.parse;
     globalThis.__domBindDocumentPlatform({
       location: location,
       readURL: function() { return readLocation('documentURL'); },
       readOrigin: function() { return readEnvironmentOrigin(originRealm); },
-      readLastModified: function() { return readLastModified(); }
+      readLastModified: function() { return readLastModified(); },
+      readReferrer: function() { return readReferrer(); }
     }, function(origin) {
       var components = parsePlatformURL(origin, '');
       return components ? parsePlatformJSON(components).hostname : '';
@@ -764,6 +774,7 @@ const PLATFORM_BOOTSTRAP: &str = r#"
     delete globalThis.__domBindDocumentPlatform;
   }
   delete globalThis.__documentLastModified;
+  delete globalThis.__documentReferrer;
 
   var storageApi = {
     getItem: function(k) { return __storageGet(String(k)); },

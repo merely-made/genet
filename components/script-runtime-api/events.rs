@@ -14,6 +14,7 @@ use crate::dom::adoption::{current_host, owner_host, resolve_owner};
 use crate::{AgentState, Runtime};
 
 mod activation;
+pub(crate) use activation::link_policy;
 mod erase;
 mod rebind;
 mod listener;

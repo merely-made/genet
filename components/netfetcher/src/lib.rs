@@ -11,6 +11,7 @@ mod hsts;
 mod referrer;
 mod request;
 mod response;
+mod same_site;
 pub mod transport;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 mod websocket;

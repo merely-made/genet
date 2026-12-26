@@ -3,7 +3,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use document_session_api::session_engine::{
-    DocumentSession, SessionButtonState, SessionDocumentRequest, SessionEffect,
+    DocumentSession, SessionButtonState, SessionEffect,
     SessionEncodedFormSubmission, SessionEngine, SessionInput, SessionInputResult, SessionKey,
     SessionModifiers, SessionPointerButton, SessionScrollKey, SessionSpawnRequest,
 };
@@ -551,7 +551,7 @@ fn launch_pending_navigation(host: &Rc<RefCell<WebOrtet>>) {
 }
 
 async fn load_session_request(address: &str, width: u32, height: u32,
-    limits: BrowserResourceLimits, outbound: Option<&SessionDocumentRequest>,
+    limits: BrowserResourceLimits, outbound: Option<&genet_host_api::ResourceRequest>,
     is_current: impl Fn() -> bool) -> Result<LoadedSession, JsValue> {
     let check_current = || if is_current() { Ok(()) } else {
         Err(JsValue::from_str("superseded browser navigation"))
@@ -619,7 +619,7 @@ async fn fetch_browser_response(
     fetch_browser_request(url, None, limits, total_bytes).await
 }
 
-fn browser_request(request: &SessionDocumentRequest, signal: Option<&AbortSignal>) -> Result<web_sys::Request, JsValue> {
+fn browser_request(request: &genet_host_api::ResourceRequest, signal: Option<&AbortSignal>) -> Result<web_sys::Request, JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("browser window unavailable"))?;
     let outer_origin = window.location().origin()?;
     let initiator = web_sys::Url::new(&request.referrer)?;
@@ -734,7 +734,7 @@ impl Drop for BrowserFetchDeadline {
     }
 }
 
-async fn fetch_browser_request(url: &str, outbound: Option<&SessionDocumentRequest>,
+async fn fetch_browser_request(url: &str, outbound: Option<&genet_host_api::ResourceRequest>,
     limits: &BrowserResourceLimits, total_bytes: &mut usize) -> Result<ResourceResponse, JsValue> {
     limits.validate()?;
     let window =

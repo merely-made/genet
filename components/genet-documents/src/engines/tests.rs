@@ -3558,11 +3558,7 @@ fn scripted_child_validation_alert_on_vano() {
 struct T5NativeEncoded { request: genet_host_api::ResourceRequest, target: String }
 #[cfg(feature = "livery")]
 fn t5_native_take_absent(_s: &mut dyn DocumentSession<Scene>) -> Option<T5NativeEncoded> {
-    _s.take_encoded_form_submission().map(|e| T5NativeEncoded { target:e.target,
-        request:genet_host_api::ResourceRequest {url:e.request.url,method:e.request.method,headers:e.request.headers,
-            body:e.request.body,cache:e.request.cache,redirect:e.request.redirect,mode:e.request.mode,
-            referrer:e.request.referrer,referrer_policy:e.request.referrer_policy,credentials:e.request.credentials,integrity:e.request.integrity,
-            ..genet_host_api::ResourceRequest::plain_get("")} })
+    _s.take_encoded_form_submission().map(|e| T5NativeEncoded { target: e.target, request: e.request })
 }
 #[cfg(any(feature = "livery", feature = "scripted"))]
 fn t5_address_absent(_s: &dyn DocumentSession<Scene>) -> Option<String> { _s.current_address() }
@@ -3571,11 +3567,7 @@ fn t5_native_rich_spawn_absent<Fetch: ResourceFetcher>(
     _engine: &LiverySessionEngine<Fetch>, _spawn: &SessionSpawnRequest,
     _request: &genet_host_api::ResourceRequest,
 ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
-    _engine.spawn_document_request(_spawn, &document_session_api::SessionDocumentRequest {
-        url:_request.url.clone(),method:_request.method.clone(),headers:_request.headers.clone(),body:_request.body.clone(),
-        cache:_request.cache.clone(),redirect:_request.redirect.clone(),mode:_request.mode.clone(),referrer:_request.referrer.clone(),
-        referrer_policy:_request.referrer_policy.clone(),credentials:_request.credentials.clone(),integrity:_request.integrity.clone(),
-    }).map(|loaded|loaded.session)
+    _engine.spawn_document_request(_spawn, _request).map(|loaded| loaded.session)
 }
 #[cfg(feature = "livery")]
 fn t5_native(html: &str) -> Box<dyn DocumentSession<Scene>> {
@@ -3833,7 +3825,7 @@ impl ResourceFetcher for T5DocumentFetch {
 #[cfg(any(feature = "livery",feature = "scripted"))]
 fn t5_reply(url:&str,status:u16,kind:&str,bytes:Vec<u8>,content_type:&str)->genet_host_api::ResourceFetchResponse {
     genet_host_api::ResourceFetchResponse{final_url:url.into(),status,status_text:"fixture".into(),response_type:kind.into(),bytes,
-        content_type:Some(content_type.into()),headers:vec![("content-type".into(),content_type.into())],redirected:true}
+        content_type:Some(content_type.into()),headers:vec![("content-type".into(),content_type.into())],redirected:true,referrer:None}
 }
 #[cfg(feature = "livery")]
 fn t5_rich_request()->genet_host_api::ResourceRequest {

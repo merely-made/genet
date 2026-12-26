@@ -1,4 +1,3 @@
-use super::mixed_content::is_same_site;
 use super::*;
 use crate::SameSiteContext;
 use crate::context::CookieStore;
@@ -127,6 +126,76 @@ async fn cross_site_iframe_does_not_send_lax_navigation_cookie() {
     }
     frame.assert_async().await;
     top_level.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_page_opened_by_another_site_says_so() {
+    let ours = Url::parse("https://site.test/").unwrap();
+    let theirs = Url::parse("https://other.test/article?x").unwrap();
+    let server = Always::with(&[]);
+    let cx = FetchContext::permissive().with_transport(server.clone());
+    for cookie in ["strict=1; SameSite=Strict", "lax=1; SameSite=Lax"] {
+        cx.cookies.set_cookie(&ours, cookie);
+    }
+    for (page, method) in [
+        (None, Method::Get),
+        (Some(&ours), Method::Post),
+        (Some(&theirs), Method::Get),
+        (Some(&theirs), Method::Post),
+    ] {
+        let mut request = Request::get(ours.clone()).with_destination(Destination::Document);
+        request.mode = RequestMode::Navigate;
+        request.credentials = Credentials::Include;
+        request.method = method;
+        request.origin = page.map(Url::origin);
+        request.referrer = page.cloned();
+        request.user_activation = page.is_none();
+        fetch(request, &cx).await;
+    }
+    let asked = server.asked.lock().unwrap();
+    let sent = |name: &str| -> Vec<Option<String>> {
+        let one = |request: &crate::transport::WireRequest| {
+            util::header_val(&request.headers, name).map(str::to_owned)
+        };
+        asked.iter().map(one).collect()
+    };
+    let some = |text: &str| Some(text.to_owned());
+    let both = || some("strict=1; lax=1");
+    assert_eq!(sent("cookie"), [both(), both(), some("lax=1"), None]);
+    assert_eq!(
+        sent("sec-fetch-site"),
+        ["none", "same-origin", "cross-site", "cross-site"].map(some)
+    );
+    assert_eq!(sent("sec-fetch-user"), [some("?1"), None, None, None]);
+    assert_eq!(
+        sent("referer"),
+        [
+            None,
+            some("https://site.test/"),
+            some("https://other.test/"),
+            some("https://other.test/")
+        ]
+    );
+    assert_eq!(sent("upgrade-insecure-requests"), vec![some("1"); 4]);
+}
+
+#[tokio::test]
+async fn a_link_on_a_secure_page_opens_an_insecure_one() {
+    let server = Always::with(&[]);
+    let cx = FetchContext::permissive().with_transport(server.clone());
+    let page = Url::parse("https://site.test/").unwrap();
+    for (destination, opened) in [(Destination::Document, true), (Destination::Iframe, false)] {
+        let mut request = Request::get(Url::parse("http://plain.test/").unwrap())
+            .with_origin(page.origin())
+            .with_visited_page(page.clone())
+            .with_destination(destination);
+        request.mode = RequestMode::Navigate;
+        let answer = fetch(request, &cx).await;
+        assert_eq!(!answer.is_network_error(), opened, "{destination:?}");
+    }
+    let asked = server.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert!(util::header_val(&asked[0].headers, "sec-fetch-site").is_none());
 }
 
 #[tokio::test]
@@ -270,8 +339,10 @@ async fn cross_site_iframe_redirect_limits_cookies_on_every_hop() {
     request.mode = RequestMode::Navigate;
     request.credentials = Credentials::Include;
     request.destination = Destination::Iframe;
+    request.referrer = Some(final_url.join("/page?x").unwrap());
     let response = fetch(request, &cx).await;
     assert_eq!(response.status, 200);
+    assert_eq!(response.shown_referrer(), "https://parent.test/");
     assert_eq!(response.url_list, [start.clone(), final_url.clone()]);
     assert_eq!(
         cx.cookies.cookies_for(&start, SameSiteContext::same_site()),
@@ -738,40 +809,6 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
         &cx
     ));
     assert_eq!(secure.as_str(), "https://example.org/x");
-}
-
-#[test]
-fn same_site_by_public_suffix_list() {
-    let target: Url = "https://api.example.org/x".parse().unwrap();
-    assert!(is_same_site(
-        Some(&origin_of("https://www.example.org/")),
-        &target
-    ));
-    assert!(!is_same_site(
-        Some(&origin_of("https://other.example/")),
-        &target
-    ));
-    assert!(is_same_site(None, &target), "no initiator is same-site");
-
-    let pages: Url = "https://alice.github.io/x".parse().unwrap();
-    assert!(
-        !is_same_site(Some(&origin_of("https://bob.github.io/")), &pages),
-        "distinct github.io subdomains are cross-site"
-    );
-    assert!(is_same_site(
-        Some(&origin_of("https://alice.github.io/y")),
-        &pages
-    ));
-
-    let router: Url = "http://10.0.0.1/x".parse().unwrap();
-    assert!(is_same_site(
-        Some(&origin_of("http://10.0.0.1:81/")),
-        &router
-    ));
-    assert!(
-        !is_same_site(Some(&origin_of("http://192.168.0.1/")), &router),
-        "an address has no name to share"
-    );
 }
 
 #[tokio::test]

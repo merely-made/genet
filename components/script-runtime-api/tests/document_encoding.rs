@@ -208,7 +208,7 @@ fn configured_fallback_reaches_navigation_and_child<E: ScriptEngine>() {
     navigate(&mut rt, "fallback");
     assert_eq!(read(&mut rt, "document.getElementById('v').value"), "é");
     assert_eq!(read(&mut rt, "seen"), "windows-1252|é");
-    rt.eval("var child=document.createElement('iframe'); child.src='https://encoding.test/fallback';document.body.appendChild(child)").unwrap();
+    rt.eval("var child=document.createElement('iframe'); child.src='https://encoding.test/child/fallback';document.body.appendChild(child)").unwrap();
     rt.run_event_loop(100).unwrap();
     assert_eq!(read(&mut rt, "child.contentWindow.seen"), "windows-1252|é");
 }

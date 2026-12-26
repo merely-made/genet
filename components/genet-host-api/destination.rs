@@ -17,3 +17,22 @@ pub enum Destination {
     Video,
     Worker,
 }
+
+impl Destination {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Empty => "",
+            Self::Audio => "audio",
+            Self::Document => "document",
+            Self::Font => "font",
+            Self::Iframe => "iframe",
+            Self::Image => "image",
+            Self::Json => "json",
+            Self::Script => "script",
+            Self::Style => "style",
+            Self::Text => "text",
+            Self::Video => "video",
+            Self::Worker => "worker",
+        }
+    }
+}

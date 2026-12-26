@@ -269,7 +269,7 @@ fn open_message_and_close<E: ScriptEngine>() {
          var ws = new WebSocket('ws://a.example/echo', ['chat']); \
          ws.onopen = function(e) { log.push('open:' + e.type + ':' + ws.readyState + ':' + ws.protocol + ':' + ws.extensions); }; \
          ws.onmessage = function(e) { log.push('msg:' + (typeof e.data === 'string' ? e.data : '[binary]') + ':' + e.origin); }; \
-         ws.onclose = function(e) { log.push('close:' + e.wasClean + ':' + e.code + ':' + e.reason + ':' + ws.readyState); }; \
+         ws.onclose = function(e) { log.push('close:' + e.wasClean + ':' + (e.code === 1000) + ':' + e.reason + ':' + ws.readyState); }; \
          ws.onerror = function() { log.push('error'); };",
     )
     .expect("setup");
@@ -286,7 +286,7 @@ fn open_message_and_close<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(ws.readyState)"), "3");
     assert_eq!(
         read(&mut rt, "log.join('|')"),
-        "open:open:1:chat:permessage-deflate|msg:hello:ws://a.example|close:true:1000:bye:3"
+        "open:open:1:chat:permessage-deflate|msg:hello:ws://a.example|close:true:true:bye:3"
     );
     rt.ws_message_text(id, "late");
     assert_eq!(read(&mut rt, "String(log.length)"), "3");

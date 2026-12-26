@@ -3,8 +3,7 @@ use url::{Origin, Url};
 use crate::Request;
 use crate::cache::lines;
 use crate::request::RequestMode;
-
-use super::mixed_content::is_same_site;
+use crate::same_site::shares_domain;
 
 pub(super) fn blocks(request: &Request, url: &Url, headers: &[(String, String)]) -> bool {
     let (RequestMode::NoCors, Some(asker)) = (request.mode, &request.origin) else {
@@ -15,7 +14,7 @@ pub(super) fn blocks(request: &Request, url: &Url, headers: &[(String, String)])
         (Some("same-origin"), None) => *asker != url.origin(),
         (Some("same-site"), None) => {
             let asks_securely = matches!(asker, Origin::Tuple(scheme, ..) if scheme == "https");
-            !is_same_site(Some(asker), url) || (url.scheme() == "https" && !asks_securely)
+            !shares_domain(asker, url) || (url.scheme() == "https" && !asks_securely)
         },
         _ => false,
     }

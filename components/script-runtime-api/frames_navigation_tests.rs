@@ -211,12 +211,12 @@ fn iframe_src_uses_current_owner_handler_and_installs_child_policy() {
             self.0.fetch(request)
         }
 
-        fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
+        fn fetch_document(&self, request: FetchRequest) -> Option<crate::DocumentAnswer> {
             let mut outcome = self.0.fetch(request);
             outcome
                 .headers
                 .push(("Referrer-Policy".into(), "no-referrer".into()));
-            Some(outcome)
+            Some(outcome.into())
         }
     }
 

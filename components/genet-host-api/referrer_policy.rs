@@ -15,6 +15,18 @@ pub fn from_attribute(value: &str) -> Option<&'static str> {
         .find(|policy| value.eq_ignore_ascii_case(policy))
 }
 
+pub fn of_link(rel: Option<&str>, policy: Option<&str>) -> &'static str {
+    let is_quiet = rel.is_some_and(|rel| {
+        rel.split_ascii_whitespace()
+            .any(|word| word.eq_ignore_ascii_case("noreferrer"))
+    });
+    if is_quiet {
+        "no-referrer"
+    } else {
+        policy.and_then(from_attribute).unwrap_or("")
+    }
+}
+
 pub fn from_header(value: &str) -> Option<&'static str> {
     value
         .split(',')

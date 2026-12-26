@@ -430,7 +430,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var ws = live(id);
     if (!ws) return;
     if (clean !== 'true') { fail(ws); return; }
-    finish(ws, code, reason || '', true);
+    finish(ws, +code, reason || '', true);
   };
   globalThis.__websocketPending = function() {
     var n = 0;

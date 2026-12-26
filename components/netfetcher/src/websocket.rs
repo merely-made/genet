@@ -9,8 +9,10 @@ use url::{Origin, Url};
 
 use crate::Destination;
 use crate::context::{FetchContext, SameSiteContext};
+use crate::fetch::metadata::{asker_site, is_trustworthy};
 use crate::filter::{Asked, Verdict};
 use crate::hsts;
+use crate::same_site::is_same_site;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WsMessage {
@@ -394,14 +396,27 @@ fn build_handshake(
         headers.insert("sec-websocket-protocol", v);
     }
     if request.credentials {
-        let jar = cx
-            .cookies
-            .cookies_for(http_url, SameSiteContext::same_site());
+        let same_site = |origin: &url::Origin| is_same_site(origin, http_url);
+        let context = SameSiteContext {
+            same_site: request.origin.as_ref().is_none_or(same_site)
+                && request
+                    .visited_page
+                    .as_ref()
+                    .is_none_or(|page| same_site(&page.origin())),
+            top_level_navigation: false,
+        };
+        let jar = cx.cookies.cookies_for(http_url, context);
         if !jar.is_empty()
             && let Ok(v) = HeaderValue::from_str(&jar.join("; "))
         {
             headers.insert("cookie", v);
         }
+    }
+    if is_trustworthy(http_url) {
+        let site = asker_site(request.origin.as_ref(), std::slice::from_ref(http_url));
+        headers.insert("sec-fetch-site", HeaderValue::from_static(site));
+        headers.insert("sec-fetch-mode", HeaderValue::from_static("websocket"));
+        headers.insert("sec-fetch-dest", HeaderValue::from_static("empty"));
     }
     for (name, value) in &request.headers {
         if let (Ok(n), Ok(v)) = (
@@ -494,6 +509,46 @@ mod tests {
 
     fn url(port: u16) -> Url {
         format!("ws://127.0.0.1:{port}/").parse().unwrap()
+    }
+
+    #[test]
+    fn a_socket_opened_by_another_site_leaves_the_cookies_at_home() {
+        let cx = FetchContext::permissive();
+        let site = Url::parse("https://site.test/").unwrap();
+        for cookie in [
+            "strict=1; SameSite=Strict; Secure",
+            "plain=1; Secure",
+            "none=1; SameSite=None; Secure",
+        ] {
+            cx.cookies.set_cookie(&site, cookie);
+        }
+        let ours = "strict=1; plain=1; none=1";
+        for (page, visited, cookies, asker) in [
+            (None, None, ours, "none"),
+            (Some("https://site.test"), None, ours, "same-origin"),
+            (Some("https://www.site.test"), None, ours, "same-site"),
+            (
+                Some("https://site.test"),
+                Some("https://other.test"),
+                "none=1",
+                "same-origin",
+            ),
+            (Some("https://other.test"), None, "none=1", "cross-site"),
+        ] {
+            let mut request = WsRequest::new(Url::parse("wss://site.test/feed").unwrap());
+            let parsed = |text: &str| Url::parse(text).unwrap();
+            request.origin = page.map(|page| parsed(page).origin());
+            request.visited_page = visited.map(parsed);
+            let http_url = http_form(&request.url);
+            let handshake = build_handshake(&request.url, &request, &http_url, &cx)
+                .unwrap()
+                .unwrap();
+            let header = |name: &str| handshake.headers()[name].to_str().unwrap().to_owned();
+            assert_eq!(header("cookie"), cookies, "{page:?} {visited:?}");
+            assert_eq!(header("sec-fetch-site"), asker);
+            assert_eq!(header("sec-fetch-mode"), "websocket");
+            assert_eq!(header("sec-fetch-dest"), "empty");
+        }
     }
 
     #[tokio::test]

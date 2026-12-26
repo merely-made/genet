@@ -25,6 +25,11 @@ of the page or worker that asks, with the mode, credentials, integrity value and
 policy that the standard gives them. That is the script part of P2, built as P3 and P6 of the
 [page modules plan](2026-12-23_page_modules_plan.md).
 
+**2026-12-26.** P3 is built. Requests carry `Sec-Fetch-*`, and a page load names the page whose
+link, form or frame started it. Until then every page load counted as typed by the person, so a
+link on another site opened a page with its `SameSite=Strict` cookies
+([F13](#f13-every-page-load-counted-as-typed-by-the-person-2026-12-26)).
+
 Mark's brief, 2026-10-20 (ledger, "Conformance targets, 2026-10-20"): asked
 which conformance targets get briefed next against the 2026-09-29 Vano census
 (33,824 of 144,238 subtests passing), he answered **"Fetch and request security
@@ -385,7 +390,8 @@ Left open:
   [page modules plan](2026-12-23_page_modules_plan.md): `importScripts` asked as the host. It
   asks as the worker's own site now, with same-origin credentials, and hides the errors of
   another site's scripts.
-- `SessionDocumentRequest` has no origin, so top-level navigations keep the old reading.
+- Closed 2026-12-26 by F13: `SessionDocumentRequest` had no origin, so top-level navigations
+  kept the old reading.
 - Closed 2026-12-24 by the [page cache plan](2026-12-23_page_cache_plan.md): netfetcher
   served a cached response before any CORS check. Every check now runs on kept answers
   too, so iframe requests use the cache again.
@@ -414,6 +420,58 @@ This refines a rule of the
 admission counts against the deadline. It still does for a blocking fetch. For a stream the
 15 seconds count its time on the network only. Otherwise the last images of a long page
 would fail for having waited. The permits stay shared, and so does the cap on decoded bytes.
+
+### F13. Every page load counted as typed by the person (2026-12-26)
+
+netfetcher takes a request without an origin as the host's own, and no page load had one.
+What followed from it:
+
+- `SameSite=Strict` cookies went along when a link on another site opened a page.
+- A form on another site that posts sent `SameSite=Lax` cookies too. The standard keeps those
+  for GET. A web socket opened by another site's page sent all of them.
+- There was no `Referer`, and `document.referrer` was always empty.
+- A link or form that leads from an `https` page to an `http` address was refused as mixed
+  content. That rule is for the parts of a page, not for the page a person goes to.
+- A form ignored the referrer policy of its page.
+- `location.reload()`, and going to the address the page already has, added a history entry.
+
+**Who asks is one value.** `Asker` (`genet-host-api/asker.rs`) holds the origin, the referrer,
+the referrer policy and whether the person did it. `Asker::link` makes it from a page and the
+link's `rel` and `referrerpolicy`, `Asker::person` stands for a typed address, and the default
+is nobody, such as a page opened again at the start. `Asker::request` turns it into a request
+and `Asker::document_referrer` into what the opened page may read.
+
+**It stays with the history entry.** Going back, going forward and reloading ask in the name of
+whoever asked first, so reloading can't turn a visit from another site into the person's own.
+`pushState` keeps it as well.
+
+**A host passes it on.** `SessionSpawnRequest.asker` says who asks for a session's first page.
+After an input that leads to another page, `DocumentSession::take_asker` says in whose name to
+ask for it, and `link_asker_at` does the same for a link under the pointer, for "Open in new
+tile". `ResourceRequest` replaces `SessionDocumentRequest`, which had the same fields but the
+origin.
+
+**`Sec-Fetch-*` is made in one place**, `netfetcher/src/fetch/metadata.rs`, for `https`, `wss`
+and this computer's own addresses. The site is judged over every hop of a redirect. What counts
+as the same site is in `same_site.rs`. For cookies and these headers the scheme counts as well
+as the registrable domain, so an `http` page and the `https` one of the same name are two sites.
+
+**A page can't be its own frame.** A frame whose address, without the fragment, is that of a page
+around it stays empty, as the standard asks. Without that a page that frames itself never ends.
+
+Known limits:
+
+- A cookie without `SameSite` counts as `Lax`, so a web socket to another site no longer gets it.
+- `Sec-Fetch-User` is sent for clicks that the host delivers. The runtime doesn't keep the
+  standard's state of recent activity, and `navigator.userActivation` doesn't exist.
+- A frame's `document.referrer` is what the last request showed, also after redirects. A top-level
+  page that the host loaded works it out from the asker and its final address, so it doesn't know
+  the hops between.
+- Frames with `srcdoc` report an empty `document.referrer`.
+- A script that sets the `location` of another window of its own origin asks in the name of that
+  window's page. The standard names the page of the script.
+- `window.open` doesn't exist. About 400 of the checks in `fetch/metadata` that still fail open a
+  window with it.
 
 ## Rulings (Mark's answers, 2026-10-20; unnumbered until Mark numbers them)
 
@@ -707,3 +765,9 @@ records the setter and getter coverage that preceded this work.
   refused in Rust as well as in the page's JavaScript. An answer from another site sets
   only cookies meant for other sites. Tests: `script-runtime-api/tests/request_origin.rs`,
   `netfetcher/src/fetch/tests.rs`, `genet-documents/src/fetch.rs`.
+- **2026-12-26** P3 and page loads that say who asks (F13). Tests:
+  `script-runtime-api/tests/navigation_askers.rs` on both engines,
+  `genet-documents/tests/navigation_askers.rs` for pages with and without scripts, and the
+  unit tests of `genet-host-api/asker.rs`, `netfetcher/src/{same_site,websocket}.rs` and
+  `netfetcher/src/fetch/{metadata,tests}.rs`.
+  [Receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-20_fetch_request_security_plan_receipts.md).

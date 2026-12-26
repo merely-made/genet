@@ -34,6 +34,20 @@ impl FetchOutcome {
     }
 }
 
+pub struct DocumentAnswer {
+    pub outcome: FetchOutcome,
+    pub referrer: Option<String>,
+}
+
+impl From<FetchOutcome> for DocumentAnswer {
+    fn from(outcome: FetchOutcome) -> Self {
+        Self {
+            outcome,
+            referrer: None,
+        }
+    }
+}
+
 pub trait FetchHandler {
     fn start(&self, _id: u64, request: FetchRequest) -> Option<FetchOutcome> {
         Some(self.fetch(request))
@@ -45,7 +59,7 @@ pub trait FetchHandler {
     fn fetch_blocking(&self, request: FetchRequest) -> FetchOutcome {
         self.fetch(request)
     }
-    fn fetch_iframe(&self, _request: FetchRequest) -> Option<FetchOutcome> {
+    fn fetch_document(&self, _request: FetchRequest) -> Option<DocumentAnswer> {
         None
     }
     fn request_chunk(&self, _id: u64) {}

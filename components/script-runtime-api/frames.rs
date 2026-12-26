@@ -7,7 +7,7 @@ use browsing_context_api::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes, HistoryEntry,
     Origin, SandboxFlags, SessionHistory,
 };
-use genet_host_api::Destination;
+use genet_host_api::{Asker, Destination};
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{
     DocumentEncoding, HtmlDecodeOptions, decode_html_document,
@@ -40,6 +40,8 @@ pub(crate) struct FrameState {
     pending_navigations: Vec<PendingNavigation>,
     last_origins: BTreeMap<RealmId, String>,
     ancestor_origins: BTreeMap<RealmId, Vec<Option<browsing_context_api::Origin>>>,
+    top_asker: Asker,
+    link_asker: Option<Asker>,
 }
 
 pub(crate) struct PendingNavigation {
@@ -59,6 +61,7 @@ pub(crate) struct HistoryTraversal {
     generation: u64,
     target_url: String,
     target_document: u64,
+    asker: Asker,
 }
 
 impl HistoryTraversal {
@@ -70,6 +73,7 @@ impl HistoryTraversal {
             generation: history.generation(),
             target_url: entry.url.clone(),
             target_document: entry.document,
+            asker: entry.asker.clone(),
         }
     }
 
@@ -94,7 +98,11 @@ struct FrameRecord {
     loaded: bool,
 }
 
+mod asker;
 mod embedding;
+
+use asker::NavigationSource;
+pub(crate) use asker::{follow_link, hand_link_to_host, name_asker};
 
 impl FrameState {
     pub(crate) fn ancestor_origins(&self, realm: RealmId) -> Option<Vec<String>> {
@@ -202,6 +210,9 @@ impl FrameState {
                 let top = tree.top();
                 *tree.get_mut(top).expect("top context").history_mut() = history;
             }
+            let top = tree.top();
+            let context = tree.get_mut(top).expect("top context");
+            context.set_asker(self.top_asker.clone());
             self.contexts.insert(self.top_realm, tree.top());
             self.tree = Some(tree);
         }
@@ -823,15 +834,10 @@ fn iframe_navigation_request(
     url: &str,
     referrer_policy: &str,
 ) -> crate::FetchRequest {
-    let policy = crate::policy::document_policy(host);
     let mut request = navigation_get(url);
     request.destination = Destination::Iframe;
-    (request.origin, request.referrer) = crate::request_client::asker(host, realm);
-    request.referrer_policy = crate::policy::parse_attribute(referrer_policy)
-        .map(str::to_owned)
-        .unwrap_or(policy.referrer_policy);
-    request.upgrade_insecure_requests = policy.upgrade_insecure_requests;
-    request.block_all_mixed_content = policy.block_all_mixed_content;
+    request.referrer_policy = referrer_policy.to_owned();
+    name_asker(host, realm, &mut request);
     request
 }
 
@@ -921,6 +927,10 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                 h.dom.html_decode_options(),
             )
         };
+        let repeats = source.is_none() && agent.borrow().is_open_above(parent, &url);
+        if repeats {
+            url = "about:blank".into();
+        }
         let lazy = attrs
             .loading
             .as_deref()
@@ -930,23 +940,29 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                 .is_ok_and(|url| url.scheme() == "about" && url.path() == "blank");
         let lazy = lazy && !initial_blank;
         let referrer_policy = iframe_referrer_policy(&agent.borrow(), parent, node);
-        let top_parent = agent.borrow().frames.top_realm() == parent;
         let mut encoding = DocumentEncoding::default();
         let mut format = DocumentFormat::default();
         let mut response_headers = Vec::new();
+        let request =
+            iframe_navigation_request(&parent_host.borrow(), parent, &url, &referrer_policy);
+        let asker = Asker::of(&request);
+        let mut shown_referrer = None;
         let source = if source.is_some() || lazy {
             source
         } else if initial_blank {
             Some(String::new())
         } else if let Some(response) = fetch
             .as_ref()
-            .filter(|_| top_parent)
-            .and_then(|handler| {
-                let request =
-                    iframe_navigation_request(&parent_host.borrow(), parent, &url, &referrer_policy);
-                handler.fetch_iframe(request)
+            .and_then(|handler| handler.fetch_document(request))
+            .map(|answer| {
+                shown_referrer = answer.referrer;
+                answer.outcome
             })
-            .or_else(|| loader.as_ref().and_then(|loader| loader.load_document(&url)))
+            .or_else(|| {
+                loader
+                    .as_ref()
+                    .and_then(|loader| loader.load_document(&url))
+            })
         {
             if response.network_error
                 || matches!(response.status, 204 | 205)
@@ -1028,6 +1044,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                     },
                     origin,
                     initial_about_blank: lazy || initial_blank,
+                    asker: asker.clone(),
                 });
             Some((context, !flags.contains(SandboxFlags::SCRIPTS)))
         }) else {
@@ -1049,7 +1066,13 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
         };
         let viewport_size = (dimension("width", 300.0), dimension("height", 150.0));
         drop(raw);
+        let document_referrer = if lazy || initial_blank {
+            crate::request_client::asker(&parent_host.borrow(), parent).1
+        } else {
+            shown_referrer.unwrap_or_else(|| asker.document_referrer(&url))
+        };
         let plan = DocumentPlan {
+            document_referrer,
             encoding,
             format,
             decode_options,
@@ -1081,7 +1104,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
         };
         match open_document_realm::<E>(cx, &agent, plan) {
             Ok(realm) => {
-                if initial_blank {
+                if initial_blank && !repeats {
                     let hook = agent
                         .borrow()
                         .task_hooks
@@ -1116,6 +1139,7 @@ struct HostSeams {
 }
 
 struct DocumentPlan {
+    document_referrer: String,
     encoding: DocumentEncoding,
     format: DocumentFormat,
     decode_options: HtmlDecodeOptions,
@@ -1141,6 +1165,7 @@ fn open_document_realm<E: ScriptEngine>(
     plan: DocumentPlan,
 ) -> Result<RealmId, RealmError> {
     let DocumentPlan {
+        document_referrer,
         encoding,
         format,
         decode_options,
@@ -1201,6 +1226,7 @@ fn open_document_realm<E: ScriptEngine>(
             "<!doctype html><html><head></head><body></body></html>",
         ),
         base_url: Some(document_url),
+        document_referrer,
         about_base_url,
         document_response_headers: response_headers,
         early_referrer_policy,
@@ -1711,8 +1737,15 @@ pub(crate) fn navigate_history_entry<E: ScriptEngine>(
     url: &str,
     traversal: HistoryTraversal,
 ) -> Result<E::Value, E::Error> {
+    let source = NavigationSource::Revisit(traversal.asker.clone());
     queue_navigation::<E>(
-        cx, realm, realm, navigation_get(url), true, NavigationSource::Document, Some(traversal),
+        cx,
+        realm,
+        realm,
+        navigation_get(url),
+        true,
+        source,
+        Some(traversal),
     )
 }
 
@@ -1757,12 +1790,6 @@ pub(crate) fn navigate_form_request<E: ScriptEngine>(
     queue_navigation::<E>(cx, from, target, request, replace, NavigationSource::Form(source_form), None)
 }
 
-enum NavigationSource {
-    Document,
-    Form(NodeId),
-    FrameSource,
-}
-
 fn queue_navigation<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>, from: RealmId, target: RealmId,
     mut request: crate::FetchRequest, replace: bool, source: NavigationSource,
@@ -1771,10 +1798,8 @@ fn queue_navigation<E: ScriptEngine>(
     let Some(agent) = host::<E>(cx).and_then(|h| h.borrow().agent.upgrade()) else {
         return Ok(cx.undefined());
     };
-    let source_form = match source {
-        NavigationSource::Form(id) => Some(id),
-        _ => None,
-    };
+    let source_form = source.form();
+    let is_revisit = matches!(source, NavigationSource::Revisit(_));
     let frame_source = matches!(source, NavigationSource::FrameSource);
     let (source_base, target_base) = {
         let a = agent.borrow();
@@ -1800,6 +1825,7 @@ fn queue_navigation<E: ScriptEngine>(
             !plan.frame_source || plan.target != target
         });
     }
+    let current = target_base.unwrap_or_else(|| NO_DOCUMENT_URL.into());
     let url = crate::fetch::resolve_against(
         Some(source_base.as_deref().unwrap_or(NO_DOCUMENT_URL)),
         &request.url,
@@ -1808,15 +1834,27 @@ fn queue_navigation<E: ScriptEngine>(
     if url.len() >= 11 && url[..11].eq_ignore_ascii_case("javascript:") {
         return Ok(cx.undefined());
     }
-    let current = target_base.unwrap_or_else(|| NO_DOCUMENT_URL.into());
-    if history_traversal.is_none() && source_form.is_none() && request.method == "GET"
+    if frame_source && agent.borrow().is_open_above(from, &url) {
+        return Ok(cx.undefined());
+    }
+    asker::sign(&agent.borrow(), from, target, &source, &mut request);
+    let replace = replace || (url == current && agent.borrow().frames.same_origin(from, target));
+    if history_traversal.is_none()
+        && source_form.is_none()
+        && request.method == "GET"
         && request.body.is_none()
         && without_fragment(&url) == without_fragment(&current)
         && url != current
     {
         return navigate_fragment::<E>(cx, &agent, target, &url, &current, replace);
     }
-    if history_traversal.is_none() && source_form.is_none() && request.method == "GET" && request.body.is_none() && url == current && url.contains('#') {
+    if !is_revisit
+        && source_form.is_none()
+        && request.method == "GET"
+        && request.body.is_none()
+        && url == current
+        && url.contains('#')
+    {
         return Ok(cx.undefined());
     }
     let Some(container) = container else {
@@ -2030,24 +2068,19 @@ fn perform_navigation<E: ScriptEngine>(
     let Some((container, scripts, context, outgoing)) = facts else {
         return Ok(());
     };
-    let eager_frame_owner = if frame_source {
+    let asking_host = if frame_source {
         let Some((parent, owner)) = container else {
             return Ok(());
         };
-        let a = agent.borrow();
-        let Some(parent_host) = a.hosts.get(&parent) else {
+        let Some(host) = agent.borrow().hosts.get(&parent).cloned() else {
             return Ok(());
         };
-        let host = parent_host.borrow();
-        if iframe_attribute(&host, owner, "srcdoc").is_some() {
+        if iframe_attribute(&host.borrow(), owner, "srcdoc").is_some() {
             return Ok(());
         }
-        let lazy = a.frames.records.get(&target).is_some_and(|record| record.lazy)
-            || iframe_attribute(&host, owner, "loading")
-                .is_some_and(|value| value.trim().eq_ignore_ascii_case("lazy"));
-        (parent == a.frames.top_realm() && !lazy).then(|| (parent, parent_host.clone()))
+        host
     } else {
-        None
+        outgoing.clone()
     };
     if let Some(traversal) = &history_traversal {
         let a = agent.borrow();
@@ -2093,32 +2126,32 @@ fn perform_navigation<E: ScriptEngine>(
             host.dom.html_decode_options(),
         )
     };
+    let asker = Asker::of(&request);
     let mut url = request.url.clone();
     let requested_fragment = request.url.split_once('#').map(|(_, f)| f.to_owned());
-    let plain_get = request.method == "GET"
+    let plain_get = source_form.is_none()
+        && request.method == "GET"
         && request.body.is_none()
         && request.headers.is_empty()
         && request.cache == "default"
         && request.redirect == "follow"
         && request.integrity.is_empty()
-        && request.referrer.is_empty()
-        && request.referrer_policy.is_empty()
         && ((request.mode == "navigate" && request.credentials == "include")
             || (request.mode == "cors" && request.credentials == "same-origin"));
     let parsed_url = url::Url::parse(&url).ok();
     let blank = plain_get
-        && parsed_url.as_ref().is_some_and(|url| url.scheme() == "about" && url.path() == "blank");
-    let http_navigation = plain_get
-        && parsed_url.as_ref().is_some_and(|url| matches!(url.scheme(), "http" | "https"));
-    let typed_response = eager_frame_owner.filter(|_| http_navigation).and_then(|(parent, owner)| {
-        let (fetcher, request) = {
-            let owner = owner.borrow();
-            let fetcher = owner.fetch.clone()?;
-            let request = iframe_navigation_request(&owner, parent, &url, &referrer_policy);
-            (fetcher, request)
-        };
-        fetcher.fetch_iframe(request)
-    });
+        && parsed_url
+            .as_ref()
+            .is_some_and(|url| url.scheme() == "about" && url.path() == "blank");
+    let fetcher = asking_host.borrow().fetch.clone();
+    let mut shown_referrer = None;
+    let typed_response = fetcher
+        .filter(|_| asker::is_web(&url))
+        .and_then(|fetcher| fetcher.fetch_document(request.clone()))
+        .map(|answer| {
+            shown_referrer = answer.referrer;
+            answer.outcome
+        });
     let typed_document = typed_response.is_some();
     let response = typed_response.or_else(|| {
         (plain_get && !blank)
@@ -2223,6 +2256,7 @@ fn perform_navigation<E: ScriptEngine>(
                     url: url.clone(),
                     origin,
                     initial_about_blank: false,
+                    asker: asker.clone(),
                 };
                 if let Some(traversal) = history_traversal {
                     if !context.history_mut().select_if_unchanged(
@@ -2239,6 +2273,7 @@ fn perform_navigation<E: ScriptEngine>(
     }
     let discard = release_navigation_realms::<E>(cx, agent, target, unload_group, custody);
     let plan = DocumentPlan {
+        document_referrer: shown_referrer.unwrap_or_else(|| asker.document_referrer(&url)),
         encoding,
         format,
         decode_options,
@@ -2298,6 +2333,9 @@ impl<E: ScriptEngine> NativeFn<E> for Navigate {
         let mode = cx.arg(1);
         let mode = cx.value_to_string(&mode)?;
         let realm = cx.current_realm();
+        if mode == "reload" {
+            return asker::reload::<E>(cx, realm, &url);
+        }
         navigate_context::<E>(cx, realm, realm, &url, mode == "replace")
     }
 }

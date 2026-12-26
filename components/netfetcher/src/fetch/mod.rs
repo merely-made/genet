@@ -2,6 +2,7 @@ mod cache_phase;
 mod clear_site_data;
 mod exchange;
 mod finalize;
+pub(crate) mod metadata;
 mod mixed_content;
 mod origin_header;
 mod preflight;
@@ -21,13 +22,14 @@ use genet_wire::WireError;
 
 use crate::cors;
 use crate::filter::{Asked, Verdict};
-use crate::request::{Credentials, RequestMode};
+use crate::request::{Credentials, Method, RequestMode};
+use crate::same_site::{is_same_site, shares_domain};
 use crate::{Destination, FetchContext, Request, Response, SameSiteContext};
 
 use cache_phase::{CacheScope, Lookup};
 use exchange::{Hop, ask_network};
 use finalize::finalize_response;
-use mixed_content::{is_iframe_same_site, is_same_site, resolve_mixed_content};
+use mixed_content::resolve_mixed_content;
 use redirect::{RedirectStep, process_redirect};
 use request_headers::assemble_request_headers;
 
@@ -53,17 +55,31 @@ fn belongs_to_page(request: &Request, url: &url::Url) -> bool {
         || request
             .visited_page
             .as_ref()
-            .is_none_or(|page| is_same_site(Some(&page.origin()), url))
+            .is_none_or(|page| shares_domain(&page.origin(), url))
+}
+
+fn asked_from_the_same_site(request: &Request, url: &url::Url) -> bool {
+    let visits_the_site = request.destination == Destination::Document
+        || request
+            .visited_page
+            .as_ref()
+            .is_none_or(|page| is_same_site(&page.origin(), url));
+    visits_the_site
+        && request
+            .origin
+            .as_ref()
+            .is_none_or(|origin| is_same_site(origin, url))
 }
 
 fn asks_securely(request: &Request) -> bool {
+    if request.destination == Destination::Document {
+        return false;
+    }
     let is_secure =
         |page: &Option<url::Url>| page.as_ref().is_some_and(|page| page.scheme() == "https");
     match &request.origin {
         Some(url::Origin::Tuple(scheme, ..)) if scheme == "https" => true,
-        Some(url::Origin::Tuple(..)) => {
-            request.destination != Destination::Document && is_secure(&request.visited_page)
-        },
+        Some(url::Origin::Tuple(..)) => is_secure(&request.visited_page),
         Some(url::Origin::Opaque(_)) => {
             is_secure(&request.visited_page) || is_secure(&request.referrer)
         },
@@ -129,17 +145,8 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             let key =
                 cors::preflight_key(request.origin.as_ref(), &current_url, &method, &requested);
             if !cx.preflight.check(&key) {
-                match preflight::run_preflight(
-                    cx,
-                    &current_url,
-                    request.origin.as_ref(),
-                    &method,
-                    &requested,
-                    request.credentials,
-                    request.referrer.as_ref(),
-                    request.referrer_policy,
-                )
-                .await
+                match preflight::run_preflight(cx, &request, &current_url, &method, &requested)
+                    .await
                 {
                     Some(max_age) => cx.preflight.store(&key, max_age),
                     None => return Response::network_error(),
@@ -158,21 +165,19 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
                 Credentials::Omit => false,
                 Credentials::SameOrigin => same_origin,
             };
-        cross_site_iframe |= iframe && !is_iframe_same_site(request.origin.as_ref(), &current_url);
+        let same_site = asked_from_the_same_site(&request, &current_url);
+        cross_site_iframe |= iframe && !same_site;
         let cookies = use_credentials.then(|| SameSiteContext {
-            same_site: of_the_page
-                && if iframe {
-                    !cross_site_iframe
-                } else {
-                    is_same_site(request.origin.as_ref(), &current_url)
-                },
-            top_level_navigation: !iframe && matches!(request.mode, RequestMode::Navigate),
+            same_site: same_site && !cross_site_iframe,
+            top_level_navigation: !iframe
+                && request.mode == RequestMode::Navigate
+                && matches!(method, Method::Get | Method::Head | Method::Options),
         });
 
         let headers = assemble_request_headers(
             &request,
             cx,
-            &current_url,
+            &url_list,
             &base_headers,
             &method,
             body.as_ref(),
@@ -233,6 +238,8 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             RedirectStep::Fallthrough => {},
         }
 
-        return finalize_response(&request, cx, answer, &current_url, url_list).await;
+        let mut response = finalize_response(&request, cx, answer, &current_url, url_list).await;
+        response.referrer = referrer;
+        return response;
     }
 }

@@ -19,6 +19,7 @@ bench = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+url = { workspace = true }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(llvm_pgo)'] }

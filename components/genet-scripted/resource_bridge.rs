@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader};
+use script_runtime_api::{
+    DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader,
+};
 
 use crate::ResourceFetcher;
 use genet_host_api::{
@@ -719,13 +721,18 @@ impl FetchHandler for ScriptResourceBridge {
         }
     }
 
-    fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
-        match ResourceFetcher::fetch_document(self, &request, DocumentFetchKind::Iframe) {
+    fn fetch_document(&self, request: FetchRequest) -> Option<DocumentAnswer> {
+        let kind = match request.destination {
+            Destination::Iframe => DocumentFetchKind::Iframe,
+            _ => DocumentFetchKind::TopLevel,
+        };
+        match ResourceFetcher::fetch_document(self, &request, kind) {
             DocumentFetchResult::Unsupported => None,
-            DocumentFetchResult::Response(response) => {
-                Some(Self::response_outcome(&request.url, Some(response)))
-            },
-            DocumentFetchResult::Failed => Some(FetchOutcome::network_error()),
+            DocumentFetchResult::Response(mut response) => Some(DocumentAnswer {
+                referrer: response.referrer.take(),
+                outcome: Self::response_outcome(&request.url, Some(response)),
+            }),
+            DocumentFetchResult::Failed => Some(FetchOutcome::network_error().into()),
         }
     }
 
@@ -793,6 +800,7 @@ mod tests {
             headers,
             response_type: "basic".into(),
             redirected: false,
+            referrer: None,
         }
     }
 
@@ -1094,6 +1102,7 @@ mod tests {
                     headers: Vec::new(),
                     response_type: "basic".into(),
                     redirected: false,
+                    referrer: None,
                 };
                 response.status = self.status;
                 if self.status == 1 {
@@ -1198,6 +1207,7 @@ mod tests {
                     headers: Vec::new(),
                     response_type: "basic".into(),
                     redirected: false,
+                    referrer: None,
                 };
                 response.status = 201;
                 response.status_text = "Created".into();

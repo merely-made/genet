@@ -174,8 +174,7 @@ struct Options {
     encoding: &'static genet_scripted_dom::form_encoding::Encoding,
     no_validate: bool,
     eligible: bool,
-    referrer: String,
-    policy: String,
+    policy: &'static str,
     resolution_base: Option<String>,
 }
 fn options(node: &adoption::OwnedNode, submitter: Option<&adoption::OwnedNode>) -> Options {
@@ -247,15 +246,10 @@ fn options(node: &adoption::OwnedNode, submitter: Option<&adoption::OwnedNode>) 
             no_validate,
             eligible,
             resolution_base,
-            referrer: crate::request_client::asker(host, realm).1,
-            policy: if attr(dom, node.id(), "rel").is_some_and(|s| {
-                s.split_ascii_whitespace()
-                    .any(|s| s.eq_ignore_ascii_case("noreferrer"))
-            }) {
-                "no-referrer".into()
-            } else {
-                String::new()
-            },
+            policy: genet_host_api::referrer_policy::of_link(
+                attr(dom, node.id(), "rel").as_deref(),
+                None,
+            ),
         }
     })
 }
@@ -319,10 +313,8 @@ impl<E: ScriptEngine> NativeFn<E> for FormSubmissionPlan {
             headers,
             body,
             mode: "navigate".into(),
-            referrer: o.referrer,
-            referrer_policy: o.policy,
+            referrer_policy: o.policy.into(),
             credentials: "include".into(),
-            origin: crate::request_client::origin(&form.host().borrow(), from),
             ..crate::FetchRequest::plain_get(url)
         };
         crate::frames::navigate_form_request::<E>(cx, from, target, request, false, form.id())

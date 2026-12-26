@@ -1,11 +1,14 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub mod asker;
 pub mod destination;
 pub mod navigation;
 pub mod page;
+pub mod referrer;
 pub mod referrer_policy;
 
+pub use asker::Asker;
 pub use destination::Destination;
 pub use navigation::resolve_href;
 pub use page::{PageContext, PageFetcher};
@@ -127,6 +130,8 @@ pub struct ResourceRequest {
     pub origin: String,
     #[serde(default)]
     pub destination: Destination,
+    #[serde(default)]
+    pub user_activation: bool,
 }
 
 impl ResourceRequest {
@@ -148,6 +153,7 @@ impl ResourceRequest {
             visited_page: None,
             origin: String::new(),
             destination: Destination::Empty,
+            user_activation: false,
         }
     }
 
@@ -205,6 +211,7 @@ pub struct ResourceFetchResponse {
     pub headers: Vec<(String, String)>,
     pub response_type: String,
     pub redirected: bool,
+    pub referrer: Option<String>,
 }
 impl ResourceFetchResponse {
     pub fn from_local_plain_get(response: ResourceResponse) -> Self {
@@ -222,6 +229,7 @@ impl ResourceFetchResponse {
             headers,
             response_type: "basic".into(),
             redirected: false,
+            referrer: None,
         }
     }
 

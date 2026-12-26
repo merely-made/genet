@@ -1,6 +1,5 @@
 use url::Url;
 
-use crate::cache::registrable;
 use crate::hsts;
 use crate::{Destination, FetchContext};
 
@@ -45,19 +44,4 @@ pub(super) fn is_loopback(url: &Url) -> bool {
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         None => false,
     }
-}
-
-pub(super) fn is_same_site(origin: Option<&url::Origin>, target: &Url) -> bool {
-    let Some(origin) = origin else {
-        return true;
-    };
-    match (origin, target.host()) {
-        (url::Origin::Tuple(_, asker, _), Some(host)) => registrable(asker) == registrable(&host),
-        _ => false,
-    }
-}
-
-pub(super) fn is_iframe_same_site(origin: Option<&url::Origin>, target: &Url) -> bool {
-    matches!(origin, Some(url::Origin::Tuple(scheme, _, _)) if scheme == target.scheme())
-        && is_same_site(origin, target)
 }

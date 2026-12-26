@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use script_runtime_api::{
-    FetchHandler, FetchOutcome, FetchRequest, ScriptResourceLoader, WebSocketHandler,
-    WebSocketRequest,
+    DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest, ScriptResourceLoader,
+    WebSocketHandler, WebSocketRequest,
 };
 
 use crate::harness::ScriptSrcLoader;
@@ -200,9 +200,12 @@ async fn do_get_document(
     url: &str,
     options: script_runtime_api::HtmlDecodeOptions,
 ) -> Option<LoadedHtmlDocument> {
-    let req = netfetcher::Request::get(url::Url::parse(url).ok()?);
-    let cx = base_context();
-    let response = netfetcher::fetch(req, &cx).await;
+    let request =
+        genet_host_api::Asker::default().request(url, genet_host_api::Destination::Document);
+    let request = netfetcher::Request::from_host(&request)?;
+    let mut cx = base_context();
+    cx.cookies = Box::new(shared_cookies());
+    let response = netfetcher::fetch(request, &cx).await;
     if response.is_network_error()
         || response.status < 200
         || response.status >= 300
@@ -323,7 +326,7 @@ async fn run_fetch_streaming(
     if request.destination == netfetcher::Destination::Empty {
         request.destination = destination;
     }
-    if req.origin.is_empty() {
+    if req.origin.is_empty() && request.destination != netfetcher::Destination::Document {
         request.origin = page_origin();
     }
     request.visited_page =
@@ -349,7 +352,11 @@ async fn run_fetch_streaming(
         headers: resp.headers.clone(),
         body: vec![],
     };
-    if reply.send(FetchEvent::StartStream(id, meta)).is_err() {
+    let shown_referrer = resp.shown_referrer();
+    if reply
+        .send(FetchEvent::StartStream(id, meta, shown_referrer))
+        .is_err()
+    {
         return;
     }
     while pull_rx.recv().await.is_some() {
@@ -488,7 +495,7 @@ pub enum WsCmd {
 }
 
 pub enum FetchEvent {
-    StartStream(u64, FetchOutcome),
+    StartStream(u64, FetchOutcome, String),
     Chunk(u64, Vec<u8>),
     Close(u64),
     Error(u64),
@@ -534,13 +541,14 @@ impl FetchHandler for NetFetchHandler {
         }
     }
     fn fetch_blocking(&self, request: FetchRequest) -> FetchOutcome {
-        fetch_blocking_with_destination(request, netfetcher::Destination::Empty)
+        fetch_blocking_with_destination(request, netfetcher::Destination::Empty).outcome
     }
-    fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
-        Some(fetch_blocking_with_destination(
-            request,
-            netfetcher::Destination::Iframe,
-        ))
+    fn fetch_document(&self, request: FetchRequest) -> Option<DocumentAnswer> {
+        let destination = match request.destination {
+            genet_host_api::Destination::Iframe => netfetcher::Destination::Iframe,
+            _ => netfetcher::Destination::Document,
+        };
+        Some(fetch_blocking_with_destination(request, destination))
     }
     fn request_chunk(&self, id: u64) {
         let _ = worker_jobs().send(Job::Pull(id));
@@ -550,7 +558,8 @@ impl FetchHandler for NetFetchHandler {
 fn fetch_blocking_with_destination(
     request: FetchRequest,
     destination: netfetcher::Destination,
-) -> FetchOutcome {
+) -> DocumentAnswer {
+    let failed = || DocumentAnswer::from(FetchOutcome::network_error());
     let key = next_key();
     let id = key | (1u64 << 40);
     let (tx, rx) = std::sync::mpsc::channel::<FetchEvent>();
@@ -558,33 +567,36 @@ fn fetch_blocking_with_destination(
         .send(Job::Fetch(key, id, request, destination, tx))
         .is_err()
     {
-        return FetchOutcome::network_error();
+        return failed();
     }
     let deadline = std::time::Instant::now() + SYNC_FETCH_TIMEOUT;
-    let mut out: Option<FetchOutcome> = None;
+    let mut out: Option<DocumentAnswer> = None;
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
             let _ = worker_jobs().send(Job::Cancel(key));
-            return FetchOutcome::network_error();
+            return failed();
         }
         match rx.recv_timeout(left) {
-            Ok(FetchEvent::StartStream(_, meta)) => {
-                out = Some(meta);
+            Ok(FetchEvent::StartStream(_, outcome, referrer)) => {
+                out = Some(DocumentAnswer {
+                    outcome,
+                    referrer: Some(referrer),
+                });
                 let _ = worker_jobs().send(Job::Pull(id));
             },
             Ok(FetchEvent::Chunk(_, bytes)) => {
                 if let Some(o) = out.as_mut() {
-                    o.body.extend_from_slice(&bytes);
+                    o.outcome.body.extend_from_slice(&bytes);
                 }
                 let _ = worker_jobs().send(Job::Pull(id));
             },
             Ok(FetchEvent::Close(_)) => {
-                return out.unwrap_or_else(FetchOutcome::network_error);
+                return out.unwrap_or_else(failed);
             },
             Ok(_) | Err(_) => {
                 let _ = worker_jobs().send(Job::Cancel(key));
-                return FetchOutcome::network_error();
+                return failed();
             },
         }
     }
@@ -675,7 +687,7 @@ impl crate::harness::CompletionSource for ChannelCompletion {
 
 fn to_completion(ev: FetchEvent) -> crate::harness::FetchCompletion {
     match ev {
-        FetchEvent::StartStream(id, o) => crate::harness::FetchCompletion::StartStream(id, o),
+        FetchEvent::StartStream(id, o, _) => crate::harness::FetchCompletion::StartStream(id, o),
         FetchEvent::Chunk(id, b) => crate::harness::FetchCompletion::Chunk(id, b),
         FetchEvent::Close(id) => crate::harness::FetchCompletion::Close(id),
         FetchEvent::Error(id) => crate::harness::FetchCompletion::Error(id),

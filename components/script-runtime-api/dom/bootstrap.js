@@ -2885,8 +2885,9 @@
       return documentHostname(origin);
     } },
     referrer: { configurable: true, enumerable: true, get: function() {
-      requireDocumentMetadata(this);
-      return '';
+      var response = requireDocumentMetadata(this).response;
+      var platform = privateGet(documentPlatforms, this);
+      return !response && platform ? platform.readReferrer() : '';
     } },
     lastModified: { configurable: true, enumerable: true, get: function() {
       var response = requireDocumentMetadata(this).response;

@@ -20,6 +20,7 @@ path = "src/lib.rs"
 accesskit = ["dep:accesskit", "dep:unicode-segmentation"]
 
 [dependencies]
+genet-host-api = { workspace = true }
 source-splice = { version = ">=0.1.0,<0.2.0", path = "../source-splice" }
 unicode-segmentation = { workspace = true, optional = true }
 accesskit = { workspace = true, optional = true }

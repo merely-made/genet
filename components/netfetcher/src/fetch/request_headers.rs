@@ -2,11 +2,12 @@ use bytes::Bytes;
 use url::Url;
 
 use crate::referrer;
-use crate::request::{Destination, Method, ReferrerPolicy};
+use crate::request::{Destination, Method, ReferrerPolicy, RequestMode};
 use crate::{FetchContext, Request, SameSiteContext};
 
 use super::USER_AGENT;
 use super::cache_phase::mode_headers;
+use super::metadata::metadata_headers;
 use super::mixed_content::is_loopback;
 use super::origin_header::origin_header;
 use super::util::header_val;
@@ -18,7 +19,7 @@ const CODINGS_IN_THE_CLEAR: &str = "gzip, deflate";
 pub(super) fn assemble_request_headers(
     request: &Request,
     cx: &FetchContext,
-    current_url: &Url,
+    asked: &[Url],
     base_headers: &[(String, String)],
     method: &Method,
     body: Option<&Bytes>,
@@ -28,6 +29,7 @@ pub(super) fn assemble_request_headers(
     referrer: &mut Option<Url>,
     referrer_policy: ReferrerPolicy,
 ) -> Vec<(String, String)> {
+    let current_url = asked.last().unwrap_or(&request.url);
     let mut req_headers = base_headers.to_vec();
     if let Some(context) = cookie_context {
         let cookies = cx.cookies.cookies_for(current_url, context);
@@ -74,6 +76,14 @@ pub(super) fn assemble_request_headers(
                 req_headers.push(("referer".to_owned(), value));
             }
         }
+    }
+
+    req_headers.retain(|(name, _)| !name.to_ascii_lowercase().starts_with("sec-fetch-"));
+    req_headers.extend(metadata_headers(request, asked));
+    if request.mode == RequestMode::Navigate
+        && header_val(&req_headers, "upgrade-insecure-requests").is_none()
+    {
+        req_headers.push(("upgrade-insecure-requests".to_owned(), "1".to_owned()));
     }
 
     if header_val(&req_headers, "user-agent").is_none() {

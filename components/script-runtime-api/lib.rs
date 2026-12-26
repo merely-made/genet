@@ -92,7 +92,7 @@ pub use dom::{
     StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
     StyleSheetRulePart,
 };
-pub use fetch::{FetchHandler, FetchOutcome, FetchRequest};
+pub use fetch::{DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
 pub use modules::ModuleRun;
 pub use parse::{LoadedScript, NoScriptLoader, ParseReport, ParserScriptLoader};
@@ -241,6 +241,7 @@ pub struct HostState {
     pub about_base_url: Option<String>,
     pub(crate) document_response_headers: Vec<(String, String)>,
     pub(crate) early_referrer_policy: String,
+    pub(crate) document_referrer: String,
     pub(crate) about_asks_as: Option<String>,
     pub(crate) srcdoc_embedder: Option<String>,
     pub(crate) inherited_policy: policy::DocumentPolicy,

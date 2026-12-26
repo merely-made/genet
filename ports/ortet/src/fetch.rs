@@ -353,6 +353,7 @@ fn response_metadata(response: &netfetcher::Response, requested_url: &str) -> Re
         }
         .into(),
         redirected: response.url_list.len() > 1,
+        referrer: Some(response.shown_referrer()),
     }
 }
 

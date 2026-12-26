@@ -13,6 +13,7 @@ name = "browsing_context_api"
 path = "lib.rs"
 
 [dependencies]
+genet-host-api = { workspace = true }
 url = { workspace = true }
 
 [lints]

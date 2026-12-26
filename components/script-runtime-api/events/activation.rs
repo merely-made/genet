@@ -1,5 +1,11 @@
 use super::*;
 use genet_scripted_dom::activation::{Activation, Effect};
+use layout_dom_api::{LayoutDom, LocalName, Namespace};
+
+pub(crate) fn link_policy(dom: &ScriptedDom, link: NodeId) -> &'static str {
+    let attribute = |name: &str| dom.attribute(link, &Namespace::from(""), &LocalName::from(name));
+    genet_host_api::referrer_policy::of_link(attribute("rel"), attribute("referrerpolicy"))
+}
 
 impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
     pub(super) fn begin_click(&mut self, target: TargetKey) -> bool {
@@ -43,13 +49,15 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
             Effect::Toggle(node, false) => ('c', node),
             Effect::Navigate(url, name) => {
                 if host_link {
+                    crate::frames::hand_link_to_host(&owner.borrow(), from, id);
                     return Ok(format!("@{url}"));
                 }
+                let policy = link_policy(&owner.borrow().dom, id);
                 let name = name.unwrap_or_else(|| {
                     crate::form_submission::fallback_target(&owner.borrow().dom)
                 });
                 if let Some(target) = crate::frames::navigation_target::<E>(self.cx, from, &name) {
-                    crate::frames::navigate_context::<E>(self.cx, from, target, &url, false)?;
+                    crate::frames::follow_link::<E>(self.cx, from, target, &url, policy)?;
                 }
                 return Ok(String::new());
             },

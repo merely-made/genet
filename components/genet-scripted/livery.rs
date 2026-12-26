@@ -11,8 +11,8 @@ use genet_livery::{
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
     StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
-    IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, scroll_metrics,
-    emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
+    IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, page_extent,
+    scroll_metrics, emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
     resolve_container_query_styles_with_text_system, resolve_styles,
@@ -336,7 +336,7 @@ fn lay_out(
             &document_images,
         )?
     };
-    let content_extent = document_content_extent(&host.dom, &fragments);
+    let content_extent = page_extent(&styles, &fragments);
     state.scroll.0 = state
         .scroll
         .0
@@ -1291,32 +1291,6 @@ fn push_selection_overlay(displayed: &mut LiveryPaintList, state: &LiveryState) 
         }
     }
 }
-fn document_content_extent<D: LayoutDom>(dom: &D, fragments: &LiveryLayout<D::NodeId>) -> (f32, f32)
-where
-    D::NodeId: Copy + Eq + std::hash::Hash,
-{
-    fn visit<D: LayoutDom>(
-        dom: &D,
-        fragments: &LiveryLayout<D::NodeId>,
-        node: D::NodeId,
-        extent: &mut (f32, f32),
-    ) where
-        D::NodeId: Copy + Eq + std::hash::Hash,
-    {
-        if let Some(fragment) = fragments.get(node) {
-            extent.0 = extent.0.max(fragment.x + fragment.width);
-            extent.1 = extent.1.max(fragment.y + fragment.height);
-        }
-        for child in dom.dom_children(node) {
-            visit(dom, fragments, child, extent);
-        }
-    }
-
-    let mut extent = (0.0, 0.0);
-    visit(dom, fragments, dom.document(), &mut extent);
-    extent
-}
-
 fn link_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D::NodeId> {
     loop {
         if dom.kind(node) == NodeKind::Element

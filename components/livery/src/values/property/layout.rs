@@ -62,15 +62,17 @@ keyword_value! {
 
 impl Overflow {
     pub(crate) fn computed_pair(axes: [Self; 2]) -> [Self; 2] {
-        let scrolls = |axis| !matches!(axis, Self::Visible | Self::Clip);
-        if scrolls(axes[0]) == scrolls(axes[1]) {
+        if !axes.into_iter().any(Self::scrolls) {
             return axes;
         }
         axes.map(|axis| match axis {
             Self::Visible => Self::Auto,
-            Self::Clip => Self::Hidden,
             axis => axis,
         })
+    }
+
+    pub fn scrolls(self) -> bool {
+        !matches!(self, Self::Visible | Self::Clip)
     }
 }
 

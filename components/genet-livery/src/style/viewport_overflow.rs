@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use livery::values::{Display, Overflow};
 
 use super::*;
-use crate::principal_flow::{document_element, html_bodies};
+use crate::principal_flow::{document_element, html_body};
 
 pub(super) type ViewportOverflow<Id> = (Id, [Overflow; 2]);
 
@@ -91,10 +91,10 @@ where
     if root_style.contain.is_active() {
         return None;
     }
-    let (body, style) = html_bodies(dom, root)
-        .filter_map(|body| Some((body, styles.get(body)?)))
-        .find(|(_, style)| style.display != Display::None)?;
-    (!style.contain.is_active() && propagates(style)).then_some(body)
+    let body = html_body(dom, root)?;
+    let style = styles.get(body)?;
+    (style.display != Display::None && !style.contain.is_active() && propagates(style))
+        .then_some(body)
 }
 
 #[cfg(test)]
@@ -102,10 +102,9 @@ mod tests {
     use genet_static_dom::StaticDocument;
 
     use super::*;
-    use crate::principal_flow::html_body;
 
     #[test]
-    fn a_body_that_is_not_displayed_gives_nothing() {
+    fn only_the_first_body_gives_its_overflow_and_only_with_a_box() {
         let dom = StaticDocument::parse_xml(
             "<html xmlns='http://www.w3.org/1999/xhtml'><body class='first'/><body/></html>",
         );
@@ -117,13 +116,10 @@ mod tests {
                 &InteractionStates::default(),
             )
         };
-        let bodies: Vec<_> = html_bodies(&dom, document_element(&dom).unwrap()).collect();
-        assert_eq!(bodies.len(), 2);
-        assert_eq!(styles("").overflow_giver(), Some(bodies[0]));
-        assert_eq!(
-            styles(".first { display: none }").overflow_giver(),
-            Some(bodies[1])
-        );
+        let first = html_body(&dom, document_element(&dom).unwrap());
+        assert_eq!(styles("").overflow_giver(), first);
+        assert_eq!(styles(".first { display: none }").overflow_giver(), None);
+        assert_eq!(styles(".first { overflow: visible }").overflow_giver(), None);
     }
 
     fn page(css: &str) -> (StaticDocument, StylePlane<genet_static_dom::StaticNodeId>) {

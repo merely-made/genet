@@ -144,7 +144,7 @@ where
         if let Some(previous) = self.identity_source.take() {
             fragments.reconcile_identifiers(&previous.fragments);
         }
-        let (content_width, content_height) = self.document_content_extent(&styles, &fragments);
+        let (content_width, content_height) = crate::page_extent(&styles, &fragments);
         self.layout = Some(LayoutState {
             viewport: (width, height),
             styles,
@@ -191,7 +191,7 @@ where
         layout_span: Option<crate::phase::Span>,
     ) -> Result<(), LayoutError> {
         let layout = self.layout.as_ref().expect("a kept layout");
-        let extent = reshaped.then(|| self.document_content_extent(&styles, &layout.fragments));
+        let extent = reshaped.then(|| crate::page_extent(&styles, &layout.fragments));
         let layout = self.layout.as_mut().expect("a kept layout");
         layout.styles = styles;
         layout.sampled = true;

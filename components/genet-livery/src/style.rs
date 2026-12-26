@@ -795,6 +795,17 @@ where
         self.generated.get(&(id, pseudo)).map(|(style, _)| style)
     }
 
+    pub(crate) fn of_box(&self, css_box: &buckram::CssBox<Id>) -> Option<&ComputedValues>
+    where
+        Id: Copy,
+    {
+        match css_box.origin {
+            buckram::BoxOrigin::Element(id) => self.get(id),
+            buckram::BoxOrigin::Pseudo { owner, pseudo } => self.generated_style(owner, pseudo),
+            _ => None,
+        }
+    }
+
     /// Whether boxes laid out with `previous` are also right for these styles.
     pub fn keeps_layout(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};

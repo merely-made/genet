@@ -1208,8 +1208,7 @@ where
         computed.position,
         CssPosition::Absolute | CssPosition::Fixed
     ) || computed.float != CssFloat::None
-        || computed.overflow_x != CssOverflow::Visible
-        || computed.overflow_y != CssOverflow::Visible
+        || crate::is_scroll_container(computed)
         || computed.contain.has_layout()
         || computed.contain.has_paint();
     let shape_reference_box = shape_outside_reference_box(computed);

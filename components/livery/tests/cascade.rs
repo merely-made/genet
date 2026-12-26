@@ -178,7 +178,8 @@ fn overflow_on_one_axis_decides_what_the_other_computes_to() {
         ("overflow: clip visible", "clip", "visible"),
         ("overflow-x: hidden", "hidden", "auto"),
         ("overflow-y: scroll", "auto", "scroll"),
-        ("overflow: clip auto", "hidden", "auto"),
+        ("overflow: clip auto", "clip", "auto"),
+        ("overflow: hidden clip", "hidden", "clip"),
         ("overflow: scroll hidden", "scroll", "hidden"),
     ] {
         let block = parse_declaration_block(css);

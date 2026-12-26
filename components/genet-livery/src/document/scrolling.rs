@@ -164,44 +164,6 @@ where
         self.scroll.1 = self.scroll.1.clamp(0.0, max_y);
     }
 
-    pub(in crate::document) fn document_content_extent(
-        &self,
-        styles: &StylePlane<D::NodeId>,
-        fragments: &LiveryLayout<D::NodeId>,
-    ) -> (f32, f32) {
-        let mut extent = (0.0, 0.0);
-        for child in self.dom.dom_children(self.dom.document()) {
-            self.extend_content_extent(child, styles, fragments, &mut extent, false);
-        }
-        extent
-    }
-
-    pub(in crate::document) fn extend_content_extent(
-        &self,
-        id: D::NodeId,
-        styles: &StylePlane<D::NodeId>,
-        fragments: &LiveryLayout<D::NodeId>,
-        extent: &mut (f32, f32),
-        nested: bool,
-    ) {
-        let Some(style) = styles.get(id) else {
-            return;
-        };
-        if style.display == livery::values::Display::None {
-            return;
-        }
-        if let Some(fragment) = fragments.get(id) {
-            extent.0 = extent.0.max(fragment.x + fragment.width);
-            extent.1 = extent.1.max(fragment.y + fragment.height);
-        }
-        if nested && self.clips_content(style) {
-            return;
-        }
-        for child in self.dom.dom_children(id) {
-            self.extend_content_extent(child, styles, fragments, extent, true);
-        }
-    }
-
     pub(in crate::document) fn clamp_nested_scroll(&mut self) {
         let Some(layout) = self.layout.as_ref() else {
             self.nested_scroll.clear();

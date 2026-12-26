@@ -165,9 +165,11 @@ fn element_scroll_clamps_moves_boxes_and_reads_back<E: ScriptEngine>() {
          console.log(s.scrollTop); \
          s.scrollTo({ top: 7 }); \
          console.log(s.scrollTop + ',' + s.scrollLeft); \
-         t.scrollTop = 5; console.log(t.scrollTop);",
+         t.scrollTop = 5; console.log(t.scrollTop); \
+         s.style.overflow = 'scroll clip'; \
+         console.log(s.scrollTop + ',' + s.scrollHeight);",
     );
-    assert_eq!(out, vec!["40,40", "200", "15", "7,0", "0"]);
+    assert_eq!(out, vec!["40,40", "200", "15", "7,0", "0", "0,306"]);
 }
 
 fn scrolled_container_reaches_paint_and_hit_test<E: ScriptEngine>() {

@@ -85,8 +85,8 @@ pub use presentational_hints::{
     PresentationalHintProvider, PresentationalHints,
 };
 pub use scroll_geometry::{
-    Reveal, ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, reveal,
-    scroll_metrics,
+    Reveal, ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, page_extent,
+    reveal, scroll_metrics,
 };
 pub use livery::values::Color;
 pub use style::{

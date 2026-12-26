@@ -164,3 +164,27 @@ fn scroll_metrics_measure_the_padding_box_and_overflow() {
     assert_eq!(metrics.scroll, (80.0, 100.0));
     assert_eq!(metrics.max_offset(), (0.0, 60.0));
 }
+
+#[test]
+fn a_box_can_scroll_in_one_axis_and_clip_in_the_other() {
+    for (overflow, height, max_offset) in [
+        ("visible", 0.0, (0.0, 0.0)),
+        ("clip", 0.0, (0.0, 0.0)),
+        ("hidden", 40.0, (100.0, 0.0)),
+        ("hidden clip", 40.0, (100.0, 0.0)),
+        ("clip hidden", 40.0, (0.0, 0.0)),
+    ] {
+        let page = Fixture::new(
+            "<html><body><div class=box><div class=float></div></div></body></html>",
+            &format!(
+                ".box {{ width: 50px; overflow: {overflow}; }} \
+                 .float {{ float: left; width: 150px; height: 40px; }}"
+            ),
+        );
+        let node = page.node("box");
+        let metrics = scroll_metrics(&page.dom, &page.styles, &page.fragments, node).unwrap();
+        assert_eq!(metrics.client, (50.0, height), "{overflow}");
+        assert_eq!(metrics.scroll, (150.0, 40.0), "{overflow}");
+        assert_eq!(metrics.max_offset(), max_offset, "{overflow}");
+    }
+}

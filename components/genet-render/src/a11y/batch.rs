@@ -3,6 +3,8 @@ use std::hash::Hash;
 
 use layout_dom_api::{DomMutation, LayoutDom, NodeKind, flat_parent};
 
+use super::attributes::html_tag;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     NoRestyledSet,
@@ -53,8 +55,15 @@ impl<Id: Copy + Eq + Hash> Batch<Id> {
                     batch.uprooted.push(*node);
                     batch.touched.push(*from_parent);
                 },
-                DomMutation::AttributeChanged { node, .. }
-                | DomMutation::CharacterDataChanged { node }
+                DomMutation::AttributeChanged { node, name, .. } => {
+                    written.push(*node);
+                    // The text right in a `details` has a box only while it is open.
+                    if name.local.as_str() == "open" && html_tag(dom, *node) == Some("details") {
+                        let children = dom.flat_children(*node);
+                        written.extend(children.filter(|child| dom.kind(*child).is_text()));
+                    }
+                },
+                DomMutation::CharacterDataChanged { node }
                 | DomMutation::FormControlStateChanged { node }
                 | DomMutation::FormControlInteractionStateChanged { node }
                 | DomMutation::FormControlCustomValidityChanged { node }

@@ -5,7 +5,7 @@ use genet_livery::LiveryLayout;
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 
 use super::attributes::{attr, filled, flat, is_withheld};
-use super::controls::{input_kind, native_selected};
+use super::controls::{drop_down_around, input_kind, native_selected};
 use super::relations::{RELATIONS, SUGGESTIONS};
 
 pub(super) struct Names<'a, D: LayoutDom> {
@@ -438,10 +438,15 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     }
 
     /// Whether a node has a place on the page. An element without a box of its own has that of
-    /// what is in it: one with `display: contents`, or a link that holds only blocks.
+    /// what is in it: one with `display: contents`, or a link that holds only blocks. An option
+    /// has that of the drop-down it is in.
     pub(super) fn is_laid_out(&self, node: D::NodeId) -> bool {
-        self.fragments
-            .is_none_or(|fragments| fragments.get(node).is_some())
+        let has_box = |fragments: &LiveryLayout<_>| {
+            fragments.get(node).is_some()
+                || drop_down_around(self.dom, node)
+                    .is_some_and(|select| fragments.get(select).is_some() && self.rendered(node))
+        };
+        self.fragments.is_none_or(has_box)
             || self
                 .dom
                 .flat_children(node)

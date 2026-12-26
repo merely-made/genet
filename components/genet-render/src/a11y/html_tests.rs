@@ -186,7 +186,46 @@ fn a_summary_opens_its_details() {
     let details = by_id(&page.dom, "d");
     let update = page.admitted(|dom| dom.set_attribute(details, attr("open"), ""));
     assert_eq!(page.read("s").state.expanded, Some(true));
-    assert_eq!(changed(&page, &update, &["d", "s", "other", "lone"]), ["s"]);
+    assert_eq!(
+        changed(&page, &update, &["d", "s", "other", "lone"]),
+        ["d", "s"]
+    );
+    let words = |page: &Host| {
+        let nodes = page.session.projection();
+        let mut names = nodes.nodes().iter().filter_map(|node| node.name.clone());
+        names.any(|name| name == "Text")
+    };
+    assert!(words(&page));
+    page.admitted(|dom| dom.remove_attribute(details, attr("open")));
+    assert!(!words(&page));
+}
+
+#[test]
+fn a_closed_drop_down_says_what_can_be_chosen() {
+    let mut page = page(
+        "<select id=l><option id=a>One</option>\
+         <optgroup id=g label=More><option id=b>Two</option></optgroup>\
+         <option id=c style='display: none'>Three</option><option id=d hidden>Four</option></select>",
+    );
+    let chosen = |page: &Host| ["a", "b"].map(|id| page.read(id).state.selected);
+    assert_eq!(chosen(&page), [Some(true), Some(false)]);
+    assert_eq!([name(&page, "a"), name(&page, "b")], ["One", "Two"]);
+    assert_eq!([name(&page, "g"), name(&page, "l")], ["More", ""]);
+    let place = page.read("l").bounds;
+    assert!(place.is_some());
+    for id in ["a", "b", "g"] {
+        assert_eq!(page.read(id).bounds, place, "{id}");
+    }
+    assert!(["c", "d"].iter().all(|id| page.find(id).is_none()));
+    let [list, option] = ["l", "b"].map(|id| by_id(&page.dom, id));
+    page.admitted(|dom| {
+        dom.set_option_selected(option, true, true);
+    });
+    assert_eq!(chosen(&page), [Some(false), Some(true)]);
+    page.admitted(|dom| dom.set_attribute(list, attr("size"), "3"));
+    assert_ne!(page.read("b").bounds, page.read("l").bounds);
+    page.admitted(|dom| dom.remove_attribute(list, attr("size")));
+    assert_eq!(page.read("b").bounds, page.read("l").bounds);
 }
 
 #[test]

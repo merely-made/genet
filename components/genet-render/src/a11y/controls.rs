@@ -1,9 +1,21 @@
 //! What HTML's own form controls say about themselves.
 use document_session_api::DocumentA11yToggled as Toggled;
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{FormControl, LayoutDom, flat_parent};
 
 use super::attributes::{attr, html_tag, number, tag};
 use super::html::is_first_in;
+
+/// The drop-down around an option or a group of them. It shows only its choice, so what is in it
+/// has no box.
+pub(super) fn drop_down_around<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
+    if !matches!(html_tag(dom, node), Some("option" | "optgroup")) {
+        return None;
+    }
+    let around = std::iter::successors(flat_parent(dom, node), |node| flat_parent(dom, *node));
+    let mut selects = around.filter(|node| html_tag(dom, *node) == Some("select"));
+    let is_drop_down = |node| matches!(FormControl::of(dom, node), Some(FormControl::DropDown));
+    selects.next().filter(|select| is_drop_down(*select))
+}
 
 /// The kinds of `input`. Any other is a line of text.
 const KINDS: &[&str] = &[

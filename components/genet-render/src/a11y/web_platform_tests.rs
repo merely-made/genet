@@ -41,7 +41,6 @@ const NOT_YET: &[(&str, &str)] = &[
         "::marker",
         "nobody hands the names what stands before a list item yet",
     ),
-    ("::after in rtl", "Livery has no `:dir()` yet"),
 ];
 
 fn elements(dom: &ScriptedDom) -> Vec<NodeId> {

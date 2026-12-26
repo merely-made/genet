@@ -7,6 +7,7 @@ use genet_livery::{BoxOrigin, CssBox, DisplayInside, DisplayOutside, LiveryLayou
 use layout_dom_api::{LayoutDom, NodeKind};
 
 use super::attributes::{Attributes, html_tag, is_withheld};
+use super::controls::drop_down_around;
 use super::element::{Around, Element, Said};
 use super::html::marks_up_words;
 use super::name::{self, NamedBy};
@@ -186,6 +187,17 @@ where
         self.words
             .of(self.dom, self.fragments, node)
             .or_else(|| self.around_pieces(node))
+            .or_else(|| {
+                let select = drop_down_around(self.dom, node)?;
+                self.fragments
+                    .get(select)
+                    .map(|fragment| DocumentA11yBounds {
+                        x: fragment.x,
+                        y: fragment.y,
+                        width: fragment.width,
+                        height: fragment.height,
+                    })
+            })
     }
 
     /// The box around all pieces of a node: the lines it goes over, and the blocks between them.

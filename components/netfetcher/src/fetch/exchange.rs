@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use genet_wire::WireError;
 use url::Url;
 
 use crate::cache::StoredResponse;
@@ -30,7 +31,7 @@ pub(super) async fn ask_network(
     hop: Hop<'_>,
     sent: Vec<(String, String)>,
     to_check: Option<StoredResponse>,
-) -> Option<Answer> {
+) -> Result<Answer, WireError> {
     let mut headers = sent.clone();
     if let Some(stored) = &to_check {
         headers.extend(rules::conditions(stored));
@@ -64,12 +65,12 @@ pub(super) async fn ask_network(
     if status == 304
         && let Some(stored) = to_check
     {
-        return Some(scope.freshen(cx, stored, &exchange));
+        return Ok(scope.freshen(cx, stored, &exchange));
     }
     let has_body = *hop.method != Method::Head && !matches!(status, 204 | 205 | 304);
     let encoding = header_val(&headers, "content-encoding").filter(|_| has_body);
     let body = scope.keep(cx, &exchange, decode_stream(encoding, body));
-    Some(Answer {
+    Ok(Answer {
         status,
         headers,
         body,

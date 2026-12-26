@@ -60,6 +60,7 @@ pub(super) struct CacheScope {
     reads: bool,
     writes: bool,
     headers_only: bool,
+    offline: bool,
 }
 
 impl CacheScope {
@@ -90,6 +91,7 @@ impl CacheScope {
             reads: !bypassed && retrieves && mode != CacheMode::Reload,
             writes: !bypassed && matches!(method, Method::Get | Method::Post | Method::Patch),
             headers_only: *method == Method::Head,
+            offline: !cx.transport.network().reaches(url),
             site,
             key,
             mode,
@@ -100,17 +102,22 @@ impl CacheScope {
         self.site.as_deref().unwrap_or_default()
     }
 
+    pub(super) fn is_offline(&self) -> bool {
+        self.offline
+    }
+
     pub(super) async fn look_up(&self, cx: &FetchContext, headers: &[(String, String)]) -> Lookup {
         let stored = match &self.key {
             Some(key) if self.reads => cx.cache.get(key).await,
             _ => Vec::new(),
         };
         let choice = cache::choose(stored, headers);
-        let whatever_age = matches!(self.mode, CacheMode::ForceCache | CacheMode::OnlyIfCached);
+        let whatever_age =
+            self.offline || matches!(self.mode, CacheMode::ForceCache | CacheMode::OnlyIfCached);
         let mut to_check = None;
         if let Some(mut choice) = choice {
             let usable = choice.matches
-                && self.mode != CacheMode::NoCache
+                && (self.offline || self.mode != CacheMode::NoCache)
                 && (whatever_age
                     || rules::judge(&choice.stored, headers, SystemTime::now()) == Verdict::Use);
             let whole = header_val(headers, "range").is_none();
@@ -127,7 +134,7 @@ impl CacheScope {
             to_check = (can_check && !rules::conditions(&choice.stored).is_empty())
                 .then_some(choice.stored);
         }
-        if self.mode == CacheMode::OnlyIfCached {
+        if self.offline || self.mode == CacheMode::OnlyIfCached {
             return Lookup::Refuse;
         }
         if rules::wants_only_stored(headers) {

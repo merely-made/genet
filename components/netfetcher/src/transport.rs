@@ -3,6 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use genet_wire::{Network, WireError};
 use url::Url;
 
 use crate::request::Method;
@@ -44,10 +45,14 @@ impl RawResponse {
     }
 }
 
-pub type TransportFuture<'a> = Pin<Box<dyn Future<Output = Option<RawResponse>> + Send + 'a>>;
+pub type TransportFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<RawResponse, WireError>> + Send + 'a>>;
 
 pub trait Transport: Send + Sync {
     fn send(&self, request: WireRequest) -> TransportFuture<'_>;
+    fn network(&self) -> &Arc<Network> {
+        Network::shared()
+    }
     fn network_changed(&self) {}
 }
 
@@ -56,7 +61,7 @@ pub struct NoTransport;
 
 impl Transport for NoTransport {
     fn send(&self, _request: WireRequest) -> TransportFuture<'_> {
-        Box::pin(async { None })
+        Box::pin(async { Err(WireError::Offline) })
     }
 }
 

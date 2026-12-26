@@ -49,7 +49,8 @@ pub(super) async fn run_preflight(
             body: None,
             h3: None,
         })
-        .await?;
+        .await
+        .ok()?;
     if !(200..300).contains(&raw.status) {
         return None;
     }

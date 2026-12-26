@@ -1,4 +1,5 @@
 mod filtered;
+mod offline;
 mod site_rules;
 mod storage;
 
@@ -6,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
+use genet_wire::Network;
 use url::Url;
 
 use super::*;
@@ -43,13 +45,14 @@ fn lasting(body: &'static [u8]) -> Reply {
 struct Server {
     replies: Arc<Mutex<VecDeque<Reply>>>,
     asked: Arc<Mutex<Vec<WireRequest>>>,
+    network: Arc<Network>,
 }
 
 impl Server {
     fn with(replies: impl IntoIterator<Item = Reply>) -> Self {
         Self {
             replies: Arc::new(Mutex::new(replies.into_iter().collect())),
-            asked: Arc::default(),
+            ..Self::default()
         }
     }
 
@@ -71,11 +74,16 @@ impl Transport for Server {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         self.asked.lock().unwrap().push(request);
         let reply = self.replies.lock().unwrap().pop_front();
-        Box::pin(std::future::ready(reply.map(|reply| RawResponse {
+        let answer = reply.map(|reply| RawResponse {
             status: reply.status,
             headers: reply.headers,
             body: Box::pin(futures_util::stream::iter(reply.body)),
-        })))
+        });
+        Box::pin(std::future::ready(answer.ok_or(WireError::Silent)))
+    }
+
+    fn network(&self) -> &Arc<Network> {
+        &self.network
     }
 }
 

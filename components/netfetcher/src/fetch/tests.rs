@@ -29,7 +29,7 @@ impl Transport for Always {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         self.asked.lock().unwrap().push(request);
         let answer = RawResponse::once(200, self.headers.clone(), bytes::Bytes::new());
-        Box::pin(std::future::ready(Some(answer)))
+        Box::pin(std::future::ready(Ok(answer)))
     }
 }
 
@@ -243,7 +243,7 @@ async fn cross_site_iframe_redirect_limits_cookies_on_every_hop() {
                 200
             };
             Box::pin(async move {
-                Some(crate::transport::RawResponse::once(
+                Ok(crate::transport::RawResponse::once(
                     status,
                     headers,
                     bytes::Bytes::new(),
@@ -836,7 +836,7 @@ impl crate::transport::Transport for SpyTransport {
         let status = self.status;
         let headers = self.headers.clone();
         Box::pin(async move {
-            Some(crate::transport::RawResponse::once(
+            Ok(crate::transport::RawResponse::once(
                 status,
                 headers,
                 bytes::Bytes::from_static(b"ok"),

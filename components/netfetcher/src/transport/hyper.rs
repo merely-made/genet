@@ -1,5 +1,6 @@
 use super::{RawResponse, Transport, TransportFuture, WireRequest};
 use crate::request::Method;
+use genet_wire::{Network, WireError};
 use std::sync::{Arc, OnceLock};
 
 pub struct DefaultTransport {
@@ -21,6 +22,9 @@ impl Transport for DefaultTransport {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         self.engine.send(request)
     }
+    fn network(&self) -> &Arc<Network> {
+        self.engine.network()
+    }
     fn network_changed(&self) {
         self.engine.network_changed();
     }
@@ -36,7 +40,8 @@ impl WireTransport {
 impl Transport for WireTransport {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         let Some(method) = http_method(&request.method) else {
-            return Box::pin(async { None });
+            let error = WireError::Broken(format!("no method is named {:?}", request.method));
+            return Box::pin(async { Err(error) });
         };
         let request = genet_wire::WireRequest {
             url: request.url,
@@ -55,6 +60,9 @@ impl Transport for WireTransport {
                 body: response.body,
             })
         })
+    }
+    fn network(&self) -> &Arc<Network> {
+        self.engine.network()
     }
     fn network_changed(&self) {
         self.engine.network_changed();

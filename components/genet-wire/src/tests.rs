@@ -130,8 +130,9 @@ async fn explicit_tls_pools_are_separate_and_http2_exchange_has_no_cookie_author
     let untrusted = hyper::HttpTransport::webpki(false)
         .unwrap()
         .with_response_timeout(Duration::from_secs(2));
-    assert!(
-        untrusted.send(request(&url)).await.is_none(),
+    assert_eq!(
+        untrusted.send(request(&url)).await.err(),
+        Some(WireError::Untrusted(CertificateFault::UnknownIssuer)),
         "self-signed TLS is refused outside the supplied trust partition"
     );
     stop.send(()).unwrap();
@@ -241,7 +242,8 @@ async fn raw_websocket_carries_caller_handshake_and_echoes_without_browser_polic
     handshake
         .headers_mut()
         .insert("x-caller", http::HeaderValue::from_static("explicit"));
-    let (mut socket, response) = websocket::connect(handshake).await.unwrap();
+    let network = Network::default();
+    let (mut socket, response) = websocket::connect(&network, handshake).await.unwrap();
     assert_eq!(response.status(), 101);
     socket
         .send(Message::Binary(vec![0, 1, 255].into()))
@@ -285,7 +287,8 @@ async fn default_wss_connector_runs_webpki_tls_and_rejects_an_unknown_issuer() {
         }
     });
     let url = format!("wss://localhost:{port}/");
-    let refused = websocket::connect(url.as_str().into_client_request().unwrap())
+    let network = Network::default();
+    let refused = websocket::connect(&network, url.as_str().into_client_request().unwrap())
         .await
         .unwrap_err();
     let WsError::Io(io) = refused else {
@@ -309,8 +312,9 @@ async fn default_wss_connector_runs_webpki_tls_and_rejects_an_unknown_issuer() {
         .with_root_certificates(roots)
         .with_no_client_auth();
     let trusted = websocket::connect_with(
+        &network,
         url.as_str().into_client_request().unwrap(),
-        Some(websocket::Connector::Rustls(Arc::new(tls))),
+        Some(Arc::new(tls)),
     )
     .await;
     assert!(trusted.is_ok(), "trusting connector failed: {:?}", trusted.err());

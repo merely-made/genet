@@ -1,24 +1,32 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::{Context, Poll};
-use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::TryStreamExt;
+use futures_util::{Stream, TryStreamExt};
+use http::HeaderValue;
 use http_body_util::{BodyExt, Full};
-use hyper_rustls::HttpsConnector;
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::{Connected, Connection, HttpConnector};
+use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::TokioExecutor;
 
+use crate::dial::{self, Dial};
 #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-use super::h3_client::{H3Links, Outcome};
-use super::{RawResponse, Transport, TransportFuture, WireRequest, text_headers};
+use crate::h3_client::{H3Links, Outcome};
+use crate::network::{Current, Hop, Network, ProxyKind, is_this_computer};
+use crate::{
+    BodyStream, ProxyFault, RawResponse, Transport, TransportFuture, WireError, WireRequest,
+    text_headers,
+};
 
 type ReqBody = Full<Bytes>;
 
-type HttpClient = Client<LenientConnector<HttpsConnector<HttpConnector>>, ReqBody>;
+type HttpClient = Client<LenientConnector<HttpsConnector<Dial>>, ReqBody>;
 
 struct LenientEof<T>(T);
 
@@ -100,13 +108,8 @@ impl DefaultTransport {
 
 fn build_default() -> HttpTransport {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let connector = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_webpki_roots()
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .build();
-    let transport = HttpTransport::from_connector(connector, true);
+    let tls = webpki_tls().expect("the built-in cipher suites fit the built-in versions");
+    let transport = HttpTransport::new(tls, true).with_network(Network::shared().clone());
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     if let Some(config) = crate::h3_client::webpki_config() {
         return transport.with_h3(config);
@@ -114,31 +117,54 @@ fn build_default() -> HttpTransport {
     transport
 }
 
+pub(crate) fn webpki_tls() -> Result<rustls::ClientConfig, rustls::Error> {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    trusting(roots)
+}
+
+fn trusting(roots: rustls::RootCertStore) -> Result<rustls::ClientConfig, rustls::Error> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    Ok(rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
 pub struct HttpTransport {
-    client: HttpClient,
-    response_timeout: Option<std::time::Duration>,
+    tls: rustls::ClientConfig,
+    retry: bool,
+    network: Arc<Network>,
+    clients: Mutex<Clients>,
+    response_timeout: Option<Duration>,
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     h3: Option<H3Links>,
 }
+
+#[derive(Default)]
+struct Clients {
+    serial: u64,
+    by_hop: HashMap<Hop, HttpClient>,
+}
+
 impl HttpTransport {
     pub fn new(tls: rustls::ClientConfig, retry_canceled_requests: bool) -> Self {
-        let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_tls_config(tls)
-            .https_or_http()
-            .enable_http1()
-            .enable_http2()
-            .build();
-        Self::from_connector(connector, retry_canceled_requests)
+        Self {
+            tls,
+            retry: retry_canceled_requests,
+            network: Arc::default(),
+            clients: Mutex::default(),
+            response_timeout: None,
+            #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+            h3: None,
+        }
     }
+
     pub fn webpki(retry_canceled_requests: bool) -> Result<Self, rustls::Error> {
-        let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())?
-            .https_or_http()
-            .enable_http1()
-            .enable_http2()
-            .build();
-        Ok(Self::from_connector(connector, retry_canceled_requests))
+        Ok(Self::new(webpki_tls()?, retry_canceled_requests))
     }
+
     pub fn webpki_with_extra_roots(
         ca_pem: &std::path::Path,
         retry_canceled_requests: bool,
@@ -162,62 +188,133 @@ impl HttpTransport {
         if added == 0 {
             return Err(format!("no certificate in {}", ca_pem.display()));
         }
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("TLS configuration: {e}"))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+        let tls = trusting(roots).map_err(|e| format!("TLS configuration: {e}"))?;
         Ok(Self::new(tls, retry_canceled_requests))
     }
-    fn from_connector(connector: HttpsConnector<HttpConnector>, retry: bool) -> Self {
-        Self {
-            client: Client::builder(TokioExecutor::new())
-                .retry_canceled_requests(retry)
-                .build(LenientConnector(connector)),
-            response_timeout: None,
-            #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-            h3: None,
-        }
+
+    pub fn with_network(mut self, network: Arc<Network>) -> Self {
+        self.network = network;
+        self
     }
-    pub fn with_response_timeout(mut self, timeout: std::time::Duration) -> Self {
+
+    pub fn with_response_timeout(mut self, timeout: Duration) -> Self {
         self.response_timeout = Some(timeout);
         self
     }
+
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     pub fn with_h3(mut self, config: quinn::ClientConfig) -> Self {
         self.h3 = Some(H3Links::new(config));
         self
     }
-    #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-    async fn exchange(&self, mut request: WireRequest) -> Option<RawResponse> {
-        if let Some((links, route)) = self.h3.as_ref().zip(request.h3.take()) {
-            request = match links.exchange(request, route).await {
-                Outcome::Answered(response) => return Some(response),
-                Outcome::Unsent(request) => request,
-                Outcome::Lost => return None,
-            };
+
+    async fn exchange(&self, request: WireRequest) -> Result<RawResponse, WireError> {
+        let now = self.network.now();
+        self.follow(&now);
+        let hops = self.network.hops(&now, &request.url).await?;
+        let mut silent = WireError::Silent;
+        for hop in hops {
+            let answer = self.through(&now, &hop, &request).await;
+            let unreached = matches!(&answer, Err(WireError::Proxy(_, ProxyFault::Silent)));
+            self.network.note(&hop, !unreached);
+            match answer {
+                Err(error) if unreached => silent = error,
+                answer => return answer.map(|response| self.watched(&request, response)),
+            }
         }
-        send_over_tcp(request, &self.client).await
+        Err(silent)
     }
-    #[cfg(not(all(feature = "h3", not(target_arch = "wasm32"))))]
-    async fn exchange(&self, request: WireRequest) -> Option<RawResponse> {
-        send_over_tcp(request, &self.client).await
+
+    async fn through(
+        &self,
+        now: &Current,
+        hop: &Hop,
+        request: &WireRequest,
+    ) -> Result<RawResponse, WireError> {
+        #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+        if *hop == Hop::Direct
+            && let Some((links, route)) = self.h3.as_ref().zip(request.h3.as_ref())
+        {
+            match links
+                .exchange(request, route, now.choice.names.as_ref())
+                .await
+            {
+                Outcome::Answered(response) => return Ok(response),
+                Outcome::Unsent => {},
+                Outcome::Lost => return Err(WireError::Broken("HTTP/3".to_owned())),
+            }
+        }
+        send_over_tcp(request, &self.client(now, hop), hop).await
+    }
+
+    fn client(&self, now: &Current, hop: &Hop) -> HttpClient {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let build = || {
+            let dial = Dial::new(hop.clone(), now.choice.names.clone(), self.tls.clone());
+            let connector = HttpsConnectorBuilder::new()
+                .with_tls_config(self.tls.clone())
+                .https_or_http()
+                .enable_http1()
+                .enable_http2()
+                .wrap_connector(dial);
+            Client::builder(TokioExecutor::new())
+                .retry_canceled_requests(self.retry)
+                .build(LenientConnector(connector))
+        };
+        if clients.serial != now.serial {
+            return build();
+        }
+        clients
+            .by_hop
+            .entry(hop.clone())
+            .or_insert_with(build)
+            .clone()
+    }
+
+    fn follow(&self, now: &Current) {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        if clients.serial < now.serial {
+            *clients = Clients {
+                serial: now.serial,
+                by_hop: HashMap::new(),
+            };
+            #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+            if let Some(links) = &self.h3 {
+                links.forget();
+            }
+        }
+    }
+
+    fn watched(&self, request: &WireRequest, response: RawResponse) -> RawResponse {
+        if is_this_computer(&request.url) {
+            return response;
+        }
+        RawResponse {
+            body: Box::pin(WhileOnline {
+                body: Some(response.body),
+                network: self.network.clone(),
+            }),
+            ..response
+        }
     }
 }
+
 impl Transport for HttpTransport {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         Box::pin(async move {
             match self.response_timeout {
                 Some(timeout) => tokio::time::timeout(timeout, self.exchange(request))
                     .await
-                    .ok()
-                    .flatten(),
+                    .unwrap_or(Err(WireError::Silent)),
                 None => self.exchange(request).await,
             }
         })
     }
+
+    fn network(&self) -> &Arc<Network> {
+        &self.network
+    }
+
     fn network_changed(&self) {
         #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
         if let Some(links) = &self.h3 {
@@ -226,27 +323,71 @@ impl Transport for HttpTransport {
     }
 }
 
-async fn send_over_tcp(request: WireRequest, client: &HttpClient) -> Option<RawResponse> {
-    let uri = http::Uri::try_from(request.url.as_str()).ok()?;
+struct WhileOnline {
+    body: Option<BodyStream>,
+    network: Arc<Network>,
+}
+
+impl Stream for WhileOnline {
+    type Item = io::Result<Bytes>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.network.is_offline() && self.body.take().is_some() {
+            return Poll::Ready(Some(Err(io::Error::other(WireError::Offline))));
+        }
+        match &mut self.body {
+            Some(body) => body.as_mut().poll_next(cx),
+            None => Poll::Ready(None),
+        }
+    }
+}
+
+async fn send_over_tcp(
+    request: &WireRequest,
+    client: &HttpClient,
+    hop: &Hop,
+) -> Result<RawResponse, WireError> {
+    let malformed = |error: &dyn std::fmt::Display| WireError::Broken(error.to_string());
+    let uri = http::Uri::try_from(request.url.as_str()).map_err(|error| malformed(&error))?;
     let mut builder = http::Request::builder()
         .method(request.method.clone())
         .uri(uri);
     for (name, value) in &request.headers {
         builder = builder.header(name.as_str(), value.as_str());
     }
+    if let Some(login) = relay_login(request, hop) {
+        builder = builder.header(http::header::PROXY_AUTHORIZATION, login);
+    }
     let req = builder
-        .body(Full::new(request.body.unwrap_or_default()))
-        .ok()?;
-    let resp = client.request(req).await.ok()?;
+        .body(Full::new(request.body.clone().unwrap_or_default()))
+        .map_err(|error| malformed(&error))?;
+    let resp = client
+        .request(req)
+        .await
+        .map_err(|error| WireError::of(&error))?;
+    if let Hop::Proxy(proxy) = hop
+        && resp.status() == http::StatusCode::PROXY_AUTHENTICATION_REQUIRED
+    {
+        return Err(WireError::Proxy(proxy.to_string(), ProxyFault::WantsLogin));
+    }
     let status = resp.status().as_u16();
     let headers = text_headers(resp.headers());
     let data = resp
         .into_body()
         .into_data_stream()
         .map_err(io::Error::other);
-    Some(RawResponse {
+    Ok(RawResponse {
         status,
         headers,
         body: Box::pin(data),
     })
+}
+
+fn relay_login(request: &WireRequest, hop: &Hop) -> Option<HeaderValue> {
+    let Hop::Proxy(proxy) = hop else { return None };
+    let relays = matches!(proxy.kind, ProxyKind::Http | ProxyKind::Https);
+    match request.url.scheme() == "http" && relays {
+        true => dial::basic(proxy.login.as_ref()?),
+        false => None,
+    }
 }

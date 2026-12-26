@@ -8,6 +8,8 @@ use h3::client::{RequestStream, SendRequest};
 use h3::error::{Code, StreamError};
 use url::{Host, Url};
 
+use crate::dial;
+use crate::network::NameFinder;
 use crate::{BodyStream, H3Route, RawResponse, WireRequest};
 
 mod links;
@@ -25,7 +27,7 @@ type Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
 pub(crate) enum Outcome {
     Answered(RawResponse),
-    Unsent(WireRequest),
+    Unsent,
     Lost,
 }
 
@@ -60,11 +62,11 @@ async fn connect(
     config: &quinn::ClientConfig,
     certified: &str,
     route: &H3Route,
+    names: Option<&dyn NameFinder>,
 ) -> Option<(quinn::Endpoint, quinn::Connection, Driver, Sender)> {
-    let addresses = tokio::net::lookup_host((route.host.as_str(), route.port))
-        .await
-        .ok()?;
-    for address in addresses.take(MOST_ADDRESSES) {
+    let addresses = dial::addresses(names, &route.host).await.ok()?;
+    for address in addresses.into_iter().take(MOST_ADDRESSES) {
+        let address = SocketAddr::new(address, route.port);
         let local: SocketAddr = if address.is_ipv4() {
             (Ipv4Addr::UNSPECIFIED, 0).into()
         } else {

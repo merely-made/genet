@@ -86,14 +86,9 @@ pub(super) async fn finalize_response(
         _ => (status, headers, None),
     };
     Response {
-        status: shown_status,
-        headers: shown_headers,
-        body,
-        url_list,
-        response_type,
         cache_state,
         internal,
-        filtered: None,
+        ..Response::new(shown_status, shown_headers, body, url_list, response_type)
     }
 }
 

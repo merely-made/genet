@@ -87,6 +87,10 @@ Refinements landed since the increment ladder (from git history):
 - `Cross-Origin-Resource-Policy`, and `Clear-Site-Data` for cookies and the cache.
 - A filter that may refuse a request or change its address (`RequestFilter`), asked
   again after every redirect.
+- `Response::unreached` says why a request got no answer (`WireError`). A page learns only
+  that it failed.
+- Proxies, private name lookup and offline mode, chosen for the whole process with
+  `Network::shared().choose(…)`. Offline, any kept answer is used, however old.
 
 Native-focused. The h3 and WebSocket lanes are native-only (excluded from wasm
 builds via `#[cfg(not(target_arch = "wasm32"))]`); a wasm build would bind the
@@ -163,6 +167,8 @@ Re-exported from `src/lib.rs`:
   `DiskHttpCache` (native-only), `NoHttpCache`, `CacheKey`, `StoredResponse`,
   `HstsStore`, `InMemoryHsts`, `AltSvcStore`, `InMemoryAltSvc`, `SavedAltSvc`,
   `H3Offer`, `PreflightCache`, `InMemoryPreflightCache`.
+- Network: `Network`, `WireError`, `CertificateFault`, `ProxyFault`, and all of
+  `genet-wire` as `wire`.
 - Transport seam: `Transport`, `WireRequest`, `H3Route`, `RawResponse`,
   `TransportFuture`, `NoTransport`, `BodyStream`; with the `hyper-transport` feature (default),
   `DefaultTransport` (webpki roots; it has no way to turn verification off)
@@ -176,9 +182,10 @@ The Fetch semantics Genet owns are unconditional. The wire is behind features,
 all on by default: `hyper-transport` (hyper 1 over rustls, one process-wide
 pool, the transport every `FetchContext::permissive()` starts with), `h3` (the
 HTTP/3 lane the default transport uses for a site that offered it) and
-`websocket`. A host supplies its own `Transport` through
+`websocket`. `private-names`, off by default, adds name lookup over HTTPS for a
+host that offers it. A host supplies its own `Transport` through
 `FetchContext::with_transport` to own connection pooling, TLS, trust anchors,
-client certificates, proxies and timeouts. `cargo check --no-default-features`
+client certificates and timeouts. `cargo check --no-default-features`
 builds the semantics with no transport at all; CI's dependency-cone witness
 asserts that build reaches no transport crate.
 
@@ -224,7 +231,9 @@ scripted transports and in-process test servers. HTTP/3 is tested in
 
 Key pins from `Cargo.toml`:
 
-- Transport: `genet-wire`, which owns `hyper`, `rustls`, `quinn` and `h3`.
+- Transport: `genet-wire`, which owns `hyper`, `rustls`, `quinn` and `h3`. Without the
+  transport features only its types are used, and it brings nothing but `url`, `bytes`, `http`
+  and `futures-util`.
 - Page cache: `sha2` 0.11 (fingerprints and checksums), `serde` 1 and `postcard` 1
   (heads of kept answers, saved offers).
 - Subresource Integrity: `genet-sri` (sha2, base64); `base64` 0.22 for `data:` URLs.

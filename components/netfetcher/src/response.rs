@@ -4,6 +4,7 @@ use std::task::{Context, Poll};
 
 use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, StreamExt};
+use genet_wire::WireError;
 use url::Url;
 
 pub type BodyStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
@@ -17,6 +18,7 @@ pub struct Response {
     pub cache_state: CacheState,
     pub internal: Option<Internal>,
     pub filtered: Option<Url>,
+    pub unreached: Option<WireError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +52,7 @@ impl Response {
             cache_state: CacheState::None,
             internal: None,
             filtered: None,
+            unreached: None,
         }
     }
 
@@ -66,6 +69,13 @@ impl Response {
     pub(crate) fn filtered(url: Url) -> Self {
         Self {
             filtered: Some(url),
+            ..Self::network_error()
+        }
+    }
+
+    pub(crate) fn unreached(why: WireError) -> Self {
+        Self {
+            unreached: Some(why),
             ..Self::network_error()
         }
     }
@@ -99,6 +109,7 @@ impl std::fmt::Debug for Response {
             .field("url_list", &self.url_list)
             .field("response_type", &self.response_type)
             .field("cache_state", &self.cache_state)
+            .field("unreached", &self.unreached)
             .field("body", &"<stream>")
             .finish()
     }

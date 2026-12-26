@@ -17,6 +17,8 @@ mod tests;
 
 use std::time::Instant;
 
+use genet_wire::WireError;
+
 use crate::cors;
 use crate::filter::{Asked, Verdict};
 use crate::request::{Credentials, RequestMode};
@@ -38,7 +40,8 @@ pub async fn fetch(request: Request, cx: &FetchContext) -> Response {
     let response = fetch_inner(request, cx).await;
     let elapsed_ms = started.elapsed().as_millis() as u64;
     if response.is_network_error() {
-        tracing::warn!(target: "netfetcher", url = %url, ?method, elapsed_ms, "fetch network error");
+        let why = response.unreached.as_ref().map(ToString::to_string);
+        tracing::warn!(target: "netfetcher", url = %url, ?method, elapsed_ms, why, "fetch network error");
     } else {
         tracing::debug!(target: "netfetcher", url = %url, status = response.status, elapsed_ms, "fetch complete");
     }
@@ -189,6 +192,7 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
         );
         let answer = match scope.look_up(cx, &headers).await {
             Lookup::Serve(answer) => answer,
+            Lookup::Refuse if scope.is_offline() => return Response::unreached(WireError::Offline),
             Lookup::Refuse => return Response::network_error(),
             Lookup::Ask(to_check) => {
                 let hop = Hop {
@@ -199,8 +203,8 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
                     cookies,
                 };
                 match ask_network(cx, &scope, hop, headers, to_check).await {
-                    Some(answer) => answer,
-                    None => return Response::network_error(),
+                    Ok(answer) => answer,
+                    Err(why) => return Response::unreached(why),
                 }
             },
         };

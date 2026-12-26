@@ -30,6 +30,8 @@ pub use cookie_jar::InMemoryCookieJar;
 pub use cors::{InMemoryPreflightCache, PreflightCache};
 pub use fetch::fetch;
 pub use filter::{Asked, NoFilter, RequestFilter, Verdict};
+pub use genet_wire as wire;
+pub use genet_wire::{CertificateFault, Network, ProxyFault, WireError};
 pub use hsts::{HstsStore, InMemoryHsts};
 pub use request::{
     CacheMode, Credentials, Destination, Method, RedirectMode, ReferrerPolicy, Request, RequestMode,
@@ -37,8 +39,6 @@ pub use request::{
 pub use response::{BodyStream, CacheState, Internal, Response, ResponseBody, ResponseType};
 #[cfg(feature = "hyper-transport")]
 pub use transport::hyper::{DefaultTransport, WireTransport};
-#[cfg(feature = "hyper-transport")]
-pub use genet_wire as wire;
 pub use transport::{H3Route, NoTransport, RawResponse, Transport, TransportFuture, WireRequest};
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 pub use websocket::{

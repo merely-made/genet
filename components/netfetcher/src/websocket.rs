@@ -326,10 +326,9 @@ pub async fn connect(request: WsRequest, cx: &FetchContext) -> Result<WebSocket,
     }
 
     let mut handshake = build_handshake(&url, &request, &http_url, cx)?;
-    let (stream, response) = match genet_wire::websocket::connect(handshake.take().unwrap()).await {
-        Ok(pair) => pair,
-        Err(e) => return Err(map_handshake_error(e)),
-    };
+    let network = cx.transport.network();
+    let opened = genet_wire::websocket::connect(network, handshake.take().unwrap()).await;
+    let (stream, response) = opened.map_err(map_handshake_error)?;
 
     if request.credentials {
         for value in response.headers().get_all("set-cookie").iter() {

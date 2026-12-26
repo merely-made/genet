@@ -1,19 +1,30 @@
 #![forbid(unsafe_code)]
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use url::Url;
 
+#[cfg(feature = "http")]
+pub use dial::Wire;
+pub use error::{CertificateFault, ProxyFault, WireError};
 pub use http;
 use http::Method;
+pub use network::Network;
 pub type BodyStream =
     std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
 
+#[cfg(feature = "http")]
+mod dial;
+mod error;
 #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
 pub mod h3_client;
 #[cfg(feature = "http")]
 pub mod hyper;
+pub mod network;
+#[cfg(feature = "private-names")]
+pub mod private_names;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 pub mod websocket;
 
@@ -50,10 +61,14 @@ impl RawResponse {
     }
 }
 
-pub type TransportFuture<'a> = Pin<Box<dyn Future<Output = Option<RawResponse>> + Send + 'a>>;
+pub type TransportFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<RawResponse, WireError>> + Send + 'a>>;
 
 pub trait Transport: Send + Sync {
     fn send(&self, request: WireRequest) -> TransportFuture<'_>;
+    fn network(&self) -> &Arc<Network> {
+        Network::shared()
+    }
     fn network_changed(&self) {}
 }
 
@@ -72,7 +87,7 @@ pub struct NoTransport;
 
 impl Transport for NoTransport {
     fn send(&self, _request: WireRequest) -> TransportFuture<'_> {
-        Box::pin(async { None })
+        Box::pin(async { Err(WireError::Offline) })
     }
 }
 

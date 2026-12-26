@@ -218,7 +218,7 @@ fn header<'a>(response: &'a RawResponse, name: &str) -> &'a str {
 
 async fn open(links: &H3Links, route: &H3Route) {
     for _ in 0..300 {
-        if let Outcome::Answered(response) = links.exchange(get("/open"), route.clone()).await {
+        if let Outcome::Answered(response) = links.exchange(&get("/open"), route, None).await {
             text(response).await;
             return;
         }
@@ -228,9 +228,9 @@ async fn open(links: &H3Links, route: &H3Route) {
 }
 
 async fn answered(links: &H3Links, request: WireRequest, route: &H3Route) -> RawResponse {
-    match links.exchange(request, route.clone()).await {
+    match links.exchange(&request, route, None).await {
         Outcome::Answered(response) => response,
-        Outcome::Unsent(_) => panic!("the request was not sent"),
+        Outcome::Unsent => panic!("the request was not sent"),
         Outcome::Lost => panic!("the request was lost"),
     }
 }
@@ -240,8 +240,8 @@ async fn requests_share_one_connection_that_opens_in_the_background() {
     let served = serve().await;
     let links = H3Links::new(trusting());
     let route = served.route();
-    let first = links.exchange(get("/open"), route.clone()).await;
-    assert!(matches!(first, Outcome::Unsent(_)));
+    let first = links.exchange(&get("/open"), &route, None).await;
+    assert!(matches!(first, Outcome::Unsent));
     open(&links, &route).await;
     for _ in 0..3 {
         let response = answered(&links, get("/again"), &route).await;
@@ -312,11 +312,11 @@ async fn a_broken_connection_never_repeats_a_form() {
     let route = served.route();
     open(&links, &route).await;
     let form = links
-        .exchange(post("/break", b"order"), route.clone())
+        .exchange(&post("/break", b"order"), &route, None)
         .await;
     assert!(matches!(form, Outcome::Lost));
-    let rested = links.exchange(get("/open"), route.clone()).await;
-    assert!(matches!(rested, Outcome::Unsent(_)));
+    let rested = links.exchange(&get("/open"), &route, None).await;
+    assert!(matches!(rested, Outcome::Unsent));
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(served.connections.load(Ordering::SeqCst), 1);
 }
@@ -328,12 +328,44 @@ async fn a_request_the_server_turned_away_may_be_sent_again() {
     let route = served.route();
     open(&links, &route).await;
     let form = links
-        .exchange(post("/turned-away", b"order"), route.clone())
+        .exchange(&post("/turned-away", b"order"), &route, None)
         .await;
-    let Outcome::Unsent(form) = form else {
-        panic!("a form the server never processed can go another way");
+    assert!(
+        matches!(form, Outcome::Unsent),
+        "a form the server never processed can go another way"
+    );
+}
+
+struct Here;
+
+impl NameFinder for Here {
+    fn addresses<'a>(
+        &'a self,
+        host: &'a str,
+    ) -> crate::network::Finding<'a, Result<Vec<std::net::IpAddr>, crate::WireError>> {
+        assert_eq!(host, "tree.example");
+        Box::pin(async { Ok(vec![Ipv4Addr::LOCALHOST.into()]) })
+    }
+}
+
+#[tokio::test]
+async fn a_route_is_found_through_the_chosen_name_service() {
+    let served = serve().await;
+    let links = H3Links::new(trusting());
+    let route = H3Route {
+        host: "tree.example".into(),
+        port: served.port,
     };
-    assert_eq!(form.body.as_deref(), Some(b"order".as_slice()));
+    let names: Arc<dyn NameFinder> = Arc::new(Here);
+    let mut answer = Outcome::Unsent;
+    for _ in 0..300 {
+        answer = links.exchange(&get("/open"), &route, Some(&names)).await;
+        if matches!(answer, Outcome::Answered(_)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(matches!(answer, Outcome::Answered(_)));
 }
 
 #[tokio::test]
@@ -389,7 +421,7 @@ async fn a_transport_repeats_a_get_over_tcp_and_gives_a_form_up() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let safe = method.is_safe();
         let answer = transport.send(with_route(method, "/break")).await;
-        assert_eq!(answer.is_some(), safe);
+        assert_eq!(answer.is_ok(), safe);
     }
     assert_eq!(served.requests.load(Ordering::SeqCst), 2);
     get_again.assert_async().await;

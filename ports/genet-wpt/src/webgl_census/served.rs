@@ -116,7 +116,7 @@ fn redirect_cannot_escape_the_wpt_network() {
         fn send(&self, request: WireRequest) -> TransportFuture<'_> {
             assert_eq!(request.url.host_str(), Some("web-platform.test"));
             Box::pin(async {
-                Some(RawResponse::once(
+                Ok(RawResponse::once(
                     302,
                     vec![("location".into(), "https://get.webgl.org/image.jpg".into())],
                     bytes::Bytes::new(),

@@ -9,6 +9,7 @@ use futures_util::Stream;
 use tokio::runtime::{Handle, Id};
 
 use super::{Outcome, Sender, ask, certified_name, connect, with_probes};
+use crate::network::NameFinder;
 use crate::{BodyStream, H3Route, WireRequest};
 
 const UNUSED_LIMIT: Duration = Duration::from_secs(60);
@@ -63,14 +64,19 @@ impl H3Links {
         links(&self.held).clear();
     }
 
-    pub(crate) async fn exchange(&self, request: WireRequest, route: H3Route) -> Outcome {
-        let Some(name) = LinkName::of(&request, route) else {
-            return Outcome::Unsent(request);
+    pub(crate) async fn exchange(
+        &self,
+        request: &WireRequest,
+        route: &H3Route,
+        names: Option<&Arc<dyn NameFinder>>,
+    ) -> Outcome {
+        let Some(name) = LinkName::of(request, route) else {
+            return Outcome::Unsent;
         };
-        let Some(mut open) = self.open(&name) else {
-            return Outcome::Unsent(request);
+        let Some(mut open) = self.open(&name, names) else {
+            return Outcome::Unsent;
         };
-        let refusal = match ask(&mut open.sender, &request, &name.route).await {
+        let refusal = match ask(&mut open.sender, request, &name.route).await {
             Ok(mut response) => {
                 response.body = Box::pin(HeldBody {
                     body: response.body,
@@ -84,13 +90,13 @@ impl H3Links {
             self.rest(&name, open.serial);
         }
         if refusal.unprocessed || request.method.is_safe() {
-            Outcome::Unsent(request)
+            Outcome::Unsent
         } else {
             Outcome::Lost
         }
     }
 
-    fn open(&self, name: &LinkName) -> Option<Open> {
+    fn open(&self, name: &LinkName, names: Option<&Arc<dyn NameFinder>>) -> Option<Open> {
         let now = Instant::now();
         let mut held = links(&self.held);
         let rest = match held.get_mut(name) {
@@ -111,6 +117,7 @@ impl H3Links {
             serial,
             rest,
             held: self.held.clone(),
+            names: names.cloned(),
         };
         tokio::spawn(keeper.keep(self.config.clone()));
         None
@@ -125,11 +132,11 @@ impl H3Links {
 }
 
 impl LinkName {
-    fn of(request: &WireRequest, route: H3Route) -> Option<Self> {
+    fn of(request: &WireRequest, route: &H3Route) -> Option<Self> {
         Some(Self {
             runtime: Handle::try_current().ok()?.id(),
             certified: certified_name(&request.url)?,
-            route,
+            route: route.clone(),
         })
     }
 }
@@ -173,11 +180,15 @@ struct Keeper {
     serial: u64,
     rest: Duration,
     held: Held,
+    names: Option<Arc<dyn NameFinder>>,
 }
 
 impl Keeper {
     async fn keep(self, config: quinn::ClientConfig) {
-        let opened = connect(&config, &self.name.certified, &self.name.route).await;
+        let LinkName {
+            certified, route, ..
+        } = &self.name;
+        let opened = connect(&config, certified, route, self.names.as_deref()).await;
         let Some((endpoint, connection, mut driver, sender)) = opened else {
             self.change(|| Link::resting(self.rest));
             return;

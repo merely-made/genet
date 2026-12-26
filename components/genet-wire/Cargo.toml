@@ -7,21 +7,24 @@ license = "MPL-2.0"
 repository = "https://github.com/merely-made/genet"
 description = "Host-selected one-hop HTTP and raw WebSocket wire engines"
 [features]
-default = ["http", "h3", "websocket"]
-http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:rustls", "dep:webpki-roots", "dep:http-body-util", "dep:tower-service"]
-h3 = ["http", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:webpki-roots"]
-websocket = ["dep:tokio", "dep:tokio-tungstenite", "dep:rustls", "dep:webpki-roots"]
+default = ["http", "h3", "websocket", "private-names"]
+http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:rustls", "dep:webpki-roots", "dep:http-body-util", "dep:tower-service", "dep:base64"]
+h3 = ["http", "dep:quinn", "dep:h3", "dep:h3-quinn"]
+websocket = ["http", "dep:tokio-tungstenite"]
+private-names = ["http", "dep:hickory-proto"]
 [dependencies]
 bytes = "1"
 url = "2.5"
 http = "1"
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "macros"], optional = true }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "macros", "sync"], optional = true }
 hyper = { version = "1", features = ["client", "http1", "http2"], optional = true }
-hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "http2", "tokio"], optional = true }
+hyper-util = { version = "0.1.22", features = ["client", "client-legacy", "client-proxy", "http1", "http2", "tokio"], optional = true }
 hyper-rustls = { version = "0.27", default-features = false, features = ["webpki-roots", "http1", "http2", "ring", "tls12"], optional = true }
 http-body-util = { version = "0.1", optional = true }
 tower-service = { version = "0.3", optional = true }
+base64 = { version = "0.22", optional = true }
+hickory-proto = { version = "0.26.4", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 quinn = { version = "0.11", optional = true }
 h3 = { version = "0.0.8", optional = true }

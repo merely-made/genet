@@ -42,6 +42,17 @@ and selection already know, and the rest is painted (`paint/controls.rs`) in sys
 both colour schemes work. `appearance: none` leaves only the box. A drop-down is as wide as its
 widest option.
 
+**The size of a control isn't in the sheet.** A size that a sheet gives counts as one that the
+author gave, and a flex or grid container never stretches such an element. `layout/controls.rs`
+gives each control its natural size while the boxes are built, and leaves it automatic for an
+item of a flex or grid container. A list box keeps its rows there, because its options would
+otherwise all show.
+
+**A control is never cut up.** With `display: inline` or that of a table's part, a control
+behaves as an inline block (a `button` as a block of its own), as HTML's button layout and CSS
+Tables ask. `style/own_display.rs` keeps the author's value for scripts. Elements that show
+something other than their children, such as `img` and `input`, vanish with `display: contents`.
+
 **A closed `details`** hides its children with `display: none !important` from the sheet, and its
 bare text through `shown_children.rs`, because no selector reaches text.
 
@@ -95,6 +106,8 @@ label, and has the size its content needs.
 - `:state()` needs `ElementInternals`. `:has-slotted` and the states of media aren't there.
 - `selectorText` returns the rule's own text. Cadency has no serializer.
 - A session has no way to say that the pointer left the page. A move outside the view does it.
+- A button or drop-down with `display: block` and no width fills its container instead of ending
+  with its label. That needs `fit-content` in block layout.
 
 ## Findings
 

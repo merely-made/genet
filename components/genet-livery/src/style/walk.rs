@@ -146,7 +146,7 @@ where
             matched_custom,
             rule_candidates,
         } = page::collect(sources, id, inherited.containers, self.plane);
-        if sources.style_set.centers_table_heads {
+        if sources.style_set.is_page {
             matched.extend(table_heads::centered(self.dom(), id, inherited.style));
         }
         if let Some(page) = &mut self.plane.page {
@@ -190,6 +190,11 @@ where
             .note_ancestor_lengths((id, None), &computed, taken, parent);
         if !crate::TABLE_LAYOUT {
             flatten_table_display(&mut computed);
+        }
+        if sources.style_set.is_page {
+            let (shown, own) = own_display::settle(self.dom(), id, computed.display);
+            computed.display = shown;
+            self.plane.keep_own_display(id, own);
         }
         if is_root {
             self.plane.values.insert(id, computed.clone());

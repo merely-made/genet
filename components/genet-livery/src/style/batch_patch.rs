@@ -8,6 +8,7 @@ struct Entry {
     hint_diagnostics: Option<Vec<PresentationalHintDiagnostic>>,
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
+    own_display: Option<livery::values::Display>,
     needed_lengths: Option<MissingLengths>,
     first_letter: Option<FirstLetterCascade>,
     marker: Option<String>,
@@ -258,6 +259,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             || self.presentational_hint_diagnostics.get(&id) != new.hint_diagnostics.as_ref()
             || self.legacy_descendant_alignment.get(&id) != new.legacy_alignment.as_ref()
             || self.explicit_inheritance.contains(&id) != new.explicit_inheritance
+            || self.own_display.get(&id) != new.own_display.as_ref()
             || self.first_letter.get(&id) != new.first_letter.as_ref()
             || self.markers.get(&id) != new.marker.as_ref()
         {
@@ -296,6 +298,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.get(&id).cloned(),
             legacy_alignment: self.legacy_descendant_alignment.get(&id).copied(),
             explicit_inheritance: self.explicit_inheritance.contains(&id),
+            own_display: self.own_display.get(&id).copied(),
             needed_lengths: self.needed_lengths.get(&id).copied(),
             first_letter: self.first_letter.get(&id).cloned(),
             marker: self.markers.get(&id).cloned(),
@@ -345,6 +348,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.remove(&id),
             legacy_alignment: self.legacy_descendant_alignment.remove(&id),
             explicit_inheritance: self.explicit_inheritance.remove(&id),
+            own_display: self.own_display.remove(&id),
             needed_lengths: self.needed_lengths.remove(&id),
             first_letter: self.first_letter.remove(&id),
             marker: self.markers.remove(&id),
@@ -369,6 +373,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if entry.explicit_inheritance {
             self.explicit_inheritance.insert(id);
         }
+        self.keep_own_display(id, entry.own_display);
         if let Some(needed) = entry.needed_lengths {
             self.needed_lengths.insert(id, needed);
         }

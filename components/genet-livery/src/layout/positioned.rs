@@ -594,12 +594,16 @@ where
     let computed = pseudo
         .or_else(|| styles.get(node))
         .expect("a generated positioned box keeps its computed style");
-    let computed = if boxes[box_id].display.internal_table == Some(InternalTableRole::Wrapper) {
+    let mut computed = if boxes[box_id].display.internal_table == Some(InternalTableRole::Wrapper) {
         wrapper_style(computed)
     } else {
         computed.clone()
     };
     let font_size = font_size_px(&computed.font_size, LIVE_ROOT_FONT_SIZE);
+    if pseudo.is_none() {
+        let width = containing_rect.width;
+        controls::apply_natural_size(&mut computed, dom, styles, node, font_size, width, false);
+    }
     let style = to_block_style(boxes, styles, box_id, &computed, font_size);
     let replaced = positioned_replaced_input(dom, node, image_sources, &style);
     let containing_size = containing_flow.logical_size(PhysicalSize {

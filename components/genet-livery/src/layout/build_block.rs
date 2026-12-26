@@ -527,14 +527,19 @@ where
                         (computed, None)
                     };
                 let font_size = font_size_px(&computed.font_size, parent_font_size);
-                controls::size_select(
+                let stretched = stretched_by_ancestor_context(self.boxes, box_id)
+                    && !matches!(
+                        computed.position,
+                        CssPosition::Absolute | CssPosition::Fixed
+                    );
+                let control_size = controls::apply_natural_size(
                     &mut computed,
                     self.dom,
+                    self.styles,
                     node,
-                    self.styles
-                        .generated_style(node, buckram::PseudoElement::Before),
                     font_size,
-                    containing_size.0,
+                    containing_size.0.unwrap_or(0.0),
+                    stretched,
                 );
                 let mut child_containing_size =
                     resolved_child_containing_size(&computed, font_size, containing_size);
@@ -598,6 +603,7 @@ where
                     size_limit_with_basis(computed.max_width, font_size, containing_size.0);
                 taffy_style.max_size.height =
                     size_limit_with_basis(computed.max_height, font_size, containing_size.1);
+                controls::center_button_content(&mut taffy_style, self.dom, node, &computed);
                 let replaced_size = apply_replaced_intrinsic_style(
                     &mut taffy_style,
                     self.dom,
@@ -611,17 +617,11 @@ where
                     ) && !stretched_by_ancestor_context(self.boxes, box_id),
                     containing_size.0.unwrap_or(0.0),
                 )
-                .or_else(|| {
-                    apply_form_control_intrinsic_style(
-                        &mut taffy_style,
-                        self.dom,
-                        node,
-                        &computed,
-                        font_size,
-                        containing_size.0.unwrap_or(0.0),
-                    )
-                });
-                taffy_style.item_is_replaced = replaced_size.is_some() && children.is_empty();
+                .or(control_size);
+                taffy_style.item_is_compressible_replaced =
+                    replaced_size.is_some() && children.is_empty();
+                taffy_style.item_is_replaced =
+                    taffy_style.item_is_compressible_replaced && control_size.is_none();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
                 let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());

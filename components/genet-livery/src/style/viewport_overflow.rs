@@ -19,14 +19,26 @@ impl<Id: Eq + Hash> StylePlane<Id> {
     }
 
     pub(super) fn as_computed(&self, id: Id) -> Option<Cow<'_, ComputedValues>> {
-        let values = self.values.get(&id)?;
-        let Some((_, own)) = (self.viewport_overflow.as_ref()).filter(|(giver, _)| *giver == id)
-        else {
-            return Some(Cow::Borrowed(values));
+        let mut values = Cow::Borrowed(self.values.get(&id)?);
+        if let Some(own) = self.own_display.get(&id) {
+            values.to_mut().display = *own;
+        }
+        if let Some((_, own)) = self
+            .viewport_overflow
+            .as_ref()
+            .filter(|(giver, _)| *giver == id)
+        {
+            let values = values.to_mut();
+            [values.overflow_x, values.overflow_y] = *own;
+        }
+        Some(values)
+    }
+
+    pub(super) fn keep_own_display(&mut self, id: Id, own: Option<Display>) {
+        match own {
+            Some(own) => self.own_display.insert(id, own),
+            None => self.own_display.remove(&id),
         };
-        let mut values = values.clone();
-        [values.overflow_x, values.overflow_y] = *own;
-        Some(Cow::Owned(values))
     }
 
     pub(crate) fn computed_of(

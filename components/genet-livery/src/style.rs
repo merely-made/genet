@@ -16,6 +16,7 @@ mod first_letter;
 mod lengths;
 pub(crate) use lengths::whole_line_width;
 mod named_rules;
+mod own_display;
 mod resolved_grid;
 mod resolved_values;
 mod settle;
@@ -254,7 +255,7 @@ impl SelectorIndex {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSet {
     pub(crate) page_defaults: Option<PageDefaults>,
-    centers_table_heads: bool,
+    is_page: bool,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
     document_base_url: Option<Arc<str>>,
@@ -328,14 +329,14 @@ impl StyleSet {
 
     pub fn page(author_sheets: &[&str]) -> Self {
         Self {
-            centers_table_heads: true,
+            is_page: true,
             ..Self::parse(PAGE_UA_DEFAULTS, author_sheets)
         }
     }
 
     pub fn page_resources(author_sheets: &[ResolvedStylesheet]) -> Self {
         Self {
-            centers_table_heads: true,
+            is_page: true,
             ..Self::parse_resolved(PAGE_UA_DEFAULTS, author_sheets)
         }
     }
@@ -693,6 +694,7 @@ pub struct StylePlane<Id> {
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
     legacy_descendant_alignment: HashMap<Id, LegacyDescendantAlignment>,
     explicit_inheritance: HashSet<Id>,
+    own_display: HashMap<Id, livery::values::Display>,
     place_marks: HashMap<Id, u64>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
@@ -721,6 +723,7 @@ where
             && self.presentational_hint_diagnostics == other.presentational_hint_diagnostics
             && self.legacy_descendant_alignment == other.legacy_descendant_alignment
             && self.explicit_inheritance == other.explicit_inheritance
+            && self.own_display == other.own_display
             && self.page == other.page
             && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
@@ -740,6 +743,7 @@ impl<Id> Default for StylePlane<Id> {
             presentational_hint_diagnostics: HashMap::new(),
             legacy_descendant_alignment: HashMap::new(),
             explicit_inheritance: HashSet::new(),
+            own_display: HashMap::new(),
             place_marks: HashMap::new(),
             explanation_probe: None,
             page: None,
@@ -1139,6 +1143,7 @@ where
         self.presentational_hint_diagnostics.remove(&id);
         self.legacy_descendant_alignment.remove(&id);
         self.explicit_inheritance.remove(&id);
+        self.own_display.remove(&id);
         self.needed_lengths.remove(&id);
         for pseudo in settle::TARGETS {
             self.ancestor_lengths.remove(&(id, pseudo));
@@ -1181,6 +1186,7 @@ where
             .retain(|id, _| keep(*id));
         self.legacy_descendant_alignment.retain(|id, _| keep(*id));
         self.explicit_inheritance.retain(|id| keep(*id));
+        self.own_display.retain(|id, _| keep(*id));
         self.needed_lengths.retain(|id, _| keep(*id));
         self.ancestor_lengths.retain(|(id, _), _| keep(*id));
         self.place_marks.retain(|id, _| keep(*id));

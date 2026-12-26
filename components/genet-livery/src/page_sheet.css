@@ -203,12 +203,12 @@ select[multiple], select[size]:not([size="1"], [size="0"]) { padding: 0; overflo
 option { padding-inline: 2px; white-space: nowrap; }
 optgroup > option { padding-inline-start: 1.5em; }
 optgroup::before { content: attr(label); }
-select option:checked { background-color: SelectedItem; color: SelectedItemText; }
+select[multiple] option:checked, select[size]:not([size="1"], [size="0"]) option:checked {
+  background-color: SelectedItem; color: SelectedItemText;
+}
 input[type=search i] { box-sizing: border-box; }
 input[type=checkbox i], input[type=radio i] {
     box-sizing: border-box;
-    width: 13px;
-    height: 13px;
     margin-block: 3px;
     margin-inline: 4px 3px;
 }
@@ -218,8 +218,7 @@ input[type=image i] {
     border-style: none;
     background-color: transparent;
 }
-input[type=checkbox i][switch] { inline-size: 26px; block-size: 15px; }
-input[type=range i] { box-sizing: border-box; inline-size: 129px; block-size: 16px; margin: 2px; }
+input[type=range i] { box-sizing: border-box; margin: 2px; }
 button, input[type=button i], input[type=submit i], input[type=reset i], input[type=color i] {
     box-sizing: border-box;
     padding-block: 1px;
@@ -232,15 +231,12 @@ button, input[type=button i], input[type=submit i], input[type=reset i], input[t
 input[type=button i], input[type=submit i], input[type=reset i], input[type=color i] {
     overflow: clip !important;
 }
-input[type=color i] { inline-size: 50px; block-size: 27px; padding: 3px 2px; }
+input[type=color i] { padding: 3px 2px; }
 meter, progress {
     display: inline-block;
     box-sizing: border-box;
-    inline-size: 5em;
-    block-size: 1em;
     vertical-align: -0.2em;
 }
-progress { inline-size: 10em; }
 button:disabled, input:disabled, select:disabled, textarea:disabled, option:disabled,
 optgroup:disabled {
     color: GrayText;

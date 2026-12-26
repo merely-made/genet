@@ -64,14 +64,19 @@ where
                     "a table handoff must be consumed by its own build_box call"
                 );
                 let font_size = font_size_px(&computed.font_size, parent_font_size);
-                controls::size_select(
+                let stretched = stretched_by_ancestor_context(self.boxes, box_id)
+                    && !matches!(
+                        computed.position,
+                        CssPosition::Absolute | CssPosition::Fixed
+                    );
+                let control_size = controls::apply_natural_size(
                     &mut computed,
                     self.dom,
+                    self.styles,
                     node,
-                    self.styles
-                        .generated_style(node, buckram::PseudoElement::Before),
                     font_size,
-                    containing_size.0,
+                    containing_size.0.unwrap_or(0.0),
+                    stretched,
                 );
                 let child_containing_size =
                     resolved_child_containing_size(&computed, font_size, containing_size);
@@ -97,6 +102,7 @@ where
                 };
                 let table_handoff = self.pending_table_handoff.take();
                 let mut taffy_style = to_taffy_style(&computed, font_size);
+                controls::center_button_content(&mut taffy_style, self.dom, node, &computed);
                 let replaced_size = apply_replaced_intrinsic_style(
                     &mut taffy_style,
                     self.dom,
@@ -110,19 +116,11 @@ where
                     ) && !stretched_by_ancestor_context(self.boxes, box_id),
                     containing_size.0.unwrap_or(0.0),
                 )
-                .or_else(|| {
-                    apply_form_control_intrinsic_style(
-                        &mut taffy_style,
-                        self.dom,
-                        node,
-                        &computed,
-                        font_size,
-                        containing_size.0.unwrap_or(0.0),
-                    )
-                });
+                .or(control_size);
                 let childless = children.is_empty() && stand_in.is_none();
                 let replaced_size = replaced_size.filter(|_| childless);
-                taffy_style.item_is_replaced = replaced_size.is_some();
+                taffy_style.item_is_compressible_replaced = replaced_size.is_some();
+                taffy_style.item_is_replaced = replaced_size.is_some() && control_size.is_none();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
                 let kind = algorithm_kind(&self.boxes[box_id], childless);

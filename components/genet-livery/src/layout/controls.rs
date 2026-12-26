@@ -7,6 +7,176 @@ use super::*;
 /// The arrow of a drop-down with the gap before it.
 const ARROW_ROOM: f32 = 14.0;
 
+/// What a control takes up by itself.
+#[derive(Clone, Copy)]
+enum NaturalSize {
+    /// The size of its content, whatever that is.
+    Content(f32, f32),
+    /// As much as it takes at least. Its content can make it larger.
+    AtLeast(f32, f32),
+    /// Its length in the direction of text and its thickness, with padding and border.
+    Bar(f32, f32),
+}
+
+fn html_name<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<&str> {
+    dom.element_name(id)
+        .filter(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml")
+        .map(|name| name.local.as_str())
+}
+
+fn natural_size<D: LayoutDom>(
+    dom: &D,
+    id: D::NodeId,
+    computed: &ComputedValues,
+    font_size: f32,
+) -> Option<NaturalSize> {
+    let attribute = |local: &str| dom.attribute(id, &Namespace::from(""), &LocalName::from(local));
+    let count = |local: &str, default: f32| {
+        attribute(local)
+            .and_then(crate::presentational_hints::parse_non_negative_integer_px)
+            .filter(|value| *value > 0.0)
+            .unwrap_or(default)
+    };
+    let letter = font_size * 0.5;
+    let line = line_height_px(&computed.line_height, font_size);
+    let button = NaturalSize::AtLeast(2.0 * letter, line);
+    Some(match FormControl::of(dom, id) {
+        Some(FormControl::CheckBox(_) | FormControl::Radio { .. }) => NaturalSize::Bar(13.0, 13.0),
+        Some(FormControl::Switch { .. }) => NaturalSize::Bar(26.0, 15.0),
+        Some(FormControl::Slider(_)) => NaturalSize::Bar(129.0, 16.0),
+        Some(FormControl::ColorWell) => NaturalSize::Bar(50.0, 27.0),
+        Some(FormControl::Progress(_)) => NaturalSize::Bar(10.0 * font_size, font_size),
+        Some(FormControl::Meter { .. }) => NaturalSize::Bar(5.0 * font_size, font_size),
+        Some(FormControl::Button) => button,
+        Some(_) => return None,
+        None => match html_name(dom, id)? {
+            "button" => button,
+            "textarea" => {
+                NaturalSize::Content(count("cols", 20.0) * letter, count("rows", 2.0) * line)
+            },
+            "input"
+                if !attribute("type").is_some_and(|kind| {
+                    kind.eq_ignore_ascii_case("hidden") || kind.eq_ignore_ascii_case("image")
+                }) =>
+            {
+                NaturalSize::Content(count("size", 20.0) * letter, line)
+            },
+            _ => return None,
+        },
+    })
+}
+
+/// Gives a control the size it has by itself, and returns that size for one without boxes inside.
+/// A `flexible` one keeps its automatic size, so that a flex or grid container can stretch it.
+pub(super) fn apply_natural_size<D>(
+    computed: &mut ComputedValues,
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    id: D::NodeId,
+    font_size: f32,
+    containing_width: f32,
+    flexible: bool,
+) -> Option<(f32, f32)>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let label = styles.generated_style(id, buckram::PseudoElement::Before);
+    size_select(
+        computed,
+        dom,
+        id,
+        label,
+        font_size,
+        containing_width,
+        flexible,
+    );
+    if flexible && is_compressible(dom, id) {
+        compress(computed, font_size);
+    }
+    let size = natural_size(dom, id, computed, font_size)?;
+    let edges = box_edges(computed, font_size, containing_width);
+    let (edge_x, edge_y) = match computed.box_sizing {
+        CssBoxSizing::BorderBox => edges,
+        CssBoxSizing::ContentBox => (0.0, 0.0),
+    };
+    let (mut width, mut height) = match size {
+        NaturalSize::Content(width, height) => (width, height),
+        NaturalSize::AtLeast(width, height) => {
+            let text = styles.generated_text(id, buckram::PseudoElement::Before);
+            if !has_own_content(dom, id) && text.is_none_or(str::is_empty) {
+                if computed.min_width == CssSize::Auto {
+                    computed.min_width = px(width + edge_x);
+                }
+                if computed.min_height == CssSize::Auto {
+                    computed.min_height = px(height + edge_y);
+                }
+            }
+            return Some((width, height));
+        },
+        NaturalSize::Bar(length, thick) => {
+            let (width, height) = if computed.writing_mode.is_vertical() {
+                (thick, length)
+            } else {
+                (length, thick)
+            };
+            ((width - edges.0).max(0.0), (height - edges.1).max(0.0))
+        },
+    };
+    if computed.contain.has_size() || computed.contain.has_inline_size() {
+        width = 0.0;
+    }
+    if computed.contain.has_size() {
+        height = 0.0;
+    }
+    let (asked_width, asked_height) = (computed.width, computed.height);
+    if !flexible && asked_width == CssSize::Auto && !follows_content(asked_height) {
+        computed.width = px(width + edge_x);
+    }
+    if !flexible && asked_height == CssSize::Auto && !follows_content(asked_width) {
+        computed.height = px(height + edge_y);
+    }
+    Some((width, height))
+}
+
+fn is_compressible<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
+    match FormControl::of(dom, id) {
+        Some(control) => control != FormControl::Button,
+        None => matches!(html_name(dom, id), Some("input" | "textarea")),
+    }
+}
+
+/// The least size of a control in a flex container counts a percentage in its size as nothing.
+fn compress(computed: &mut ComputedValues, font_size: f32) {
+    let least = |asked: CssSize, most: CssSize| match (asked, most) {
+        (CssSize::Value(asked), CssSize::Auto | CssSize::None) if asked.has_percentage() => {
+            let rest = absolute_length_percentage(asked, font_size, 16.0, 0.0);
+            Some(px(rest.max(0.0)))
+        },
+        _ => None,
+    };
+    if computed.min_width == CssSize::Auto {
+        computed.min_width = least(computed.width, computed.max_width).unwrap_or(CssSize::Auto);
+    }
+    if computed.min_height == CssSize::Auto {
+        computed.min_height = least(computed.height, computed.max_height).unwrap_or(CssSize::Auto);
+    }
+}
+
+fn follows_content(size: CssSize) -> bool {
+    matches!(
+        size,
+        CssSize::MaxContent | CssSize::MinContent | CssSize::FitContent(_)
+    )
+}
+
+fn px(value: f32) -> CssSize {
+    CssSize::Value(CssLengthPercentage::Length(Length {
+        value,
+        unit: livery::values::LengthUnit::Px,
+    }))
+}
+
 /// The content of a button is in the middle when the button is higher than it.
 pub(super) fn center_button_content<D: LayoutDom>(
     style: &mut Style,
@@ -30,51 +200,50 @@ pub(super) fn center_button_content<D: LayoutDom>(
 }
 
 /// A drop-down is as wide as its widest option, and a list as high as the rows it asks for.
-pub(super) fn size_select<D: LayoutDom>(
+/// A `flexible` drop-down is at least one line high, so that it can be stretched.
+fn size_select<D: LayoutDom>(
     computed: &mut ComputedValues,
     dom: &D,
     id: D::NodeId,
     label: Option<&ComputedValues>,
     font_size: f32,
-    containing_width: Option<f32>,
+    containing_width: f32,
+    flexible: bool,
 ) {
     let line_height = line_height_px(&computed.line_height, font_size);
-    let (rows, width) = match FormControl::of(dom, id) {
+    let (rows, width, known) = match FormControl::of(dom, id) {
         Some(FormControl::DropDown) => {
             let contained = computed.contain.has_size() || computed.contain.has_inline_size();
             let widest = match label.map(|label| label.min_width) {
-                Some(CssSize::Value(CssLengthPercentage::Length(length))) if !contained => {
-                    length.value
-                },
-                _ => 0.0,
+                _ if contained => Some(0.0),
+                Some(CssSize::Value(CssLengthPercentage::Length(length))) => Some(length.value),
+                _ => None,
             };
             let arrow = match computed.appearance {
                 Appearance::None => 0.0,
                 _ => ARROW_ROOM,
             };
-            (1.0, widest.max(font_size * 0.5) + arrow)
+            let width = widest.unwrap_or(0.0).max(font_size * 0.5) + arrow;
+            (1.0, width, widest.is_some())
         },
-        Some(FormControl::ListBox { rows }) => (rows as f32, font_size),
+        Some(FormControl::ListBox { rows }) => (rows as f32, font_size, false),
         _ => return,
     };
     let (edge_x, edge_y) = if matches!(computed.box_sizing, CssBoxSizing::BorderBox) {
-        box_edges(computed, font_size, containing_width.unwrap_or(0.0))
+        box_edges(computed, font_size, containing_width)
     } else {
         (0.0, 0.0)
     };
-    let px = |value| {
-        CssSize::Value(CssLengthPercentage::Length(Length {
-            value,
-            unit: livery::values::LengthUnit::Px,
-        }))
-    };
-    if matches!(
-        (&computed.width, &computed.min_width),
-        (CssSize::Auto, CssSize::Auto)
-    ) {
-        computed.min_width = px(width + edge_x);
+    let width = px(width + edge_x);
+    match (computed.width, computed.min_width) {
+        (CssSize::Auto, _) if known && !flexible => computed.width = width,
+        (CssSize::Auto, CssSize::Auto) => computed.min_width = width,
+        _ => {},
     }
-    if matches!(computed.height, CssSize::Auto) {
-        computed.height = px(rows * line_height + edge_y);
+    let height = px(rows * line_height + edge_y);
+    match (computed.height, computed.min_height) {
+        (CssSize::Auto, CssSize::Auto) if flexible && rows == 1.0 => computed.min_height = height,
+        (CssSize::Auto, _) => computed.height = height,
+        _ => {},
     }
 }

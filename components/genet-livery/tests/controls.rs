@@ -146,6 +146,113 @@ fn a_text_area_has_its_rows_and_columns_with_or_without_text() {
     }
 }
 
+/// The width and height of a control in a container of 200 by 100.
+fn inside(container: &str, body: &str) -> (f32, f32) {
+    let css = "div { width: 200px; height: 100px; font: 20px/30px monospace; }
+        input, button, select, textarea { margin: 0; padding: 0; border: 0; font: inherit; }";
+    let body = format!("<div style='{container}'>{body}</div>");
+    let (width, height, ..) = shape(&body, css);
+    (width.round(), height.round())
+}
+
+#[test]
+fn flex_and_grid_containers_stretch_every_control() {
+    for body in [
+        "<input>",
+        "<input type=checkbox>",
+        "<input type=radio>",
+        "<input type=range>",
+        "<input type=color>",
+        "<textarea></textarea>",
+        "<select><option>a</select>",
+        "<button>a</button>",
+    ] {
+        assert_eq!(inside("display: grid", body), (200.0, 100.0), "{body}");
+        let (width, _) = inside("display: flex; flex-direction: column", body);
+        assert_eq!(width, 200.0, "{body}");
+        let (_, height) = inside("display: flex", body);
+        assert_eq!(height, 100.0, "{body}");
+    }
+}
+
+#[test]
+fn a_control_with_a_percentage_can_become_smaller_than_it_is() {
+    let row = |body: &str| {
+        let wall = "<b style='flex: 0 0 140px'></b>";
+        inside("display: flex", &format!("{wall}{body}")).0
+    };
+    for body in ["<input", "<input type=range", "<textarea", "<select"] {
+        assert_eq!(row(&format!("{body} style='width: 100%'>")), 60.0, "{body}");
+    }
+    assert_eq!(row("<input style='width: calc(100% + 70px)'>"), 70.0);
+    let button = row("<input type=button value=abcdefgh style='width: 100%'>");
+    assert!(near(button, 8.0 * letter()), "{button}");
+}
+
+#[test]
+fn a_control_that_is_not_stretched_keeps_its_own_size() {
+    for container in [
+        "",
+        "display: flex; align-items: start",
+        "display: grid; place-items: start",
+    ] {
+        for (body, size) in [
+            ("<input size=8>", (80.0, 30.0)),
+            ("<input type=checkbox>", (13.0, 13.0)),
+            ("<input type=range>", (129.0, 16.0)),
+            ("<input type=range style=display:block>", (129.0, 16.0)),
+            (
+                "<input type=range style='height:50%;min-height:0'>",
+                (129.0, 50.0),
+            ),
+            (
+                "<input size=8 style='position:absolute;left:0;right:0'>",
+                (80.0, 30.0),
+            ),
+            (
+                "<select style='position:absolute;left:0;right:0'></select>",
+                (24.0, 30.0),
+            ),
+        ] {
+            assert_eq!(inside(container, body), size, "{body} in {container}");
+        }
+    }
+    let sideways = "<input type=range style='writing-mode: vertical-lr'>";
+    assert_eq!(inside("", sideways), (16.0, 129.0));
+    let contained = "<input type=checkbox style='contain: size'>";
+    assert_eq!(inside("", contained), (0.0, 0.0));
+}
+
+#[test]
+fn a_control_stays_whole_whatever_its_display() {
+    let shown = |name: &str, display: &str| {
+        let css = format!("{name} {{ box-sizing: border-box; width: 90px; display: {display} }}");
+        let page = page(&format!("<{name}></{name}>"), &css);
+        let id = control(&page);
+        let area = page.retained_layout().unwrap().get(id).cloned();
+        (
+            area.map(|area| area.width),
+            page.computed_style(id, "display"),
+        )
+    };
+    let parts = [
+        "table",
+        "inline-table",
+        "table-row",
+        "table-cell",
+        "table-column",
+        "inline",
+    ];
+    for name in ["input", "button", "select", "textarea"] {
+        for display in parts {
+            let expected = (Some(90.0), Some(display.to_owned()));
+            assert_eq!(shown(name, display), expected, "{name} {display}");
+        }
+    }
+    assert_eq!(shown("input", "contents"), (None, Some("none".to_owned())));
+    assert_eq!(shown("button", "contents").1.as_deref(), Some("contents"));
+}
+
 #[test]
 fn generated_text_alone_fills_an_inline_block() {
     let css = "button::after { content: 'cd'; }";

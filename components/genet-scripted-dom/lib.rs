@@ -1464,7 +1464,8 @@ impl ScriptedDom {
         }
         let reacting = self.reaction_candidates.iter().map(|c| c.node());
         let toggled = self.details_changes.iter().map(|&(details, _)| details);
-        let pending: Vec<NodeId> = reacting.chain(toggled).collect();
+        let restyled = self.style_owners.waiting();
+        let pending: Vec<NodeId> = reacting.chain(toggled).chain(restyled).collect();
         for r in pending {
             self.seed_mark(r, &mut marked, &mut stack);
         }

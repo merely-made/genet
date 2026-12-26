@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use layout_dom_api::{DomMutation, LayoutDom, changed_sheet_owners, is_css_type, is_style};
 use markup5ever::{local_name, ns};
 
@@ -28,9 +30,16 @@ impl StyleOwners {
         self.has_any |= is_owner(node);
     }
 
-    /// Takes note of the nodes that came from another document.
-    pub(crate) fn follow(&mut self, source: &Self) {
+    /// Takes over what `source` knows about the nodes that moved from its document to this one.
+    pub(crate) fn follow(&mut self, source: &mut Self, moving: &HashSet<u64>) {
         self.has_any |= source.has_any;
+        let moved = |sheet: &mut ChangedSheet| moving.contains(&sheet.owner.raw());
+        self.changed.extend(source.changed.extract_if(.., moved));
+    }
+
+    /// The elements that have changed. They stay, also when they leave the document.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.changed.iter().map(|sheet| sheet.owner)
     }
 }
 

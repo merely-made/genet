@@ -817,8 +817,8 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   var pushHistory = __historyPush, replaceHistory = __historyReplace;
   var readHistory = __historyState, lengthHistory = __historyLength, goHistory = __historyGo;
   var HistoryString = String, HistoryNumber = Number;
-  var HistoryEvent = Event, defineHistoryProperty = Object.defineProperty;
-  var queueHistoryTask = globalThis.__queueTask, dispatchHistoryEvent = globalThis.dispatchEvent;
+  var defineHistoryProperty = Object.defineProperty, fireEvent = globalThis.__eventCore.fire;
+  var queueHistoryTask = globalThis.__queueTask;
   var historyEventTask = globalThis.__agentTimers.eventTask;
   function readHistoryState(record) {
     return record === '' ? null : deserializeHistoryState(record);
@@ -826,20 +826,9 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   defineHistoryProperty(globalThis, '__historyQueueTraversalEvents', {
     value: function(record, hashed, oldURL, newURL) {
       queueHistoryTask(function() { historyEventTask(function() {
-        var event = new HistoryEvent('popstate');
-        defineHistoryProperty(event, 'state', {
-          value: readHistoryState(record), enumerable: true, configurable: true
-        });
-        dispatchHistoryEvent.call(globalThis, event);
+        fireEvent(globalThis, 'PopStateEvent', 'popstate', { __proto__: null, state: readHistoryState(record) });
         if (hashed) {
-          var hashEvent = new HistoryEvent('hashchange');
-          defineHistoryProperty(hashEvent, 'oldURL', {
-            value: oldURL, enumerable: true, configurable: true
-          });
-          defineHistoryProperty(hashEvent, 'newURL', {
-            value: newURL, enumerable: true, configurable: true
-          });
-          dispatchHistoryEvent.call(globalThis, hashEvent);
+          fireEvent(globalThis, 'HashChangeEvent', 'hashchange', { __proto__: null, oldURL: oldURL, newURL: newURL });
         }
       }); });
     }

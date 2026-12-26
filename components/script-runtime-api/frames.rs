@@ -1879,15 +1879,8 @@ fn navigate_fragment<E: ScriptEngine>(
             }
         }
     }
-    realm_eval::<E>(
-        cx,
-        target,
-        &format!(
-            "(function(o,n){{var e=new Event('hashchange');             Object.defineProperty(e,'oldURL',{{value:o,enumerable:true,configurable:true}});             Object.defineProperty(e,'newURL',{{value:n,enumerable:true,configurable:true}});             window.dispatchEvent(e);}})({},{})",
-            crate::js_str(current),
-            crate::js_str(url)
-        ),
-    )?;
+    let (old, new) = (cx.make_string(current)?, cx.make_string(url)?);
+    crate::dom::adoption::call_hook::<E>(cx, target, "hashChange", vec![old, new])?;
     Ok(cx.undefined())
 }
 
@@ -1951,11 +1944,7 @@ fn notify_navigation_unload<E: ScriptEngine>(
 ) -> Vec<RealmId> {
     let group = agent.borrow().frames.realm_tree(root);
     for realm in &group {
-        let _ = realm_eval::<E>(
-            cx,
-            *realm,
-            "window.dispatchEvent(new Event('pagehide'));             window.dispatchEvent(new Event('unload'))",
-        );
+        let _ = crate::dom::adoption::call_hook::<E>(cx, *realm, "leave", Vec::new());
     }
     group
 }

@@ -1,9 +1,9 @@
 (function() {
-  var agent = globalThis.__agentTimers, core = globalThis.__eventCore;
-  var hasListeners = agent.eventHasListeners, notices = agent.eventListenerNotices, trust = agent.domEventTrust;
+  var agent = globalThis.__agentTimers, core = globalThis.__eventCore, idl = globalThis.__webIdl;
+  var hasListeners = agent.eventHasListeners, notices = agent.eventListenerNotices;
   var evaluate = globalThis.__matchMedia, define = Object.defineProperties;
   var descriptors = Object.getOwnPropertyDescriptors, apply = Reflect.apply;
-  var records = new WeakMap(), events = new WeakMap(), listening = [];
+  var records = new WeakMap(), listening = [];
   var created = 0, reports = 0;
 
   function internal(map, object) {
@@ -13,22 +13,7 @@
   }
   function holds(query) { return String(evaluate(query)).charAt(0) === '1'; }
 
-  function MediaQueryListEvent(type, init) {
-    if (!new.target) throw new TypeError('MediaQueryListEvent requires new');
-    if (arguments.length < 1) throw new TypeError('MediaQueryListEvent requires 1 argument');
-    init = init === undefined || init === null ? {} : init;
-    Event.call(this, String(type), init);
-    var media = init.media;
-    events.set(this, { media: media === undefined ? '' : String(media), matches: !!init.matches });
-  }
-  MediaQueryListEvent.prototype = Object.create(Event.prototype);
-  Object.defineProperty(MediaQueryListEvent.prototype, 'constructor',
-    { value: MediaQueryListEvent, configurable: true, writable: true });
-  Object.setPrototypeOf(MediaQueryListEvent, Event);
-  define(MediaQueryListEvent.prototype, descriptors({
-    get media() { return internal(events, this).media; },
-    get matches() { return internal(events, this).matches; },
-  }));
+  core.addType('MediaQueryListEvent', 'Event', [['media', idl.text, ''], ['matches', idl.truth, false]]);
 
   function MediaQueryList() { throw new TypeError('Illegal constructor'); }
   MediaQueryList.prototype = Object.create(EventTarget.prototype);
@@ -61,10 +46,8 @@
     },
   }));
 
-  [MediaQueryList, MediaQueryListEvent].forEach(function(shape) {
-    Object.defineProperty(shape.prototype, Symbol.toStringTag, { value: shape.name, configurable: true });
-    Object.defineProperty(globalThis, shape.name, { value: shape, configurable: true, writable: true });
-  });
+  Object.defineProperty(MediaQueryList.prototype, Symbol.toStringTag, { value: 'MediaQueryList', configurable: true });
+  Object.defineProperty(globalThis, 'MediaQueryList', { value: MediaQueryList, configurable: true, writable: true });
 
   function listen(list, record) {
     if (record.listening) return;
@@ -103,9 +86,8 @@
       return moved;
     });
     changed.forEach(function(entry) {
-      var event = new MediaQueryListEvent('change', { media: entry.record.media, matches: entry.record.matches });
-      trust.set(event, true);
-      core.dispatch(entry.list, undefined, event, '', false);
+      core.fire(entry.list, 'MediaQueryListEvent', 'change',
+        { __proto__: null, media: entry.record.media, matches: entry.record.matches });
     });
   };
 })();

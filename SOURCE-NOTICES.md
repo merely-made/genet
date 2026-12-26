@@ -325,6 +325,8 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/dom/tree.rs`
 - `components/script-runtime-api/dom/xpath_eval.rs`
 - `components/script-runtime-api/dom_exception.js`
+- `components/script-runtime-api/event_classes.js`
+- `components/script-runtime-api/event_types.js`
 - `components/script-runtime-api/events.rs`
 - `components/script-runtime-api/events/erase.rs`
 - `components/script-runtime-api/fetch.rs`
@@ -359,6 +361,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/scripts/facts.rs`
 - `components/script-runtime-api/scripts/mod.rs`
 - `components/script-runtime-api/scripts/prepare.rs`
+- `components/script-runtime-api/secure_context.js`
 - `components/script-runtime-api/secure_context.rs`
 - `components/script-runtime-api/selector.rs`
 - `components/script-runtime-api/self_window.js`
@@ -377,7 +380,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/dom_node_model/node_list.rs`
 - `components/script-runtime-api/tests/dom_selector_queries.rs`
 - `components/script-runtime-api/tests/element_lists.rs`
+- `components/script-runtime-api/tests/event_types.rs`
 - `components/script-runtime-api/tests/fetch_binding.rs`
+- `components/script-runtime-api/tests/fixtures/event_targets.js`
 - `components/script-runtime-api/tests/host_modules.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`
@@ -420,6 +425,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/xhr_binding/response.rs`
 - `components/script-runtime-api/text_encoding.rs`
 - `components/script-runtime-api/timing.rs`
+- `components/script-runtime-api/web_idl.js`
 - `components/script-runtime-api/websocket.rs`
 - `components/script-runtime-api/worker.rs`
 - `components/script-runtime-api/worker/requests.rs`
@@ -713,6 +719,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/paint/embedded.rs`
 - `components/genet-livery/src/phase.rs`
 - `components/genet-livery/src/placement.rs`
+- `components/genet-livery/src/point_places.rs`
 - `components/genet-livery/src/presentational_hints.rs`
 - `components/genet-livery/src/principal_flow.rs`
 - `components/genet-livery/src/scripted_instance.rs`
@@ -827,6 +834,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-scripted/livery/authoring_geometry.rs`
 - `components/genet-scripted/livery/embedded.rs`
 - `components/genet-scripted/tests/authoring.rs`
+- `components/genet-scripted/tests/event_offsets.rs`
 - `components/genet-scripted/tests/module_fetches.rs`
 - `components/livery/build.rs`
 - `components/livery/src/cascade.rs`

@@ -15,6 +15,7 @@ mod legacy_color;
 mod paint;
 pub mod phase;
 mod placement;
+mod point_places;
 mod presentational_hints;
 mod principal_flow;
 #[cfg(any(feature = "scripted-dom", test))]
@@ -82,6 +83,7 @@ pub use paint::{
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
 };
 pub use placement::{ElementGeometry, element_geometry};
+pub use point_places::{PointPlaces, point_places};
 pub use presentational_hints::{
     LegacyDescendantAlignment, PresentationalDeclarations, PresentationalHintDiagnostic,
     PresentationalHintProvider, PresentationalHints,

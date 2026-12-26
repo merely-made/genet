@@ -278,6 +278,76 @@ fn composed_path_hides_closed_tree_from_outside() {
     assert!(sealed.clear_targets, "a path ending inside the shadow tree nulls event.target afterwards");
 }
 
+fn dispatch_with(
+    dom: &ScriptedDom,
+    target: NodeId,
+    related: NodeId,
+    bubbles: bool,
+) -> (Vec<(TargetKey, Option<TargetKey>)>, DispatchOutcome) {
+    let mut path = build_path(dom, TargetKey::Node(target), Some(4), "x", true);
+    path.relate(dom, &RelatedNode::new(dom, related));
+    let places = path.items.iter().map(|item| (item.target, item.related)).collect();
+    let registry = RefCell::new(Registry::new());
+    (places, dispatch(&registry, path, &init("x", bubbles), &mut Rec::new()))
+}
+
+#[test]
+fn a_related_node_that_is_the_target_itself_goes_all_the_way_up() {
+    let t = tree();
+    let inner = Some(TargetKey::Node(t.inner));
+    let (places, outcome) = dispatch_with(&t.dom, t.inner, t.inner, true);
+    let expected = [
+        (TargetKey::Node(t.inner), inner),
+        (TargetKey::Node(t.outer), inner),
+        (TargetKey::Node(t.dom.document()), inner),
+        (TargetKey::Window(4), inner),
+    ];
+    assert_eq!(places, expected);
+    assert_eq!((outcome.last_target, outcome.last_related), (inner, inner));
+    assert!(!outcome.clear_targets);
+}
+
+#[test]
+fn a_path_ends_where_the_related_node_would_be_the_target() {
+    let (dom, host, sr, inner) = shadow_tree(ShadowRootMode::Open);
+    let (h, s, i) = (TargetKey::Node(host), TargetKey::Node(sr), TargetKey::Node(inner));
+    for (related, seen) in [(inner, i), (sr, s), (host, h)] {
+        let (places, outcome) = dispatch_with(&dom, inner, related, true);
+        assert_eq!(places, [(i, Some(seen)), (s, Some(seen))]);
+        assert!(outcome.clear_targets, "the target stays inside the shadow tree");
+    }
+    for related in [inner, sr] {
+        let (places, outcome) = dispatch_with(&dom, host, related, true);
+        assert_eq!(places, []);
+        assert_eq!((outcome.last_target, outcome.last_related), (None, None));
+        assert!(!outcome.clear_targets);
+    }
+}
+
+#[test]
+fn an_event_ends_with_the_targets_that_the_outermost_tree_saw() {
+    let (mut dom, host, sr, inner) = shadow_tree(ShadowRootMode::Closed);
+    let other = el(&mut dom, "p");
+    let body = dom.document();
+    dom.append_child(host, other);
+    let (h, i, o) = (TargetKey::Node(host), TargetKey::Node(inner), TargetKey::Node(other));
+    for bubbles in [true, false] {
+        let (places, outcome) = dispatch_with(&dom, inner, other, bubbles);
+        assert_eq!(places.len(), 5);
+        assert_eq!((outcome.last_target, outcome.last_related), (Some(h), Some(o)));
+        assert!(!outcome.clear_targets);
+
+        let (places, outcome) = dispatch_with(&dom, other, inner, bubbles);
+        assert_eq!(places[0], (o, Some(h)));
+        assert_eq!((outcome.last_target, outcome.last_related), (Some(o), Some(h)));
+        assert!(!outcome.clear_targets);
+    }
+    let (places, _) = dispatch_with(&dom, sr, inner, true);
+    assert_eq!(places, [(TargetKey::Node(sr), Some(i))]);
+    let (places, _) = dispatch_with(&dom, body, inner, true);
+    assert_eq!(places, [(TargetKey::Node(body), Some(h)), (TargetKey::Window(4), Some(h))]);
+}
+
 #[test]
 fn assigned_node_path_goes_through_the_slot() {
     let mut dom = ScriptedDom::new();

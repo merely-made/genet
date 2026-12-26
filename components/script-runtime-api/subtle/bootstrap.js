@@ -32,7 +32,6 @@
     sign: globalThis.__subtle_sign,
     verify: globalThis.__subtle_verify,
     release: globalThis.__subtle_release,
-    secure: globalThis.__subtle_secure,
     secretStore: globalThis.__subtle_secret_store,
     derive: globalThis.__subtle_derive,
     deriveKey: globalThis.__subtle_derive_key
@@ -41,8 +40,7 @@
     delete globalThis.__subtle_digest; delete globalThis.__subtle_hmac_store;
     delete globalThis.__subtle_hmac_generate; delete globalThis.__subtle_export;
     delete globalThis.__subtle_sign; delete globalThis.__subtle_verify;
-    delete globalThis.__subtle_release; delete globalThis.__subtle_secure;
-    delete globalThis.__subtle_secret_store; delete globalThis.__subtle_derive;
+    delete globalThis.__subtle_release; delete globalThis.__subtle_secret_store; delete globalThis.__subtle_derive;
     delete globalThis.__subtle_derive_key;
   } catch (deleteError) {}
   function call(fn, receiver) {
@@ -671,20 +669,14 @@
   defineInterface(CryptoKey);
   defineInterface(SubtleCrypto);
 
-  var CryptoCtor = typeof Crypto === 'function' ? Crypto : null;
-  function expose(secure) {
-    if (secure) {
-      defineProperty(globalThis, 'CryptoKey', { value: CryptoKey, writable: true, enumerable: false, configurable: true });
-      defineProperty(globalThis, 'SubtleCrypto', { value: SubtleCrypto, writable: true, enumerable: false, configurable: true });
-      if (CryptoCtor) defineProperty(CryptoCtor.prototype, 'subtle', {
-        get: function() { return subtle; }, enumerable: true, configurable: true
-      });
-    } else {
-      delete globalThis.CryptoKey;
-      delete globalThis.SubtleCrypto;
-      if (CryptoCtor) delete CryptoCtor.prototype.subtle;
-    }
+  var secureOnly = globalThis.__webIdl.secureOnly;
+  function expose(object, name, descriptor) {
+    defineProperty(object, name, descriptor);
+    secureOnly(object, name);
   }
-  expose(invoke(native.secure) === '1');
-  globalThis.__subtleExposure = function(flag) { expose(flag === '1'); return flag; };
+  expose(globalThis, 'CryptoKey', { value: CryptoKey, writable: true, enumerable: false, configurable: true });
+  expose(globalThis, 'SubtleCrypto', { value: SubtleCrypto, writable: true, enumerable: false, configurable: true });
+  if (typeof Crypto === 'function') {
+    expose(Crypto.prototype, 'subtle', { get: function() { return subtle; }, enumerable: true, configurable: true });
+  }
 })();

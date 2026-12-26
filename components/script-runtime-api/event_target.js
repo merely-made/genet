@@ -1,29 +1,6 @@
 (function() {
-  var uaEventTrust = globalThis.__agentTimers.domEventTrust;
-  var trustGet = WeakMap.prototype.get, trustSet = WeakMap.prototype.set;
-  var trustApply = Reflect.apply;
-  var eventNow = globalThis.__realmClock.now;
-  var eventTimestamps = globalThis.__agentTimers.eventTimestamps;
-  var defineEventProperty = Object.defineProperty;
-  function getEventTrust() {
-    var trusted = trustApply(trustGet, uaEventTrust, [this]);
-    if (trusted === undefined) throw new evTypeError('Illegal invocation');
-    return trusted;
-  }
-  function initializeEventState(event, trusted) {
-    if (trustApply(trustGet, eventTimestamps, [event]) !== undefined)
-      throw new evTypeError('Event is already initialized');
-    trustApply(trustSet, eventTimestamps, [event, eventNow()]);
-    trustApply(trustSet, uaEventTrust, [event, trusted]);
-    defineEventProperty(event, 'isTrusted', { __proto__: null, enumerable: true, get: getEventTrust });
-  }
+  var eventCore = globalThis.__eventCore, records = eventCore.records, eventIdl = globalThis.__webIdl;
   var nodeDispatch = globalThis.__agentTimers.domNodeDispatch;
-  var mouseEvents = globalThis.__agentTimers.domMouseEvents;
-  function clearUAEventTrust(event) {
-    if (trustApply(trustGet, uaEventTrust, [event]) !== undefined) {
-      trustApply(trustSet, uaEventTrust, [event, false]);
-    }
-  }
   function eventOpts(arg) {
     if (arg && typeof arg === 'object') {
       return { capture: !!arg.capture, once: !!arg.once, passive: !!arg.passive };
@@ -153,22 +130,23 @@
     return objectTarget;
   }
   var pending = new EventWeakMap(), evDelete = WeakMap.prototype.delete;
-  function eventBits(c) {
-    return (c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0);
+  function eventBits(state) {
+    return (state.isStopped ? 1 : 0) + (state.isStoppedNow ? 2 : 0) + (state.isCanceled ? 4 : 0);
   }
   function evHook(op, a, b, c, d, e, f, g, related) {
     if (op === 'invoke') {
+      var state = records.get(c);
       var current = resolveKey(a, g);
       var store = current && evApply(evGet, callbackStores, [current]);
       var listener = store && store[b];
       if (!listener) return '0';
       var callback = listener.callback;
       if (listener.once) delete store[b];
-      var target = d ? resolveKey(d, g) : null;
-      c.target = target; c.srcElement = target; c.currentTarget = current;
-      if (related) c.relatedTarget = resolveKey(related, g);
+      state.target = d ? state.standIn || resolveKey(d, g) : null;
+      state.currentTarget = current;
+      if (related) state.relatedTarget = resolveKey(related, g);
       var keep = e.indexOf('k') > 0;
-      c.eventPhase = +e.charAt(0); c.__inPassive = e.indexOf('p') > 0; c.__eid = +f;
+      state.eventPhase = +e.charAt(0); state.isPassive = e.indexOf('p') > 0; state.dispatchId = +f;
       var slot = listener.slot, previous = slot.value, exception, threw = 0;
       if (e.indexOf('s') < 0) slot.value = c;
       try {
@@ -180,38 +158,40 @@
           evApply(handler, callback, [c]);
         }
       } catch (ex) {
-        c.__listenerThrew = true;
+        state.listenerThrew = true;
         if (keep) { exception = ex; threw = 8; }
         else reportException(ex, '', 'Uncaught (in listener): ');
       } finally {
         if (keep) evApply(evSet, pending, [c, { slot: slot, previous: previous, exception: exception }]);
-        else { slot.value = previous; c.__inPassive = false; }
+        else { slot.value = previous; state.isPassive = false; }
       }
-      return evString(eventBits(c) + threw);
+      return evString(eventBits(state) + threw);
     }
     if (op === 'finish') {
-      var frame = evApply(evGet, pending, [b]);
-      if (!frame) return evString(eventBits(b));
+      var frame = evApply(evGet, pending, [b]), finished = records.get(b);
+      if (!frame) return evString(eventBits(finished));
       evApply(evDelete, pending, [b]);
       try {
         if (a) reportException(frame.exception, '', 'Uncaught (in listener): ');
       } finally {
         frame.slot.value = frame.previous;
-        b.__inPassive = false;
+        finished.isPassive = false;
       }
-      return evString(eventBits(b));
+      return evString(eventBits(finished));
     }
     if (op === 'foreignCancel') {
-      if (a.cancelable) { a.__canceled = true; a.defaultPrevented = true; }
-      return a.__canceled ? '1' : '0';
+      var canceled = records.get(a);
+      if (canceled.cancelable) canceled.isCanceled = true;
+      return canceled.isCanceled ? '1' : '0';
     }
     return '';
   }
   function dispatchTo(target, ref, event, windowKey, activation, parents, source, related) {
     syncHandlers();
-    event.__dispatch = true;
-    var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
-      (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
+    var state = records.get(event);
+    state.isDispatched = true;
+    var flags = (state.bubbles ? 'b' : '') + (state.composed ? 'c' : '') + (state.isStopped ? 's' : '') +
+      (state.isStoppedNow ? 'i' : '') + (state.isCanceled ? 'x' : '') + (activation ? 'a' : '');
     if (source === 'script') flags += 'j';
     if (source === 'host') flags += 'h';
     if (related) flags += 'r';
@@ -225,30 +205,45 @@
       }
     }
     try {
-      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook, parentKeys, related);
+      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', state.type, flags, evHook, parentKeys, related);
     } finally {
       pathObjects = savedPath;
-      event.__dispatch = false; event.currentTarget = null; event.eventPhase = 0;
-      event.__stop = false; event.__stopImmediate = false; event.__eid = 0;
-      event.target = out.charAt(1) === '1' ? null : target;
-      if (related && !event.target) event.relatedTarget = null;
-      event.srcElement = event.target;
+      state.currentTarget = null;
+      state.eventPhase = state.dispatchId = 0;
+      state.isDispatched = state.isStopped = state.isStoppedNow = false;
+      var action = finishTargets(state, target, out);
     }
-    if (source === 'host' && out[2] === '@') return evApply(evSlice, out, [2]);
-    if (out.length > 2 && nodeOps) {
-      var node = resolveKey(evApply(evSlice, out, [3]));
-      if (node) nodeOps.complete(out[2], node, event);
+    if (source === 'host' && action[0] === '@') return action;
+    if (action && nodeOps) {
+      var node = resolveKey(evApply(evSlice, action, [1]));
+      if (node) nodeOps.complete(action[0], node, event);
     }
     return out[0] !== '1';
   }
-  function composedPathOf(event) {
-    var id = event.__eid;
-    if (!id) return [];
-    var list = evComposed(evString(id));
+  function finishTargets(state, target, out) {
+    var ending = out[1], action = evApply(evSlice, out, [2]);
+    if (ending === '0') state.target = state.standIn || target;
+    if (ending === '1') {
+      state.target = null;
+      if (state.relatedTarget) state.relatedTarget = null;
+    }
+    if (ending === '2') {
+      var cut = 0;
+      while (action[cut] !== ';') cut++;
+      var last = evApply(evSplit, evApply(evSlice, action, [0, cut]), [',']);
+      state.target = state.standIn || resolveKey(last[0], target);
+      if (last[1]) state.relatedTarget = resolveKey(last[1]);
+      action = evApply(evSlice, action, [cut + 1]);
+    }
+    return action;
+  }
+  function composedPathOf(state) {
+    if (!state.dispatchId) return [];
+    var list = evComposed(evString(state.dispatchId));
     if (!list) return [];
     var keys = evApply(evSplit, list, [',']), out = [];
     for (var i = 0; i < keys.length; i++) {
-      var entry = resolveKey(keys[i], event.currentTarget);
+      var entry = resolveKey(keys[i], state.currentTarget);
       if (entry) out[out.length] = entry;
     }
     return out;
@@ -272,15 +267,34 @@
     }
     return true;
   } });
-  Object.defineProperty(globalThis, '__eventCore', { configurable: true, writable: true, value: {
-    add: addListener, remove: removeListener, erase: eraseListeners, dispatch: dispatchTo, composedPath: composedPathOf,
-    initializeEventState: initializeEventState,
-    windowKey: function() { return windowKey().slice(1); },
-    hasNonPassive: function(ref, type, windowKey) { syncHandlers(); return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
-    currentEvent: function() { return eventSlot.value; },
-    setNodeOps: function(ops) { nodeOps = ops; },
-    setHandlerSync: function(fn) { handlerSync = fn; }
-  } });
+  function given(event) {
+    var state = records.get(event);
+    if (state === undefined) throw new evTypeError('The value is not an Event');
+    if (!state.isReady || state.isDispatched) {
+      throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
+    }
+    state.isTrusted = false;
+    return state;
+  }
+  eventCore.add = addListener;
+  eventCore.remove = removeListener;
+  eventCore.erase = eraseListeners;
+  eventCore.dispatch = dispatchTo;
+  eventCore.fire = function(target, name, kind, given, standIn) {
+    var event = eventCore.make(name, kind, given);
+    if (standIn) records.get(event).standIn = standIn;
+    return dispatchTo(target, undefined, event, '', false);
+  };
+  eventCore.given = given;
+  eventCore.pathOf = composedPathOf;
+  eventCore.windowKey = function() { return windowKey().slice(1); };
+  eventCore.hasNonPassive = function(ref, type, windowKey) {
+    syncHandlers();
+    return evNonPassive(ref, evString(type), windowKey || '') === '1';
+  };
+  eventCore.currentEvent = function() { return eventSlot.value; };
+  eventCore.setNodeOps = function(ops) { nodeOps = ops; };
+  eventCore.setHandlerSync = function(fn) { handlerSync = fn; };
   function EventTarget() {}
   EventTarget.prototype.addEventListener = function(type, cb, opts) {
     addListener(this, undefined, type, cb, opts);
@@ -289,197 +303,14 @@
     removeListener(this, undefined, type, cb, opts);
   };
   EventTarget.prototype.dispatchEvent = function(event) {
-    if (event.__initialized === false || event.__dispatch) {
-      throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
-    }
-    clearUAEventTrust(event);
-    var dispatcher = trustApply(trustGet, nodeDispatch, [this]);
-    if (dispatcher) return trustApply(dispatcher, this, [event, 'script']);
-    return dispatchTo(this, undefined, event, '', false);
+    eventIdl.needArguments(arguments, 1, 'dispatchEvent');
+    var state = given(event);
+    var dispatcher = evApply(evGet, nodeDispatch, [this]);
+    if (dispatcher) return evApply(dispatcher, this, [event, 'script']);
+    var related = state.relatedTarget && nodeOps ? nodeOps.refOf(state.relatedTarget) : null;
+    return dispatchTo(this, undefined, event, '', false, null, 'script', related);
   };
   globalThis.EventTarget = EventTarget;
-
-  function Event(type, init) {
-    initializeEventState(this, false);
-    this.type = type;
-    init = init || {};
-    this.bubbles = !!init.bubbles;
-    this.cancelable = !!init.cancelable;
-    this.composed = !!init.composed;
-    this.defaultPrevented = false;
-    this.__canceled = false;
-    this.__eid = 0;
-    this.eventPhase = 0;
-    this.target = null;
-    this.currentTarget = null;
-    this.__initialized = true;
-  }
-  defineEventProperty(Event.prototype, 'timeStamp', { configurable: true, enumerable: true,
-    get: function() {
-      var stamp = trustApply(trustGet, eventTimestamps, [this]);
-      if (stamp === undefined) throw new evTypeError('Illegal invocation');
-      return stamp;
-    }
-  });
-  Event.prototype.preventDefault = function() {
-    if (this.cancelable && !this.__inPassive) {
-      this.__canceled = true;
-      this.defaultPrevented = true;
-    }
-  };
-  Object.defineProperty(Event.prototype, 'returnValue', {
-    configurable: true,
-    get: function() { return !this.__canceled; },
-    set: function(v) { if (!v) { this.preventDefault(); } },
-  });
-  globalThis.Event = Event;
-
-  function UIEvent(type, init) {
-    Event.call(this, type, init);
-    init = init || {};
-    this.view = init.view || null;
-    this.detail = Number(init.detail || 0);
-  }
-  UIEvent.prototype = Object.create(Event.prototype);
-  UIEvent.prototype.constructor = UIEvent;
-  globalThis.UIEvent = UIEvent;
-
-  function initializeMouseEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.screenX = Number(init.screenX || 0);
-    this.screenY = Number(init.screenY || 0);
-    this.clientX = Number(init.clientX || 0);
-    this.clientY = Number(init.clientY || 0);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-    this.button = Number(init.button || 0);
-    this.buttons = Number(init.buttons || 0);
-    this.relatedTarget = init.relatedTarget || null;
-  }
-  function MouseEvent(type, init) {
-    if (!new.target) throw new TypeError('MouseEvent requires new');
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-  }
-  MouseEvent.prototype = Object.create(UIEvent.prototype);
-  MouseEvent.prototype.constructor = MouseEvent;
-  globalThis.MouseEvent = MouseEvent;
-
-  function PointerEvent(type, init) {
-    if (!new.target) throw new TypeError("PointerEvent requires new");
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-    init = init || {};
-    this.pointerId = Number(init.pointerId || 0);
-    this.width = Number(init.width || 1);
-    this.height = Number(init.height || 1);
-    this.pressure = Number(init.pressure || 0);
-    this.tangentialPressure = Number(init.tangentialPressure || 0);
-    this.tiltX = Number(init.tiltX || 0);
-    this.tiltY = Number(init.tiltY || 0);
-    this.twist = Number(init.twist || 0);
-    this.pointerType = init.pointerType !== undefined ? String(init.pointerType) : '';
-    this.isPrimary = !!init.isPrimary;
-  }
-  PointerEvent.prototype = Object.create(MouseEvent.prototype);
-  PointerEvent.prototype.constructor = PointerEvent;
-  globalThis.PointerEvent = PointerEvent;
-
-  var WHEEL_MODE = { PIXEL: 0, LINE: 1, PAGE: 2 };
-  function WheelEvent(type, init) {
-    if (!new.target) throw new TypeError("WheelEvent requires new");
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-    init = init || {};
-    this.deltaX = Number(init.deltaX || 0);
-    this.deltaY = Number(init.deltaY || 0);
-    this.deltaZ = Number(init.deltaZ || 0);
-    this.deltaMode = Number(init.deltaMode || 0);
-  }
-  WheelEvent.prototype = Object.create(MouseEvent.prototype);
-  WheelEvent.prototype.constructor = WheelEvent;
-  WheelEvent.DOM_DELTA_PIXEL = WHEEL_MODE.PIXEL;
-  WheelEvent.DOM_DELTA_LINE = WHEEL_MODE.LINE;
-  WheelEvent.DOM_DELTA_PAGE = WHEEL_MODE.PAGE;
-  globalThis.WheelEvent = WheelEvent;
-
-  function FocusEvent(type, init) {
-    UIEvent.call(this, type, init);
-    this.relatedTarget = init && init.relatedTarget || null;
-  }
-  FocusEvent.prototype = Object.create(UIEvent.prototype);
-  FocusEvent.prototype.constructor = FocusEvent;
-  globalThis.FocusEvent = FocusEvent;
-
-  function KeyboardEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.key = init.key !== undefined ? String(init.key) : '';
-    this.code = init.code !== undefined ? String(init.code) : '';
-    this.location = Number(init.location || 0);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-    this.repeat = !!init.repeat;
-    this.isComposing = !!init.isComposing;
-    this.keyCode = init.keyCode >>> 0;
-    this.charCode = init.charCode >>> 0;
-    this.which = this.charCode || this.keyCode;
-  }
-  KeyboardEvent.prototype = Object.create(UIEvent.prototype);
-  KeyboardEvent.prototype.constructor = KeyboardEvent;
-  KeyboardEvent.prototype.getModifierState = function(k) {
-    switch (String(k)) {
-      case 'Control': return this.ctrlKey;
-      case 'Shift': return this.shiftKey;
-      case 'Alt': return this.altKey;
-      case 'Meta': return this.metaKey;
-      default: return false;
-    }
-  };
-  globalThis.KeyboardEvent = KeyboardEvent;
-
-  function Touch(init) {
-    init = init || {};
-    this.identifier = Number(init.identifier || 0);
-    this.target = init.target || null;
-    this.screenX = Number(init.screenX || 0);
-    this.screenY = Number(init.screenY || 0);
-    this.clientX = Number(init.clientX || 0);
-    this.clientY = Number(init.clientY || 0);
-    this.pageX = Number(init.pageX || 0);
-    this.pageY = Number(init.pageY || 0);
-    this.radiusX = Number(init.radiusX || 0);
-    this.radiusY = Number(init.radiusY || 0);
-    this.rotationAngle = Number(init.rotationAngle || 0);
-    this.force = Number(init.force || 0);
-  }
-  globalThis.Touch = Touch;
-  function makeTouchList(touches) {
-    var list = { length: touches.length };
-    for (var i = 0; i < touches.length; i++) { list[i] = touches[i]; }
-    list.item = function(i) { return this[i] || null; };
-    return list;
-  }
-  globalThis.TouchList = function() { return makeTouchList([]); };
-  function TouchEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.touches = makeTouchList(init.touches || []);
-    this.targetTouches = makeTouchList(init.targetTouches || []);
-    this.changedTouches = makeTouchList(init.changedTouches || []);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-  }
-  TouchEvent.prototype = Object.create(UIEvent.prototype);
-  TouchEvent.prototype.constructor = TouchEvent;
-  globalThis.TouchEvent = TouchEvent;
 
   globalThis.addEventListener = function(type, cb, opts) {
     EventTarget.prototype.addEventListener.call(globalThis, type, cb, opts);

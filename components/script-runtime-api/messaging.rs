@@ -10,36 +10,12 @@ pub(crate) fn install_messaging_surface<E: ScriptEngine>(
 const MESSAGING_BOOTSTRAP: &str = r#"
 (function() {
   var eventTask = globalThis.__agentTimers.eventTask, queueTask = globalThis.__queueTask;
+  var events = globalThis.__eventCore;
   function defineTag(ctor, name) {
     if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
       ctor.prototype[Symbol.toStringTag] = name;
     }
   }
-
-  function MessageEvent(type, init) {
-    Event.call(this, type, init);
-    init = init || {};
-    this.data = init.data === undefined ? null : init.data;
-    this.origin = init.origin === undefined ? '' : String(init.origin);
-    this.lastEventId = init.lastEventId === undefined ? '' : String(init.lastEventId);
-    this.source = init.source === undefined ? null : init.source;
-    this.ports = Object.freeze((init.ports || []).slice());
-  }
-  MessageEvent.prototype = Object.create(Event.prototype);
-  MessageEvent.prototype.constructor = MessageEvent;
-  MessageEvent.prototype.initMessageEvent = function(type, bubbles, cancelable, data, origin, lastEventId, source, ports) {
-    this.type = String(type);
-    this.bubbles = !!bubbles;
-    this.cancelable = !!cancelable;
-    this.data = data === undefined ? null : data;
-    this.origin = origin === undefined ? '' : String(origin);
-    this.lastEventId = lastEventId === undefined ? '' : String(lastEventId);
-    this.source = source === undefined ? null : source;
-    this.ports = Object.freeze((ports || []).slice());
-    this.__initialized = true;
-  };
-  defineTag(MessageEvent, 'MessageEvent');
-  globalThis.MessageEvent = MessageEvent;
 
   function defineHandler(proto, type, onSet) {
     var slot = '_on' + type;
@@ -68,11 +44,11 @@ const MESSAGING_BOOTSTRAP: &str = r#"
   MessagePort.prototype = Object.create(EventTarget.prototype);
   MessagePort.prototype.constructor = MessagePort;
 
+  events.isPort = function(value) { return value instanceof MessagePort; };
   function deliver(port, event) {
     queueTask(function() {
       eventTask(function() {
-        if (port._closed) return;
-        port.dispatchEvent(event);
+        if (!port._closed) events.dispatch(port, undefined, event, '', false);
       });
     });
   }
@@ -110,7 +86,7 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     }
     var data = globalThis.__structuredClone(message, transfer);
     if (!peer || peer._closed) return;
-    var event = internalMessageEvent(data, { ports: ports, origin: '' });
+    var event = messageEvent(data, { __proto__: null, ports: ports });
     if (peer._enabled) deliver(peer, event); else peer._queue.push(event);
   };
   defineHandler(MessagePort.prototype, 'message', function() { enable(this); });
@@ -118,9 +94,10 @@ const MESSAGING_BOOTSTRAP: &str = r#"
   defineTag(MessagePort, 'MessagePort');
   globalThis.MessagePort = MessagePort;
 
-  function internalMessageEvent(data, init) {
-    var event = new MessageEvent('message', init);
-    event.data = data;
+  function messageEvent(data, given) {
+    var event = events.make('MessageEvent', 'message', given);
+    if (given !== undefined && given.ports) Object.freeze(given.ports);
+    events.find(event).data = data;
     return event;
   }
 
@@ -158,9 +135,9 @@ const MESSAGING_BOOTSTRAP: &str = r#"
   };
   function received(payload, token) {
     try {
-      return internalMessageEvent(globalThis.__scDeserialize(payload, token), { origin: '' });
+      return messageEvent(globalThis.__scDeserialize(payload, token));
     } catch (e) {
-      return new MessageEvent('messageerror', { origin: '' });
+      return events.make('MessageEvent', 'messageerror');
     }
   }
   globalThis.__portDeliver = function(id, payload, token) {
@@ -247,7 +224,8 @@ const MESSAGING_BOOTSTRAP: &str = r#"
         queueTask(function() {
           eventTask(function() {
             if (peer._closed) return;
-            peer.dispatchEvent(internalMessageEvent(data, { origin: originOfDocument() }));
+            events.dispatch(peer, undefined,
+              messageEvent(data, { __proto__: null, origin: originOfDocument() }), '', false);
           });
         });
       })(peers[i]);
@@ -292,9 +270,9 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     queueTask(function() {
       eventTask(function() {
         __traceProtocol('post_message', 'deliver', id);
-        dispatchEvent(internalMessageEvent(data, {
-          origin: originOfDocument(), source: globalThis, ports: ports
-        }));
+        events.dispatch(globalThis, undefined, messageEvent(data, {
+          __proto__: null, origin: originOfDocument(), source: globalThis, ports: ports
+        }), '', false);
       });
     });
   };
@@ -313,6 +291,6 @@ const MESSAGING_BOOTSTRAP: &str = r#"
 
   globalThis.__normalizeTransfer = normalizeTransfer;
   globalThis.__defineEventHandler = defineHandler;
-  globalThis.__internalMessageEvent = internalMessageEvent;
+  events.received = received;
 })();
 "#;

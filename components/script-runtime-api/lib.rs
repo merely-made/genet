@@ -88,7 +88,7 @@ pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
 pub use dom::{
     ComputedStyleHandler, CookieProvider, InlineStyleHandler, InlineStyleValueResult,
-    ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler, SelectionHandler, StyleSheetHandler, StyleSheetImportOwner,
+    ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler, PointPlaces, SelectionHandler, StyleSheetHandler, StyleSheetImportOwner,
     StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
     StyleSheetRulePart,
 };
@@ -554,7 +554,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__websocketClose",
     "__websocketPending",
     "__websocketFailAll",
-    "__subtleExposure",
+    "__secureExposure",
     "__rtcDeliver",
     "__rtcDiscard",
     "__webglDeviceTransition",
@@ -2149,7 +2149,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn set_secure_context(&mut self, secure: bool) -> Result<(), E::Error> {
         self.host.borrow_mut().secure_context = secure_context::SecureContext(secure);
-        self.call_task_top("__subtleExposure", &[if secure { "1" } else { "0" }])?;
+        self.call_task_top("__secureExposure", &[if secure { "1" } else { "0" }])?;
         Ok(())
     }
 
@@ -2384,11 +2384,15 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
 
     engine.eval(EVENT_LOOP_BOOTSTRAP)?;
     engine.eval(include_str!("dom_exception.js"))?;
+    engine.eval(include_str!("web_idl.js"))?;
+    secure_context::install(engine)?;
     timing::install_clock(engine)?;
     engine.eval(include_str!("timers.js"))?;
     events::install(engine)?;
     scripts::install(engine)?;
+    engine.eval(include_str!("event_types.js"))?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
+    engine.eval(include_str!("event_classes.js"))?;
 
     engine.set_function::<TraceProtocol>("__traceProtocol", 3)?;
     engine.eval(SHELL_GLOBALS_BOOTSTRAP)?;
@@ -2432,9 +2436,12 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     modules::install(engine)?;
     indexeddb::install_indexeddb_surface(engine)?;
     streams::finish_streams_install(engine)?;
-    engine.eval("delete globalThis.__eventCore")?;
     if scope == GlobalScopeKind::Window {
         frames::install_frame_surface(engine)?;
+    }
+    engine.eval("delete globalThis.__webIdl;")?;
+    if scope == GlobalScopeKind::Window {
+        engine.eval("delete globalThis.__eventCore;")?;
     }
 
     harness::install_report_sink(engine)?;
@@ -2453,9 +2460,8 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       domWrappers: new WeakMap(), domWrapperGroups: new WeakMap(), domOwners: new WeakMap(),
       domDocumentMetadata: new WeakMap(),
       domXPathResults: new WeakMap(),
-      domTemplateContents: new WeakMap(), domEventTrust: new WeakMap(),
-      eventTimestamps: new WeakMap(),
-      domMouseEvents: new WeakMap(), domNodeDispatch: new WeakMap(), domFormRefs: new WeakMap(),
+      domTemplateContents: new WeakMap(), eventRecords: new WeakMap(),
+      domNodeDispatch: new WeakMap(), domFormRefs: new WeakMap(),
       domValidityObjects: new WeakMap(), domValidityOwners: new WeakMap(),
       domValidityCreators: new WeakMap(), domInvalidEventCreators: new WeakMap()
     };
@@ -2776,17 +2782,6 @@ const SCROLL_BOOTSTRAP: &str = r#"
 
 const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
 (function() {
-  var nextMessageId = 1, queueTask = globalThis.__queueTask;
-  globalThis.postMessage = function(data) {
-    var event = new Event('message');
-    var id = String(nextMessageId++);
-    event.data = data;
-    __traceProtocol('post_message', 'enqueue', id);
-    queueTask(function() {
-      __traceProtocol('post_message', 'deliver', id);
-      dispatchEvent(event);
-    });
-  };
   globalThis.parent = globalThis;
   globalThis.top = globalThis;
   globalThis.opener = null;
@@ -3531,7 +3526,7 @@ mod tests {
             }
             var t = new TouchEvent('touchstart', {
               cancelable: true, bubbles: true,
-              changedTouches: [ new Touch({ identifier: 7, clientX: 30, clientY: 30 }) ],
+              changedTouches: [ new Touch({ identifier: 7, target: document, clientX: 30, clientY: 30 }) ],
             });
             console.log('touch:' + t.type + ',' + t.cancelable + ',' + t.bubbles
               + ',' + t.changedTouches.length + ',' + t.changedTouches[0].clientX

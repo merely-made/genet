@@ -3,7 +3,8 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phase 3 in progress (2026-12-14), Phases 4 and 5 open.** Supersedes the
+2026-10-28); Phase 3 in progress (2026-12-14), Phases 4 and 5 open.** The event classes for
+scripts come from one table since 2026-12-26 (§10). Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
 plan kept two algorithms and tested them for agreement. This one removes the
@@ -586,3 +587,50 @@ nonexistent fragments passed, though both pages still have other
 failures (63/180 files pass). Keyboard and all four activation sets
 were unchanged. Local comparisons:
 `Code/testing/genet/opc-conformance-1215/{event,window,wide}`.
+
+## 10. Event classes (2026-12-26)
+
+Every event class comes from one table now. `event_types.js` makes a class
+from its rows (attribute, Web IDL conversion, default), `event_classes.js`
+lists the rows, `web_idl.js` holds the conversions. Forms, IndexedDB,
+WebRTC and media query lists add their own classes the same way.
+
+- All values of an event live in one record. The attributes are accessors
+  on the prototypes and refuse foreign objects, only `isTrusted` is an own
+  property.
+- The browser's own events are made from the stored prototypes, so a page
+  that replaces `Event` or `MouseEvent` on its window doesn't change what
+  its listeners get.
+- `createEvent` and the `init...Event` functions follow the tables of the
+  standards.
+- `offsetX`, `offsetY`, `layerX` and `layerY` ask the layout
+  (`GeometryHandler::point_places`) and are measured in the target's own
+  pixels, through scrolling and transforms.
+- The related target is worked out for each place on the path
+  (`RelatedNode` in `genet-events/path.rs`). A listener outside a shadow
+  tree gets the host instead of the node inside, and the path ends where
+  that host would be the target itself. After the dispatch `target` and
+  `relatedTarget` keep what the outermost place could see, or are null if
+  that place is still in a shadow tree.
+- Workers have only the classes that need no page.
+- Members for secure pages only go through `idl.secureOnly` and follow the
+  page's address.
+
+Checked against Chrome 159 with 172 questions about constructors,
+conversions and init functions: 155 answers are the same, 17 follow the
+standard where Chrome differs. 27 pairs of targets and related targets are
+compared as well. Chrome shows a hidden related node to listeners of the
+window and of a plain `EventTarget`; Genet gives them the host, as the
+standard says.
+
+WPT from disk on Vano, 22 folders that use events: 99,651 checks passed
+before, 101,019 pass now. Most of them are in `pointerevents` (1,053),
+`dom`, `html/semantics/forms`, `shadow-dom` and `touch-events`. Twelve
+checks are lost: `createEvent` with the names of the storage and device
+events gives a `NotSupportedError` as long as Genet doesn't have these
+classes. Bole gains the same checks in the folders that were compared
+there.
+
+Open: `StorageEvent` (with web storage), `DeviceMotionEvent`,
+`DeviceOrientationEvent`, `SecurityPolicyViolationEvent`,
+`PromiseRejectionEvent`.

@@ -28,9 +28,10 @@ use paint_list_api::{ColorF, DeviceIntSize, LayoutPoint, LayoutRect, LayoutSize}
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, InlineStyleHandler,
-    InlineStyleValueResult, IntersectionReport, IntersectionRequest, MediaQueryHandler, Runtime,
-    SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner, StyleSheetImportRule,
-    StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind, StyleSheetRulePart, WindowMetrics,
+    InlineStyleValueResult, IntersectionReport, IntersectionRequest, MediaQueryHandler,
+    PointPlaces, Runtime, SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner,
+    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
+    StyleSheetRulePart, WindowMetrics,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -2380,6 +2381,26 @@ impl GeometryHandler for LiveryGeometry {
                 .collect()
         })
         .unwrap_or_default()
+    }
+
+    fn point_places(&self, node: u64, x: f32, y: f32) -> Option<PointPlaces> {
+        let node = NodeId::from_raw(node);
+        self.with_layout(|host, state| {
+            let frame = state.frame.as_ref()?;
+            let places = genet_livery::point_places(
+                &host.dom,
+                &frame.styles,
+                &frame.fragments,
+                &state.element_scroll,
+                node,
+                [x + state.scroll.0, y + state.scroll.1],
+            )?;
+            Some(PointPlaces {
+                in_padding_box: places.in_padding_box,
+                in_layer: places.in_layer,
+            })
+        })
+        .flatten()
     }
 
     fn metrics(&self, node: u64) -> Option<ElementMetrics> {

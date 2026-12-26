@@ -1,5 +1,5 @@
 (function () {
-  var Core = globalThis.__streamsFetch.core, DOM = globalThis.__formsDOM;
+  var Core = globalThis.__streamsFetch.core, DOM = globalThis.__formsDOM, events = globalThis.__eventCore;
   delete globalThis.__formsDOM;
   var TE = Core.TypeError, DE = DOMException, N = Core.Number, Str = Core.String;
   var parse = JSON.parse, stringify = JSON.stringify, charCode = String.prototype.charCodeAt;
@@ -211,33 +211,13 @@
   fdPrototype.forEach = function (callback, thisArg) { var q = record(fdSlots, this, 'FormData'); if (typeof callback !== 'function') throw new TE('Callback required'); for (var i = 0; i < q.length; i++) Core.call(callback, thisArg, [q[i].value, q[i].name, this]); };
   function iterator(fd, kind) { record(fdSlots, fd, 'FormData'); var i = 0; return { next: function () { var q = Core.get(fdSlots, fd); if (i >= q.length) return { value: undefined, done: true }; var p = q[i++]; return { value: kind === 'keys' ? p.name : kind === 'values' ? p.value : [p.name, p.value], done: false }; }, [Core.Symbol.iterator]: function () { return this; } }; }
   fdPrototype.entries = function () { return iterator(this, 'entries'); }; fdPrototype.keys = function () { return iterator(this, 'keys'); }; fdPrototype.values = function () { return iterator(this, 'values'); }; fdPrototype[Core.Symbol.iterator] = fdPrototype.entries;
-  function initializeEvent(event, type, bubbles, cancelable, composed, trusted, key, value) {
-    var fields = Core.record(); fields.type = type; fields.bubbles = !!bubbles; fields.cancelable = !!cancelable; fields.composed = !!composed; fields.defaultPrevented = false; fields.__canceled = false; fields.eventPhase = 0; fields.target = null; fields.currentTarget = null; fields.srcElement = null; fields.__initialized = true; fields.__dispatch = false; fields.__stop = false; fields.__stopImmediate = false; fields.__inPassive = false;
-    for (var field in fields) Core.define(event, field, { value: fields[field], writable: true, enumerable: true, configurable: true });
-    Core.define(event, key, { get: function () { return value; }, enumerable: true }); DOM.trust(event, trusted); return event;
-  }
-  function eventDictionary(init) {
-    if (init === undefined || init === null) return Core.record();
-    if (typeof init !== 'object' && typeof init !== 'function') throw new TE('Event dictionary required');
-    return init;
-  }
-  function SubmitEvent(type, init) {
-    if (!new.target || arguments.length < 1) throw new TE('Event type required'); type = usv(type); init = eventDictionary(init);
-    var bubbles = !!init.bubbles, cancelable = !!init.cancelable, composed = !!init.composed, submitter = init.submitter;
-    if (submitter == null) submitter = null; else DOM.elementRef(submitter);
-    return initializeEvent(this, type, bubbles, cancelable, composed, false, 'submitter', submitter);
-  }
-  SubmitEvent.prototype = Core.create(DOM.eventPrototype); Core.define(SubmitEvent.prototype, 'constructor', { value: SubmitEvent, configurable: true, writable: true }); var submitEventPrototype = SubmitEvent.prototype;
-  function FormDataEvent(type, init) {
-    if (!new.target || arguments.length < 2) throw new TE('formData required'); type = usv(type); init = eventDictionary(init);
-    var bubbles = !!init.bubbles, cancelable = !!init.cancelable, composed = !!init.composed, data = init.formData;
-    if (!Core.has(fdSlots, data)) throw new TE('formData required');
-    return initializeEvent(this, type, bubbles, cancelable, composed, false, 'formData', data);
-  }
-  FormDataEvent.prototype = Core.create(DOM.eventPrototype); Core.define(FormDataEvent.prototype, 'constructor', { value: FormDataEvent, configurable: true, writable: true }); var dataEventPrototype = FormDataEvent.prototype;
+  events.isDataTransfer = function (value) { return Core.has(dragSlots, value); };
+  events.addType('SubmitEvent', 'Event', [['submitter', globalThis.__webIdl.orNull(function (value) { DOM.elementRef(value); return value; }), null]]);
+  events.addType('FormDataEvent', 'Event', [['formData', function (value) { if (!Core.has(fdSlots, value)) throw new TE('formData required'); return value; }, events.NEEDED]], { needed: 2 });
   function creatorFormEvent(kind, value) {
-    if (kind === 'submit') return initializeEvent(Core.create(submitEventPrototype), 'submit', true, true, false, true, 'submitter', value);
-    if (kind === 'formdata') return initializeEvent(Core.create(dataEventPrototype), 'formdata', true, false, false, true, 'formData', value);
+    var given = Core.record(); given.bubbles = true;
+    if (kind === 'submit') { given.cancelable = true; given.submitter = value; return events.make('SubmitEvent', 'submit', given); }
+    if (kind === 'formdata') { given.formData = value; return events.make('FormDataEvent', 'formdata', given); }
     throw new TE('Invalid private form event');
   }
   function meta(form, submitter) { return Core.call(parse, undefined, [nativeMeta(DOM.ref(form, 'form'), submitter === null ? null : DOM.elementRef(submitter))]); }
@@ -278,8 +258,8 @@
   });
   function complete(op, target, event, trusted) {
     if (op === 'i') {
-      DOM.fire(target, 'input', true, false, true);
-      DOM.fire(target, 'change', true, false, false);
+      DOM.fire(target, 'Event', 'input', { __proto__: null, bubbles: true, composed: true });
+      DOM.fire(target, 'Event', 'change', { __proto__: null, bubbles: true });
     } else if (op === 'l') {
       click(target, trusted, 0, 0, trusted ? undefined : 'script');
     } else if (op === 's' || op === 'r') {
@@ -298,7 +278,7 @@
       Core.set(toggles, target, entry);
       postEvent(function () {
         Core.delete(toggles, target);
-        taskEvents(function () { DOM.fire(target, 'toggle', false, false, false, entry); });
+        taskEvents(function () { DOM.fire(target, 'ToggleEvent', 'toggle', entry); });
       });
     }
   }
@@ -361,8 +341,8 @@
     return DOM.dispatch(target,DOM.pointer(true),'host');
   };
   Ops.event = creatorFormEvent; DOM.complete(Ops); globalThis.__formsPrivate = Ops;
-  var interfaces = { Blob: Blob, File: File, FileList: FileList, DataTransfer: DataTransfer, DataTransferItem: DataTransferItem, DataTransferItemList: DataTransferItemList, FormData: FormData, SubmitEvent: SubmitEvent, FormDataEvent: FormDataEvent };
-  var lengths = { Blob: 0, File: 2, FileList: 0, DataTransfer: 0, DataTransferItem: 0, DataTransferItemList: 0, FormData: 0, SubmitEvent: 1, FormDataEvent: 2 };
+  var interfaces = { Blob: Blob, File: File, FileList: FileList, DataTransfer: DataTransfer, DataTransferItem: DataTransferItem, DataTransferItemList: DataTransferItemList, FormData: FormData };
+  var lengths = { Blob: 0, File: 2, FileList: 0, DataTransfer: 0, DataTransferItem: 0, DataTransferItemList: 0, FormData: 0 };
   for (var name in lengths) Core.define(interfaces[name], 'length', { value: lengths[name], configurable: true });
   Core.define(fdPrototype.append, 'length', { value: 2, configurable: true });
   Core.define(fdPrototype.set, 'length', { value: 2, configurable: true });

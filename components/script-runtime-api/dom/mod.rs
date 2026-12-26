@@ -249,6 +249,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<geometry::FromPoint<false>>("__geomElementFromPoint", 3)?;
     engine.set_function::<geometry::FromPoint<true>>("__geomElementsFromPoint", 4)?;
     engine.set_function::<geometry::Rects>("__geomRects", 1)?;
+    engine.set_function::<geometry::PlacesOfPoint>("__geomPlaces", 3)?;
     engine.set_function::<geometry::Metrics>("__geomMetrics", 1)?;
     engine.set_function::<geometry::ContentBoxSize>("__geomContentBoxSize", 1)?;
     engine.set_function::<geometry::SetScroll>("__geomScroll", 3)?;
@@ -1237,7 +1238,9 @@ pub(crate) mod retained;
 mod attributes;
 mod custom_elements;
 mod geometry;
-pub use geometry::{ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest};
+pub use geometry::{
+    ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, PointPlaces,
+};
 mod event_handlers;
 mod html_interfaces;
 mod html_interfaces_generated;

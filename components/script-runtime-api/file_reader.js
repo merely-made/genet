@@ -2,8 +2,8 @@
   'use strict';
   var Core = globalThis.__streamsFetch.core, forms = globalThis.__formsPrivate;
   var events = globalThis.__eventCore, agent = globalThis.__agentTimers;
-  var trust = agent.domEventTrust, queue = globalThis.__queueTask, eventTask = agent.eventTask;
-  var Target = EventTarget, Progress = ProgressEvent, Exception = DOMException;
+  var queue = globalThis.__queueTask, eventTask = agent.eventTask;
+  var Target = EventTarget, Exception = DOMException;
   var packageBytes = globalThis.__fileReaderPackage;
   delete globalThis.__fileReaderPackage;
   var slots = Core.sharedMap('files.readers');
@@ -32,9 +32,8 @@
   }
 
   function fire(reader, type, loaded, total) {
-    var event = new Progress(type, { lengthComputable: total > 0, loaded: loaded, total: total });
-    Core.set(trust, event, true);
-    events.dispatch(reader, undefined, event, '', false);
+    events.fire(reader, 'ProgressEvent', type,
+      { __proto__: null, lengthComputable: total > 0, loaded: loaded, total: total });
   }
   function read(reader, data, blob, mode, label) {
     if (data.readyState === 1) throw new Exception('A read is already in progress', 'InvalidStateError');

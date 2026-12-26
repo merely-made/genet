@@ -5,16 +5,14 @@
   var defineProperty = Object.defineProperty, create = Object.create;
   var getProto = Object.getPrototypeOf, setPrototypeOf = Object.setPrototypeOf;
   var jsonStringify = JSON.stringify, jsonParse = JSON.parse;
-  var NativeTypeError = TypeError, NativeEvent = Event, NativeEventTarget = EventTarget;
+  var NativeTypeError = TypeError, NativeEventTarget = EventTarget;
   var NativeString = String, NativeNumber = Number, mathFloor = Math.floor, mathAbs = Math.abs;
-  var eventProto = NativeEvent.prototype, targetProto = NativeEventTarget.prototype;
-  var preventDefault = eventProto.preventDefault;
+  var targetProto = NativeEventTarget.prototype, preventDefault = Event.prototype.preventDefault;
   var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
   var hostTask = globalThis.__queueTask;
   var nativeCall = globalThis.__idbCall;
   var eventCore = globalThis.__eventCore;
   var dispatch = eventCore.dispatch, addListener = eventCore.add;
-  var eventTrust = globalThis.__agentTimers.domEventTrust;
   var eventTask = globalThis.__agentTimers.eventTask;
   var SymbolToStringTag = typeof Symbol === 'function' ? Symbol.toStringTag : undefined;
 
@@ -89,23 +87,16 @@
     defineProperty(proto, 'on' + type, { get: get, set: set, enumerable: true, configurable: true });
   }
 
-  function makeEvent(type, bubbles, cancelable, proto) {
-    var event = create(null);
-    call(NativeEvent, event, type, { bubbles: bubbles, cancelable: cancelable });
-    call(weakSet, eventTrust, event, true);
-    setPrototypeOf(event, proto || eventProto);
-    defineProperty(event, '__listenerThrew', { value: false, writable: true, configurable: true });
-    return event;
+  function makeEvent(type, bubbles, cancelable) {
+    return eventCore.make('Event', type, { __proto__: null, bubbles: bubbles, cancelable: cancelable });
   }
   function fire(target, event, parents) {
     var notCanceled = eventTask(function() {
       return dispatch(target, undefined, event, '', false, parents || []);
     });
-    return { threw: event.__listenerThrew === true, canceled: !notCanceled };
+    return { threw: eventCore.find(event).listenerThrew, canceled: !notCanceled };
   }
 
-  var versionData = new WeakMapCtor();
-  var versionState = brandCheck(versionData, 'IDBVersionChangeEvent');
   function toUnsignedLongLong(value) {
     var n = +value;
     if (n !== n || n === Infinity || n === -Infinity) return 0;
@@ -114,36 +105,12 @@
     n = n % modulo;
     return n < 0 ? n + modulo : n;
   }
-  function IDBVersionChangeEvent(type, init) {
-    if (!(this instanceof IDBVersionChangeEvent) || call(weakGet, versionData, this)) {
-      throw new NativeTypeError("Failed to construct 'IDBVersionChangeEvent': Please use the 'new' operator.");
-    }
-    idb.requireArgs(arguments, 1, "Failed to construct 'IDBVersionChangeEvent'");
-    type = NativeString(type);
-    if (init !== undefined && init !== null && !isObject(init)) {
-      throw new NativeTypeError("Failed to construct 'IDBVersionChangeEvent': The provided value is not of type 'IDBVersionChangeEventInit'.");
-    }
-    var dict = init || {};
-    var bubbles = !!dict.bubbles, cancelable = !!dict.cancelable, composed = !!dict.composed;
-    var newVersion = dict.newVersion, oldVersion = dict.oldVersion;
-    newVersion = newVersion === undefined || newVersion === null ? null : toUnsignedLongLong(newVersion);
-    oldVersion = oldVersion === undefined ? 0 : toUnsignedLongLong(oldVersion);
-    call(NativeEvent, this, type, { bubbles: bubbles, cancelable: cancelable, composed: composed });
-    call(weakSet, versionData, this, { oldVersion: oldVersion, newVersion: newVersion });
-  }
-  IDBVersionChangeEvent.prototype = create(eventProto);
-  setPrototypeOf(IDBVersionChangeEvent, NativeEvent);
-  var versionProto = IDBVersionChangeEvent.prototype;
-  defineProperty(versionProto, 'constructor', { value: IDBVersionChangeEvent, writable: true, enumerable: false, configurable: true });
-  if (SymbolToStringTag) defineProperty(versionProto, SymbolToStringTag, { value: 'IDBVersionChangeEvent', configurable: true });
-  idb.getter(versionProto, 'oldVersion', function() { return versionState(this, 'oldVersion').oldVersion; });
-  idb.getter(versionProto, 'newVersion', function() { return versionState(this, 'newVersion').newVersion; });
-  defineProperty(IDBVersionChangeEvent, 'prototype', { writable: false, enumerable: false, configurable: false });
-  defineProperty(globalThis, 'IDBVersionChangeEvent', { value: IDBVersionChangeEvent, writable: true, enumerable: false, configurable: true });
+  eventCore.addType('IDBVersionChangeEvent', 'Event', [
+    ['oldVersion', toUnsignedLongLong, 0], ['newVersion', globalThis.__webIdl.orNull(toUnsignedLongLong), null]
+  ]);
   function versionEvent(type, oldVersion, newVersion) {
-    var event = makeEvent(type, false, false, versionProto);
-    call(weakSet, versionData, event, { oldVersion: oldVersion, newVersion: newVersion });
-    return event;
+    return eventCore.make('IDBVersionChangeEvent', type,
+      { __proto__: null, oldVersion: oldVersion, newVersion: newVersion });
   }
 
   var requests = new WeakMapCtor();

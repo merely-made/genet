@@ -182,7 +182,7 @@ impl<E: ScriptEngine> Runtime<E> {
 const WEBSOCKET_BOOTSTRAP: &str = r#"
 (function() {
   var FormOps = globalThis.__formsPrivate, Core = globalThis.__streamsFetch.core;
-  var queueTask = globalThis.__queueTask;
+  var queueTask = globalThis.__queueTask, fireEvent = globalThis.__eventCore.fire;
   var CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
   var sockets = Object.create(null);
   var nextId = 1;
@@ -247,18 +247,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
       value: ctor, writable: true, enumerable: false, configurable: true
     });
   }
-
-  function CloseEvent(type, init) {
-    if (arguments.length < 1) throw new TypeError('CloseEvent requires a type');
-    Event.call(this, type, init);
-    init = init || {};
-    this.wasClean = !!init.wasClean;
-    this.code = init.code === undefined ? 0 : (Number(init.code) >>> 0) & 0xFFFF;
-    this.reason = init.reason === undefined ? '' : String(init.reason);
-  }
-  CloseEvent.prototype = Object.create(Event.prototype);
-  CloseEvent.prototype.constructor = CloseEvent;
-  defineGlobal('CloseEvent', CloseEvent, 1);
 
   var TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
@@ -398,12 +386,11 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
   function finish(ws, code, reason, clean) {
     ws._readyState = CLOSED;
     delete sockets[ws._id];
-    var e = new CloseEvent('close', { wasClean: clean, code: code, reason: reason });
-    ws.dispatchEvent(e);
+    fireEvent(ws, 'CloseEvent', 'close', { __proto__: null, wasClean: clean, code: code, reason: reason });
   }
   function fail(ws) {
     if (ws._readyState === CLOSED) return;
-    ws.dispatchEvent(new Event('error'));
+    fireEvent(ws, 'Event', 'error');
     finish(ws, 1006, '', false);
   }
 
@@ -413,12 +400,12 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     ws._protocol = protocol || '';
     ws._extensions = extensions || '';
     ws._readyState = OPEN;
-    ws.dispatchEvent(new Event('open'));
+    fireEvent(ws, 'Event', 'open');
   };
   globalThis.__websocketMessageText = function(id, text) {
     var ws = live(id);
     if (!ws || ws._readyState !== OPEN) return;
-    ws.dispatchEvent(new MessageEvent('message', { data: text, origin: ws._origin }));
+    fireEvent(ws, 'MessageEvent', 'message', { __proto__: null, data: text, origin: ws._origin });
   };
   globalThis.__websocketMessageBinary = function(id, arr) {
     var ws = live(id);
@@ -427,7 +414,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     for (var i = 0; i < arr.length; i++) wire[i] = arr.charCodeAt(i) & 255;
     var bytes = FormOps.bytes(wire);
     var data = ws._binaryType === 'arraybuffer' ? bytes.buffer : FormOps.makeBlob(bytes, '');
-    ws.dispatchEvent(new MessageEvent('message', { data: data, origin: ws._origin }));
+    fireEvent(ws, 'MessageEvent', 'message', { __proto__: null, data: data, origin: ws._origin });
   };
   globalThis.__websocketFlushed = function(id, n) {
     var ws = sockets[id];

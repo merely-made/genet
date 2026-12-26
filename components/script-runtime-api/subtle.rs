@@ -498,17 +498,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleDeriveKey {
     }
 }
 
-struct SubtleSecure;
-impl<E: ScriptEngine> NativeFn<E> for SubtleSecure {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let secure = cx
-            .host_data()
-            .and_then(|data| data.downcast_ref::<RefCell<HostState>>().map(|host| host.borrow().secure_context.0))
-            .unwrap_or(true);
-        cx.make_string(if secure { "1" } else { "0" })
-    }
-}
-
 struct SubtleRelease;
 impl<E: ScriptEngine> NativeFn<E> for SubtleRelease {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -521,7 +510,7 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleRelease {
     }
 }
 
-const SINKS: [&str; 11] = [
+const SINKS: [&str; 10] = [
     "__subtle_digest",
     "__subtle_hmac_store",
     "__subtle_hmac_generate",
@@ -529,7 +518,6 @@ const SINKS: [&str; 11] = [
     "__subtle_sign",
     "__subtle_verify",
     "__subtle_release",
-    "__subtle_secure",
     "__subtle_secret_store",
     "__subtle_derive",
     "__subtle_derive_key",
@@ -550,7 +538,6 @@ pub(crate) fn install_subtle_surface<E: ScriptEngine>(
     engine.set_function::<SubtleSign>("__subtle_sign", 2)?;
     engine.set_function::<SubtleVerify>("__subtle_verify", 3)?;
     engine.set_function::<SubtleRelease>("__subtle_release", 1)?;
-    engine.set_function::<SubtleSecure>("__subtle_secure", 0)?;
     engine.set_function::<SubtleSecretStore>("__subtle_secret_store", 4)?;
     engine.set_function::<SubtleDerive>("__subtle_derive", 7)?;
     engine.set_function::<SubtleDeriveKey>("__subtle_derive_key", 11)?;

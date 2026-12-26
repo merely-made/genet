@@ -27,6 +27,7 @@ pub struct Invocation<'a> {
     pub current_target: TargetKey,
     pub in_shadow_tree: bool,
     pub target: Option<TargetKey>,
+    pub related: Option<TargetKey>,
     pub phase: Phase,
     pub in_passive: bool,
 }
@@ -55,6 +56,8 @@ pub trait Invoker {
 #[derive(Clone, Debug)]
 pub struct DispatchOutcome {
     pub canceled: bool,
+    pub last_target: Option<TargetKey>,
+    pub last_related: Option<TargetKey>,
     pub clear_targets: bool,
     pub activation: Option<TargetKey>,
 }
@@ -138,6 +141,7 @@ pub fn dispatch_walk(
                     current_target: item.target,
                     in_shadow_tree: item.in_shadow_tree,
                     target,
+                    related: item.related,
                     phase,
                     in_passive: listener.passive,
                 });
@@ -151,8 +155,13 @@ pub fn dispatch_walk(
         }
     }
     registry.borrow_mut().end_dispatch(dispatch_id);
+    let mut places = items.iter().rev();
     DispatchOutcome {
         canceled,
+        last_target: items.iter().rev().find_map(|item| item.adjusted),
+        last_related: places
+            .find(|item| event.bubbles || item.adjusted.is_some())
+            .and_then(|item| item.related),
         clear_targets: path.clear_targets,
         activation,
     }

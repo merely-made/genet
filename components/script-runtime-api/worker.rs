@@ -1348,25 +1348,9 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
 const WORKER_HOST_BOOTSTRAP: &str = r#"
 (function() {
   var workers = [];
-  var reportWorkerException = globalThis.__reportListenerException;
+  var reportWorkerException = globalThis.__reportListenerException, events = globalThis.__eventCore;
   var addressOf = globalThis.__scriptAddress;
   delete globalThis.__scriptAddress;
-
-  function ErrorEvent(type, init) {
-    Event.call(this, type, init);
-    init = init || {};
-    this.message = init.message === undefined ? '' : String(init.message);
-    this.filename = init.filename === undefined ? '' : String(init.filename);
-    this.lineno = init.lineno === undefined ? 0 : (init.lineno >>> 0);
-    this.colno = init.colno === undefined ? 0 : (init.colno >>> 0);
-    this.error = init.error === undefined ? null : init.error;
-  }
-  ErrorEvent.prototype = Object.create(Event.prototype);
-  ErrorEvent.prototype.constructor = ErrorEvent;
-  if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
-    ErrorEvent.prototype[Symbol.toStringTag] = 'ErrorEvent';
-  }
-  globalThis.ErrorEvent = ErrorEvent;
 
   function oneOf(known, options, name, fallback) {
     var value = options[name];
@@ -1439,21 +1423,13 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
       var w = workers[e.w];
       if (!w || w._terminated) continue;
       if (e.k === 'm') {
-        var event;
-        try {
-          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d, e.a), { origin: '' });
-        } catch (ex) {
-          event = new MessageEvent('messageerror', { origin: '' });
-        }
-        w.dispatchEvent(event);
+        events.dispatch(w, undefined, events.received(e.d, e.a), '', false);
       } else if (e.k === 'f') {
-        w.dispatchEvent(new Event('error'));
+        events.fire(w, 'Event', 'error');
       } else if (e.k === 'e') {
-        var err = new ErrorEvent('error', {
-          cancelable: true, message: e.d, filename: e.f || w._url,
-          lineno: e.l >>> 0, colno: e.c >>> 0
-        });
-        if (w.dispatchEvent(err)) reportWorkerException({ message: e.d });
+        var given = { __proto__: null, cancelable: true, message: e.d, filename: e.f || w._url,
+          lineno: e.l >>> 0, colno: e.c >>> 0, error: null };
+        if (events.fire(w, 'ErrorEvent', 'error', given)) reportWorkerException({ message: e.d });
       }
     }
     return n;
@@ -1464,8 +1440,10 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
 const WORKER_SCOPE_BOOTSTRAP: &str = r#"
 (function(name, isModule) {
   var addressOf = globalThis.__scriptAddress, importScript = globalThis.__scriptImport;
+  var events = globalThis.__eventCore;
   delete globalThis.__scriptAddress;
   delete globalThis.__scriptImport;
+  delete globalThis.__eventCore;
   function drop(name) {
     try { delete globalThis[name]; } catch (e) {}
     if (name in globalThis) { try { globalThis[name] = undefined; } catch (e) {} }
@@ -1478,7 +1456,7 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     'outerHeight', 'outerWidth', 'pageXOffset', 'pageYOffset', 'parent', 'screen',
     'screenLeft', 'screenTop', 'screenX', 'screenY', 'status', 'top', 'window',
     'length', 'matchMedia', 'localStorage', 'scrollX', 'scrollY', 'scrollTo',
-    'scrollBy', 'requestAnimationFrame', 'cancelAnimationFrame'];
+    'scrollBy', 'requestAnimationFrame', 'cancelAnimationFrame', 'SubmitEvent', 'FormDataEvent'];
   for (var i = 0; i < WINDOW_ONLY.length; i++) drop(WINDOW_ONLY[i]);
 
 
@@ -1547,13 +1525,7 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
       var e = JSON.parse(s);
       if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d, e.a); continue; }
       if (e.k === 'm') {
-        var event;
-        try {
-          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d, e.a), { origin: '' });
-        } catch (ex) {
-          event = new MessageEvent('messageerror', { origin: '' });
-        }
-        globalThis.dispatchEvent(event);
+        events.dispatch(globalThis, undefined, events.received(e.d, e.a), '', false);
       }
     }
     return n;

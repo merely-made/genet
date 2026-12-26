@@ -92,6 +92,26 @@ fn shadow_retargeting_and_composed_path<E: ScriptEngine>() {
     assert_eq!(out, expected);
 }
 
+fn targets_and_related_targets_stay_in_their_trees<E: ScriptEngine>() {
+    let source = include_str!("fixtures/event_targets.js");
+    let answers = read::<E>(&format!("{source}\nlines.join('\\n')"));
+    let expected = include_str!("fixtures/event_targets.txt").trim_end_matches('\n');
+    assert_eq!(answers, expected);
+    let again = read::<E>(&format!(
+        "{source}
+        function sent(event) {{
+          event.preventDefault();
+          log = [];
+          return [host.dispatchEvent(event), name(event.target), name(event.relatedTarget), log.length].join(' ');
+        }}
+        var fresh = new FocusEvent('heard', {{ cancelable: true, relatedTarget: tree }});
+        var used = new FocusEvent('heard', {{ cancelable: true, relatedTarget: tree }});
+        document.body.dispatchEvent(used);
+        sent(fresh) + ', ' + sent(used)"
+    ));
+    assert_eq!(again, "false null tree 0, false host host 1");
+}
+
 fn plain_event_targets_share_the_registry<E: ScriptEngine>() {
     let out = read::<E>(
         r#"
@@ -132,6 +152,10 @@ macro_rules! backend {
             #[test]
             fn shadow_retargeting_and_composed_path() {
                 super::shadow_retargeting_and_composed_path::<$engine>();
+            }
+            #[test]
+            fn targets_and_related_targets_stay_in_their_trees() {
+                super::targets_and_related_targets_stay_in_their_trees::<$engine>();
             }
         }
     };

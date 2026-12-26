@@ -2,10 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use genet_events::{
-    EventInit, EventPath, Invocation, InvokeResult, Invoker, ListenerSpec, Owner, PathItem,
-    Registry, TargetKey, build_path, dispatch_walk,
+    DispatchOutcome, EventInit, EventPath, Invocation, InvokeResult, Invoker, ListenerSpec, Owner,
+    PathItem, Registry, RelatedNode, TargetKey, build_path, dispatch_walk,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
+use layout_dom_api::LayoutDom;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::checkpoint::{EventTask, perform_from_call};
@@ -223,6 +224,7 @@ fn path_for<C: CallCx + ?Sized>(
         let item = |target, adjusted| PathItem {
             target,
             adjusted,
+            related: None,
             in_shadow_tree: false,
             root_of_closed_tree: false,
             slot_in_closed_tree: false,
@@ -236,7 +238,6 @@ fn path_for<C: CallCx + ?Sized>(
     };
     let owned = resolve_owner(cx, id.raw())?;
     Ok(owned.with_dom(|dom| {
-        use layout_dom_api::LayoutDom;
         dom.is_live(id)
             .then(|| build_path(dom, target, window, event_type, composed))
     }))
@@ -264,7 +265,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
 }
 
 struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
-    related: std::collections::HashMap<TargetKey, TargetKey>,
     cx: &'a mut E::CallCx<'cx>,
     hook: E::Value,
     failure: Option<E::Error>,
@@ -345,10 +345,8 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             id,
             self.cx.arg(2),
         ];
-        if let Some(&key) = self.related.get(&call.current_target) {
-            if let Some(value) = self.string(&key_string(key)) {
-                args.push(value);
-            }
+        if let Some(value) = call.related.and_then(|key| self.string(&key_string(key))) {
+            args.push(value);
         }
         self.listener_depth(1);
         let mut bits = self
@@ -430,7 +428,14 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             return cx.make_string("00");
         };
         let registry = agent.borrow().events.clone();
-        if !event.activation_event && !registry.borrow().has_type(&event_type) {
+        let other = if has('r') { target_arg(cx, 8)? } else { None };
+        let related = match other {
+            Some(TargetKey::Node(node)) => resolve_owner(cx, node.raw())?
+                .with_dom(|dom| dom.is_live(node).then(|| RelatedNode::new(dom, node))),
+            _ => None,
+        };
+        let is_heard = event.activation_event || registry.borrow().has_type(&event_type);
+        if !is_heard && !leaves_a_shadow_tree(cx, target, related.as_ref())? {
             return cx.make_string(if event.canceled { "10" } else { "00" });
         }
         let parents: Vec<TargetKey> = string_arg(cx, 7)?
@@ -440,16 +445,9 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
         let Some(mut path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
             return cx.make_string("00");
         };
-        let mut related = std::collections::HashMap::new();
-        let other = if has('r') { target_arg(cx, 8)? } else { None };
-        if let (TargetKey::Node(id), Some(TargetKey::Node(other))) = (target, other) {
-            let owner = resolve_owner(cx, id.raw())?;
-            owner.with_dom(|dom| {
-                use layout_dom_api::LayoutDom;
-                if dom.is_live(other) {
-                    related = path.adjust_related(dom, other);
-                }
-            });
+        if let (Some(related), Some(TargetKey::Node(other))) = (related, other) {
+            let place = if let TargetKey::Node(id) = target { id } else { other };
+            resolve_owner(cx, place.raw())?.with_dom(|dom| path.relate(dom, &related));
         }
         let hook = cx.arg(6);
         let foreign = agent.borrow().foreign_invoker.clone();
@@ -466,7 +464,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             && agent.borrow().event_task_depth.get() > 0
             && E::execution_capabilities().pump_from_call;
         let mut invoker = ScriptInvoker::<E> {
-            related,
             cx,
             hook,
             failure: None,
@@ -512,9 +509,42 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
         cx.make_string(&format!(
             "{}{}{action}",
             u8::from(outcome.canceled),
-            u8::from(outcome.clear_targets)
+            targets_after(&outcome, target, other)
         ))
     }
+}
+
+fn leaves_a_shadow_tree<C: CallCx + ?Sized>(
+    cx: &mut C,
+    target: TargetKey,
+    related: Option<&RelatedNode>,
+) -> Result<bool, C::Error> {
+    if related.is_some_and(RelatedNode::is_in_shadow_tree) {
+        return Ok(true);
+    }
+    let TargetKey::Node(id) = target else {
+        return Ok(false);
+    };
+    Ok(resolve_owner(cx, id.raw())?.with_dom(|dom| dom.containing_shadow_root_of(id).is_some()))
+}
+
+fn targets_after(
+    outcome: &DispatchOutcome,
+    target: TargetKey,
+    related: Option<TargetKey>,
+) -> String {
+    let Some(last) = outcome.last_target else {
+        return "3".to_owned();
+    };
+    if outcome.clear_targets {
+        return "1".to_owned();
+    }
+    let last_related = outcome.last_related.or(related);
+    if last == target && last_related == related {
+        return "0".to_owned();
+    }
+    let related = last_related.map(key_string).unwrap_or_default();
+    format!("2{},{related};", key_string(last))
 }
 
 pub(crate) struct EvTask;

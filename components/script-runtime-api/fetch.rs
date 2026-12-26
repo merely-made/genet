@@ -504,12 +504,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var bodySlots = Core.sharedMap('fetch.bodies');
   var signalSlots = Core.sharedMap('fetch.signals');
   var controllerSlots = Core.sharedMap('fetch.abortControllers');
-  var NativeEventTarget = EventTarget, NativeEvent = Event, NativeDOMException = DOMException;
-  var nativeEventPrototype = Event.prototype;
-  var dispatchEventInternally = globalThis.__eventCore.dispatch;
+  var NativeEventTarget = EventTarget, NativeDOMException = DOMException;
+  var fireEvent = globalThis.__eventCore.fire;
   var addEventListener = NativeEventTarget.prototype.addEventListener;
   var removeEventListener = NativeEventTarget.prototype.removeEventListener;
-  var eventTrust = globalThis.__agentTimers.domEventTrust;
   var nativeArrayBufferIsView = ArrayBuffer.isView;
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;
@@ -1307,10 +1305,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
           Core.call(algorithm, undefined, []);
         }
       }
-      var event = Core.record(); Core.call(NativeEvent, event, ['abort', Core.record()]);
-      Core.set(eventTrust, event, true);
-      Core.setPrototypeOf(event, nativeEventPrototype);
-      dispatchEventInternally(target, undefined, event, '', false);
+      fireEvent(target, 'Event', 'abort');
     }
   }
   function dependentSignal(sources) {
@@ -1801,39 +1796,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     finishPull(e);
   };
 
-  var progressSlots = Core.sharedMap('xhr.progressEvents');
-  var isFiniteNumber = Number.isFinite;
-  function progressDouble(value) {
-    var number = value === undefined ? 0 : +value;
-    if (!isFiniteNumber(number)) throw new TypeError('ProgressEvent requires a finite number');
-    return number;
-  }
-  function progressState(event) {
-    var state = Core.get(progressSlots, event);
-    if (state === undefined) throw new TypeError('Illegal invocation');
-    return state;
-  }
-  function ProgressEvent(type, init) {
-    if (!new.target) throw new TypeError('ProgressEvent requires new');
-    if (arguments.length < 1) throw new TypeError("ProgressEvent requires a type");
-    type = encToString(type);
-    if (init === null || init === undefined) init = Core.record();
-    else if (encObject(init) !== init) throw new TypeError('ProgressEventInit requires an object');
-    Core.call(NativeEvent, this, [type, init]);
-    Core.set(progressSlots, this, {
-      lengthComputable: !!init.lengthComputable,
-      loaded: progressDouble(init.loaded),
-      total: progressDouble(init.total)
-    });
-  }
-  ProgressEvent.prototype = {
-    __proto__: nativeEventPrototype,
-    get lengthComputable() { return progressState(this).lengthComputable; },
-    get loaded() { return progressState(this).loaded; },
-    get total() { return progressState(this).total; }
-  };
-  Core.define(ProgressEvent.prototype, 'constructor', { configurable: true, writable: true, value: ProgressEvent });
-  Core.define(ProgressEvent.prototype, Core.Symbol.toStringTag, { configurable: true, value: 'ProgressEvent' });
   function defineInterface(name, ctor, len) {
     Object.defineProperty(ctor, 'prototype', { writable: false });
     Object.defineProperty(ctor, 'length', { value: len, configurable: true });
@@ -1841,8 +1803,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
       value: ctor, writable: true, enumerable: false, configurable: true
     });
   }
-  defineInterface('ProgressEvent', ProgressEvent, 1);
-
   var xhrWindow = globalThis.window === globalThis;
 
   function defineHandler(proto, type) {
@@ -1900,11 +1860,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     include_str!("fetch/mime.js"),
     r#"
   var hasAnyListener = globalThis.__agentTimers.eventHasListeners;
-  function xhrFire(target, type) { target.dispatchEvent(new Event(type)); }
+  function xhrFire(target, type) { fireEvent(target, 'Event', type); }
   function xhrProgress(target, type, loaded, total, computable) {
-    target.dispatchEvent(new ProgressEvent(type, {
-      lengthComputable: !!computable, loaded: loaded || 0, total: total || 0
-    }));
+    fireEvent(target, 'ProgressEvent', type,
+      { __proto__: null, lengthComputable: !!computable, loaded: loaded || 0, total: total || 0 });
   }
   function xhrClearTimer(x) { if (x._timer !== null) { cancelTask(x._timer); x._timer = null; } }
   function xhrArmTimeout(x) {

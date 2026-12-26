@@ -33,7 +33,20 @@ pub struct IntersectionReport {
     pub is_intersecting: bool,
 }
 
+/// A point of the viewport seen from an element: `offsetX`, `offsetY`, `layerX` and `layerY` of a
+/// mouse event.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointPlaces {
+    pub in_padding_box: [f32; 2],
+    pub in_layer: [f32; 2],
+}
+
 pub trait GeometryHandler {
+    /// Places a point of the viewport within the box of `node`, if it has one.
+    fn point_places(&self, _node: u64, _x: f32, _y: f32) -> Option<PointPlaces> {
+        None
+    }
+
     fn elements_from_point(&self, _x: f32, _y: f32) -> Vec<u64> {
         Vec::new()
     }
@@ -128,6 +141,25 @@ impl<E: ScriptEngine, const ALL: bool> NativeFn<E> for FromPoint<ALL> {
             }
         }
         Ok(cx.undefined())
+    }
+}
+
+pub(crate) struct PlacesOfPoint;
+impl<E: ScriptEngine> NativeFn<E> for PlacesOfPoint {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        let Some(node) = cx.owned_node(&value)? else {
+            return cx.make_string("");
+        };
+        let (Some(x), Some(y)) = (number_arg::<E>(cx, 1)?, number_arg::<E>(cx, 2)?) else {
+            return cx.make_string("");
+        };
+        let geometry = node.host().borrow().geometry.clone();
+        let Some(places) = geometry.and_then(|h| h.point_places(node.raw(), x, y)) else {
+            return cx.make_string("");
+        };
+        let ([x, y], [layer_x, layer_y]) = (places.in_padding_box, places.in_layer);
+        cx.make_string(&format!("[{x},{y},{layer_x},{layer_y}]"))
     }
 }
 

@@ -175,7 +175,7 @@ fn secure_context_gates_web_crypto<E: ScriptEngine>() {
     rt.set_base_url("http://example.test/").unwrap();
     rt.set_base_url("https://example.test/").unwrap();
     assert_eq!(read(&mut rt, WEB_CRYPTO_MEMBERS), PRESENT);
-    assert_eq!(read(&mut rt, "typeof __subtleExposure"), "undefined", "the host hook is private");
+    assert_eq!(read(&mut rt, "typeof __secureExposure"), "undefined", "the host hook is private");
 }
 
 fn frames_inherit_secure_context<E: ScriptEngine>() {

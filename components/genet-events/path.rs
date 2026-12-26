@@ -7,6 +7,7 @@ use crate::registry::TargetKey;
 pub struct PathItem {
     pub target: TargetKey,
     pub adjusted: Option<TargetKey>,
+    pub related: Option<TargetKey>,
     pub in_shadow_tree: bool,
     pub root_of_closed_tree: bool,
     pub slot_in_closed_tree: bool,
@@ -89,6 +90,7 @@ pub fn build_path(
                 items: vec![PathItem {
                     target,
                     adjusted: Some(target),
+                    related: None,
                     in_shadow_tree: false,
                     root_of_closed_tree: false,
                     slot_in_closed_tree: false,
@@ -101,6 +103,7 @@ pub fn build_path(
     let mut items = vec![PathItem {
         target,
         adjusted: Some(target),
+        related: None,
         in_shadow_tree,
         root_of_closed_tree: is_closed_shadow_root(dom, first_node),
         slot_in_closed_tree: false,
@@ -116,6 +119,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                related: None,
                 in_shadow_tree: false,
                 root_of_closed_tree: false,
                 slot_in_closed_tree: false,
@@ -138,6 +142,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                related: None,
                 in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
@@ -148,6 +153,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: Some(p),
+                related: None,
                 in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
@@ -162,37 +168,70 @@ pub fn build_path(
     }
 }
 
+/// The related node of an event, with the hosts that stand for it outside its shadow trees.
+pub struct RelatedNode {
+    hidden: Vec<(NodeId, NodeId)>,
+    outermost: NodeId,
+}
+
+impl RelatedNode {
+    pub fn new(dom: &ScriptedDom, node: NodeId) -> Self {
+        let mut hidden = Vec::new();
+        let mut outermost = node;
+        while let Some(root) = dom.containing_shadow_root_of(outermost) {
+            let Some(host) = dom.shadow_host_of(root) else {
+                break;
+            };
+            hidden.push((outermost, root));
+            outermost = host;
+        }
+        Self { hidden, outermost }
+    }
+
+    pub fn is_in_shadow_tree(&self) -> bool {
+        !self.hidden.is_empty()
+    }
+
+    fn node(&self) -> NodeId {
+        self.hidden.first().map_or(self.outermost, |(node, _)| *node)
+    }
+
+    fn seen_from(&self, dom: &ScriptedDom, place: TargetKey) -> NodeId {
+        let TargetKey::Node(place) = place else {
+            return self.outermost;
+        };
+        self.hidden
+            .iter()
+            .find(|(_, root)| is_shadow_including_inclusive_ancestor(dom, *root, place))
+            .map_or(self.outermost, |(node, _)| *node)
+    }
+}
+
 impl EventPath {
-    pub fn adjust_related(
-        &mut self,
-        dom: &ScriptedDom,
-        related: NodeId,
-    ) -> std::collections::HashMap<TargetKey, TargetKey> {
-        let mut adjusted = std::collections::HashMap::new();
-        let mut target = None;
-        for (index, item) in self.items.iter().enumerate() {
-            target = item.adjusted.or(target);
-            let mut node = related;
-            loop {
-                let root = node_root(dom, node);
-                if dom.kind(root) != NodeKind::ShadowRoot
-                    || matches!(item.target, TargetKey::Node(at) if is_shadow_including_inclusive_ancestor(dom, root, at))
-                {
-                    break;
-                }
-                let Some(host) = dom.shadow_host_of(root) else { break };
-                node = host;
-            }
-            if target == Some(TargetKey::Node(node)) && index > 0 {
-                self.items.truncate(index);
+    /// Gives each place on the path the related node that it may see, and ends the path where
+    /// that node would be the target itself.
+    pub fn relate(&mut self, dom: &ScriptedDom, related: &RelatedNode) {
+        let mut end = self.items.len();
+        for (index, item) in self.items.iter_mut().enumerate() {
+            let seen = related.seen_from(dom, item.target);
+            let is_own_target = index == 0 && seen == related.node();
+            if item.adjusted == Some(TargetKey::Node(seen)) && !is_own_target {
+                end = index;
                 break;
             }
-            adjusted.insert(item.target, TargetKey::Node(node));
+            item.related = Some(TargetKey::Node(seen));
         }
-        self.clear_targets = self.items.iter().rev().find_map(|i| i.adjusted).into_iter()
-            .chain(self.items.last().and_then(|i| adjusted.get(&i.target).copied()))
-            .any(|t| matches!(t, TargetKey::Node(id) if dom.kind(node_root(dom, id)) == NodeKind::ShadowRoot));
-        adjusted
+        self.items.truncate(end);
+        self.clear_targets = self
+            .items
+            .iter()
+            .rev()
+            .find(|item| item.adjusted.is_some())
+            .is_some_and(|item| {
+                let is_hidden = |node| dom.containing_shadow_root_of(node).is_some();
+                matches!(item.adjusted, Some(TargetKey::Node(node)) if is_hidden(node))
+                    || item.related != Some(TargetKey::Node(related.outermost))
+            });
     }
 }
 

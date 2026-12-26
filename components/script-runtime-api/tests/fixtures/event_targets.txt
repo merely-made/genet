@@ -1,0 +1,27 @@
+host one  > ends null/one
+host tree  > ends null/tree
+host host  > host2:host/host body3:host/host document3:host/host window3:host/host ends host/host
+one one  > one2:one/one tree3:one/one ends null/null
+one two  > one2:one/two tree3:one/two ends null/null
+one host  > one2:one/host tree3:one/host ends null/null
+one body  > one2:one/body tree3:one/body host2:host/body body3:host/body document3:host/body window3:host/body ends host/body
+one light  > one2:one/light tree3:one/light host2:host/light body3:host/light document3:host/light window3:host/light ends host/light
+body one  > body2:body/host document3:body/host window3:body/host ends body/host
+body body  > body2:body/body document3:body/body window3:body/body ends body/body
+one one composed > one2:one/one tree3:one/one ends null/null
+one body composed > one2:one/body tree3:one/body ends null/null
+tree host  > tree2:tree/host ends null/null
+tree one  > tree2:tree/one ends null/null
+one none  > one2:one/null tree3:one/null host2:host/null body3:host/null document3:host/null window3:host/null ends host/null
+one window  > one2:one/window tree3:one/window host2:host/window body3:host/window document3:host/window window3:host/window ends host/window
+one plain  > one2:one/plain tree3:one/plain host2:host/plain body3:host/plain document3:host/plain window3:host/plain ends host/plain
+window one  > window2:window/host ends window/host
+window body  > window2:window/body ends window/body
+plain one  > plain2:plain/host ends plain/host
+light two  > light2:light/host slot3:light/two two3:light/two tree3:light/two host3:light/host body3:light/host document3:light/host window3:light/host ends light/host
+light slot  > light2:light/host slot3:light/slot two3:light/slot tree3:light/slot host3:light/host body3:light/host document3:light/host window3:light/host ends light/host
+light two bubbles > light2:light/host ends light/host
+light light  > light2:light/light slot3:light/light two3:light/light tree3:light/light host3:light/light body3:light/light document3:light/light window3:light/light ends light/light
+slot light  > slot2:slot/light two3:slot/light tree3:slot/light host2:host/light body3:host/light document3:host/light window3:host/light ends host/light
+one body bubbles > one2:one/body host2:host/body ends host/body
+one none bubbles > one2:one/null host2:host/null ends host/null

@@ -72,11 +72,11 @@ fn load_delay_and_drawing<E: ScriptEngine>() {
         "<img id=i src=red.png><script>
            var log = [], i = document.getElementById('i');
            log.push('parsed:' + i.complete);
-           i.onload = function() { log.push('img:' + i.naturalWidth + 'x' + i.naturalHeight); };
+           i.onload = function(event) { log.push('img:' + i.naturalWidth + 'x' + i.naturalHeight, event.isTrusted); };
            window.onload = function() { log.push('window:' + i.complete); };
          </script>",
     );
-    check(&mut rt, "log.join() === 'parsed:false,img:2x3,window:true'");
+    check(&mut rt, "log.join() === 'parsed:false,img:2x3,true,window:true'");
     check(
         &mut rt,
         "var c = document.createElement('canvas'), x = c.getContext('2d');

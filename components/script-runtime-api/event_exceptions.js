@@ -20,23 +20,17 @@
     if (!reporting) {
       reporting = true;
       try {
-        var ev = new Event('error', { cancelable: true });
-        trustApply(trustSet, uaEventTrust, [ev, true]);
-        ev.message = muted ? 'Script error.' : msg;
-        ev.error = muted ? null : ex;
-        ev.filename = muted ? '' : filename || '';
-        ev.lineno = 0;
-        ev.colno = 0;
+        var details = { __proto__: null, cancelable: true, message: muted ? 'Script error.' : msg,
+          filename: muted ? '' : filename || '', error: muted ? null : ex };
+        var ev = eventCore.make('ErrorEvent', 'error', details);
         var notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
-        if (notCanceled && workerErrorSink) {
-          workerErrorSink(msg, ev.filename, ev.lineno, ev.colno);
-        }
+        if (notCanceled && workerErrorSink) workerErrorSink(msg, details.filename, 0, 0);
       } catch (ignored) {
       }
       reporting = false;
     }
     if (reportConsole) {
-      trustApply(reportConsole, undefined, [label + msg]);
+      evApply(reportConsole, undefined, [label + msg]);
     }
   }
   globalThis.__reportListenerException = function(ex) {

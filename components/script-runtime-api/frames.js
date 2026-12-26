@@ -2,11 +2,10 @@
   'use strict';
   var serializeRecord = __scSerializeRecord;
   var deserializeRecord = __scDeserializeRecord;
-  var Message = MessageEvent;
+  var events = globalThis.__eventCore;
   var Port = MessagePort;
   var queueTask = globalThis.__queueTask;
   var eventTask = globalThis.__agentTimers.eventTask;
-  var dispatch = dispatchEvent;
   var trace = __traceProtocol;
   var nextMessage = 0;
   var parseURL = URL.parse;
@@ -51,13 +50,15 @@
     trace('post_message', 'enqueue', id);
     queueTask(function() { eventTask(function() {
       trace('post_message', 'deliver', id);
+      var given = { __proto__: null, source: source, origin: origin };
       if (envelope === undefined) {
-        dispatch(new Message('messageerror', {source:source, origin:origin}));
+        events.fire(globals, 'MessageEvent', 'messageerror', given);
         return;
       }
-      var event = new Message('message', {ports:envelope.ports, source:source, origin:origin});
-      define(event, 'data', {value:envelope.data, writable:true, enumerable:true, configurable:true});
-      dispatch(event);
+      given.ports = Object.freeze(envelope.ports);
+      var event = events.make('MessageEvent', 'message', given);
+      events.find(event).data = envelope.data;
+      events.dispatch(globals, undefined, event, '', false);
     }); });
   }});
   define(globals, '__frameIsWindowView', { value: function (receiver, global, view) {

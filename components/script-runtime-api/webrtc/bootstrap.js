@@ -2,7 +2,7 @@
   'use strict';
   const parse = JSON.parse, stringify = JSON.stringify;
   const createHost = __rtc_new, commandHost = __rtc_command;
-  const FormOps = g.__formsPrivate;
+  const FormOps = g.__formsPrivate, events = g.__eventCore, idl = g.__webIdl;
   delete g.__rtc_new; delete g.__rtc_command;
   const PCs = new WeakMap(), DCs = new WeakMap(), live = new Map();
   const descs = new WeakMap(), candidates = new WeakMap();
@@ -65,19 +65,15 @@
   for(const name of ['candidate','sdpMid','sdpMLineIndex','usernameFragment','foundation','component','priority','address','protocol','port','type','tcpType','relatedAddress','relatedPort','relayProtocol','url']) {
     Object.defineProperty(RTCIceCandidate.prototype,name,{enumerable:true,configurable:true,get(){const s=candidates.get(this);if(!s)throw new TypeError('Illegal invocation');return s[name];}});
   }
-  class RTCPeerConnectionIceEvent extends Event {
-    constructor(type,init={}) { super(type,init); const c=init.candidate==null?null:init.candidate; if(c!==null&&!candidates.has(c))throw new TypeError('Invalid candidate'); Object.defineProperty(this,'candidate',{value:c,enumerable:true}); Object.defineProperty(this,'url',{value:init.url===undefined?null:string(init.url),enumerable:true}); }
-  }
-  class RTCPeerConnectionIceErrorEvent extends Event {
-    constructor(type,init) {
-      if(!init||init.errorCode===undefined)throw new TypeError('An ICE error code is required');
-      super(type,init);
-      for(const [name,value] of Object.entries({address:init.address==null?null:string(init.address),port:init.port==null?null:ushort(init.port),url:init.url===undefined?'':usv(init.url),errorCode:ushort(init.errorCode),errorText:init.errorText===undefined?'':usv(init.errorText)}))Object.defineProperty(this,name,{value,enumerable:true});
-    }
-  }
-  class RTCDataChannelEvent extends Event {
-    constructor(type,init) { if(!init||!DCs.has(init.channel))throw new TypeError('A data channel is required');super(type,init);Object.defineProperty(this,'channel',{value:init.channel,enumerable:true}); }
-  }
+  function held(map,name) { return function(value) { if(!map.has(value))throw new TypeError('The value is not an '+name); return value; }; }
+  events.addType('RTCPeerConnectionIceEvent','Event',[
+    ['candidate',idl.orNull(held(candidates,'RTCIceCandidate')),null],['url',idl.orNull(idl.text),null]
+  ]);
+  events.addType('RTCPeerConnectionIceErrorEvent','Event',[
+    ['address',idl.orNull(idl.text),null],['port',idl.orNull(idl.unsignedShort),null],['url',idl.text,''],
+    ['errorCode',idl.unsignedShort,events.NEEDED],['errorText',idl.wellFormed,'']
+  ],{needed:2});
+  events.addType('RTCDataChannelEvent','Event',[['channel',held(DCs,'RTCDataChannel'),events.NEEDED]],{needed:2});
   function configuration(input) {
     input=input==null?{}:Object(input);
     const out={iceServers:[],certificates:[],iceTransportPolicy:input.iceTransportPolicy===undefined?'all':string(input.iceTransportPolicy),bundlePolicy:input.bundlePolicy===undefined?'balanced':string(input.bundlePolicy),rtcpMuxPolicy:input.rtcpMuxPolicy===undefined?'require':string(input.rtcpMuxPolicy),iceCandidatePoolSize:input.iceCandidatePoolSize===undefined?0:integer(input.iceCandidatePoolSize,255)};
@@ -132,7 +128,7 @@
       s.restartTask=false;
       if(s.closed||s.operations||s.state.signalingState!=='stable'||!s.restartCredentials.size||s.restartNotified)return;
       const owner=live.get(s.id);if(!owner)return;
-      s.restartNotified=true;owner.dispatchEvent(new Event('negotiationneeded'));
+      s.restartNotified=true;events.fire(owner,'Event','negotiationneeded');
     });
   }
   function call(s,op,data) { const r=unwrap(commandHost(s.id,op,stringify(data===undefined?null:data)));apply(s,r.state);for(const n of r.events||[])deliver(s.id,stringify(n));return r.value; }
@@ -225,12 +221,12 @@
       !iceCredentials(s.localDescription).includes('a=ice-ufrag:'+n.generation))return;
     apply(s,n.state);
     if(n.event==='negotiationneeded'&&s.restartCredentials.size){scheduleRestart(s);return;}
-    if(n.event==='transportstatechange'){const t=s[n.transport];if(t)t.dispatchEvent(new Event('statechange'));return;}
-    if(n.channel){const meta=(s.state.channels||[]).find(c=>c.handle===n.channel.handle)||n.channel,key=String(meta.handle);let channel=s.channels.get(key);if(!channel){channel=new RTCDataChannel(channelToken,s,meta);s.channels.set(key,channel);owner.dispatchEvent(new RTCDataChannelEvent('datachannel',{channel}));}Object.assign(dc(channel).meta,meta);if(n.event==='open'||n.event==='close'||n.event==='closing'||n.event==='bufferedamountlow')channel.dispatchEvent(new Event(n.event));return;}
-    if(n.event==='message'){const channel=s.channels.get(String(n.handle));if(!channel)return;const bytes=new U8(n.data);const value=n.isString?decode(bytes):dc(channel).binaryType==='blob'?FormOps.makeBlob(bytes,''):bytes.buffer;channel.dispatchEvent(new MessageEvent('message',{data:value}));return;}
-    if(n.event==='icecandidate'){const value=n.candidate===null?null:new RTCIceCandidate(n.candidate);owner.dispatchEvent(new RTCPeerConnectionIceEvent('icecandidate',{candidate:value}));return;}
-    if(n.event==='icecandidateerror'){owner.dispatchEvent(new RTCPeerConnectionIceErrorEvent('icecandidateerror',n));return;}
-    if(n.event)owner.dispatchEvent(new Event(n.event));
+    if(n.event==='transportstatechange'){const t=s[n.transport];if(t)events.fire(t,'Event','statechange');return;}
+    if(n.channel){const meta=(s.state.channels||[]).find(c=>c.handle===n.channel.handle)||n.channel,key=String(meta.handle);let channel=s.channels.get(key);if(!channel){channel=new RTCDataChannel(channelToken,s,meta);s.channels.set(key,channel);events.fire(owner,'RTCDataChannelEvent','datachannel',{__proto__:null,channel});}Object.assign(dc(channel).meta,meta);if(n.event==='open'||n.event==='close'||n.event==='closing'||n.event==='bufferedamountlow')events.fire(channel,'Event',n.event);return;}
+    if(n.event==='message'){const channel=s.channels.get(String(n.handle));if(!channel)return;const bytes=new U8(n.data);const value=n.isString?decode(bytes):dc(channel).binaryType==='blob'?FormOps.makeBlob(bytes,''):bytes.buffer;events.fire(channel,'MessageEvent','message',{__proto__:null,data:value});return;}
+    if(n.event==='icecandidate'){const value=n.candidate===null?null:new RTCIceCandidate(n.candidate);events.fire(owner,'RTCPeerConnectionIceEvent','icecandidate',{__proto__:null,candidate:value,url:value===null?undefined:value.url});return;}
+    if(n.event==='icecandidateerror'){events.fire(owner,'RTCPeerConnectionIceErrorEvent','icecandidateerror',{__proto__:null,address:n.address==null?null:n.address,port:n.port==null?null:n.port,url:n.url,errorCode:n.errorCode,errorText:n.errorText});return;}
+    if(n.event)events.fire(owner,'Event',n.event);
   }
   Object.defineProperty(g,'__rtcDeliver',{configurable:true,value:deliver});
   Object.defineProperty(g,'__rtcDiscard',{configurable:true,value:function(){
@@ -245,7 +241,7 @@
     });
     clearLive();
   }});
-  for(const [name,value] of Object.entries({RTCSessionDescription,RTCIceCandidate,RTCPeerConnectionIceEvent,RTCPeerConnectionIceErrorEvent,RTCDataChannelEvent,RTCDataChannel,RTCPeerConnection,RTCSctpTransport,RTCDtlsTransport,RTCIceTransport})) {
+  for(const [name,value] of Object.entries({RTCSessionDescription,RTCIceCandidate,RTCDataChannel,RTCPeerConnection,RTCSctpTransport,RTCDtlsTransport,RTCIceTransport})) {
     Object.defineProperty(value.prototype,Symbol.toStringTag,{value:name,configurable:true});Object.defineProperty(g,name,{value,writable:true,configurable:true});
   }
 })(globalThis);

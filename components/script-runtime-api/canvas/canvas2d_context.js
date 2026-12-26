@@ -490,7 +490,7 @@
     var byId = new Map(), Ref = globalThis.WeakRef;
     function lossEvent(context, type, cancelable) {
       var rec = get(records, context);
-      return rec.canvas.dispatchEvent(new globalThis.Event(type, { cancelable: cancelable }));
+      return bridge.fire(rec.canvas, type, cancelable);
     }
     Object.defineProperty(globalThis, '__canvas2dLoss', { configurable: true, value: function(lost, restored) {
       function each(text, f) {

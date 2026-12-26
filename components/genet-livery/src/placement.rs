@@ -70,6 +70,12 @@ impl ElementGeometry {
         project_quad(&self.plane, rect)
     }
 
+    pub(crate) fn border_corner(&self) -> Option<[f32; 2]> {
+        let (x, y, width, height) = self.border_rect;
+        self.project_box([x, y, x + width, y + height])
+            .map(|corners| corners[0])
+    }
+
     pub fn border_size(&self) -> (f32, f32) {
         (self.border_rect.2, self.border_rect.3)
     }

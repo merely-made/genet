@@ -1,5 +1,7 @@
 use std::net::IpAddr;
 
+use script_engine_api::{CallCx, NativeFn, ScriptEngine};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SecureContext(pub(crate) bool);
 
@@ -32,6 +34,25 @@ pub(crate) fn for_document(url: &str, parent: Option<SecureContext>, creator: Se
         Some(trusted) => SecureContext(trusted && parent.is_none_or(|parent| parent.0)),
         None => creator,
     }
+}
+
+struct IsSecure;
+
+impl<E: ScriptEngine> NativeFn<E> for IsSecure {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let is_secure = crate::dom::adoption::current_host(cx)
+            .is_none_or(|host| host.borrow().secure_context.0);
+        cx.make_string(if is_secure { "1" } else { "0" })
+    }
+}
+
+/// Lets the page scripts that run after it keep members for secure contexts only.
+pub(crate) fn install<E: ScriptEngine>(
+    engine: &mut crate::Surface<'_, '_, E>,
+) -> Result<(), crate::SurfaceError<E::Error>> {
+    engine.set_function::<IsSecure>("__isSecure", 0)?;
+    engine.eval(include_str!("secure_context.js"))?;
+    Ok(())
 }
 
 #[cfg(test)]

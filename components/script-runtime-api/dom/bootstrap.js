@@ -6,7 +6,7 @@
   delete globalThis.__domMakeHtmlDdaProxy;
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
-  var queueTask = globalThis.__queueTask;
+  var queueTask = globalThis.__queueTask, eventTask = globalThis.__agentTimers.eventTask;
   var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
@@ -22,15 +22,12 @@
   var formNamespace = globalThis.__namespaceURI, formNodeType = globalThis.__nodeType;
   var formSplit = String.prototype.split, formParse = JSON.parse, formTypeError = TypeError;
   var nativeHostFormEdit;
-  var pointerEventPrototype = globalThis.PointerEvent.prototype;
-  var keyboardEventPrototype = globalThis.KeyboardEvent.prototype;
   var formRefs = globalThis.__agentTimers.domFormRefs;
   var documentCollectionGetters = globalThis.__agentTimers.domDocumentCollectionGetters;
   if (!documentCollectionGetters) {
     documentCollectionGetters = globalThis.__agentTimers.domDocumentCollectionGetters = new WeakMap();
   }
   var nodeDispatchers = globalThis.__agentTimers.domNodeDispatch;
-  var mouseEvents = globalThis.__agentTimers.domMouseEvents;
   var reportListenerException = globalThis.__agentTimers.reportException;
   var formEventCreators = globalThis.__agentTimers.domFormEventCreators;
   var documentMetadata = globalThis.__agentTimers.domDocumentMetadata;
@@ -41,22 +38,9 @@
   if (!formEventCreators) formEventCreators = globalThis.__agentTimers.domFormEventCreators = new WeakMap();
   var creatorFormKind = globalThis.__formControlGet;
 
-  var userAgentEventConstructor = globalThis.Event;
-  var webglEventPrototype = Object.create(userAgentEventConstructor.prototype);
-  var webglStatusMessages = new WeakMap();
-  function webglContextEvent(type, bubbles, cancelable, composed, trusted, message) {
-    var event = privateEvent(type, webglEventPrototype, bubbles, cancelable, trusted,
-      { __proto__: null, composed: composed });
-    applyDOMBrand(gcWeakMapSet, webglStatusMessages, [event, message]);
-    return event;
+  function fireAt(node, name, kind, given, source) {
+    return applyDOMBrand(dispatchNodeEvent, node, [eventCore.make(name, kind, given), source]);
   }
-  Object.defineProperty(webglEventPrototype, 'statusMessage', { configurable: true, enumerable: true,
-    get: function() {
-      var message = applyDOMBrand(gcWeakMapGet, webglStatusMessages, [this]);
-      if (message === undefined) throw new TypeError('Illegal WebGLContextEvent receiver');
-      return message;
-    }
-  });
   var webglCanvasBridge = globalThis.__agentTimers.webglCanvasBridge = {
     bind: null,
     update: function(canvas, key) {
@@ -64,24 +48,11 @@
       else moRemoveAttribute(canvas.__ref, 'data-genet-external-texture-key');
     },
     event: function(canvas, type, offscreen) {
-      var ev = webglContextEvent(type, false, true, false, true, '');
-      if (offscreen) return eventCore.dispatch(canvas, undefined, ev, '', false);
-      return applyDOMBrand(dispatchNodeEvent, canvas, [ev]);
+      var given = { __proto__: null, cancelable: true };
+      if (!offscreen) return fireAt(canvas, 'WebGLContextEvent', type, given);
+      return eventCore.dispatch(canvas, undefined, eventCore.make('WebGLContextEvent', type, given), '', false);
     }
   };
-  function WebGLContextEvent(type, init) {
-    if (!new.target) throw new TypeError('WebGLContextEvent requires new');
-    init = init || {};
-    return webglContextEvent(String(type), !!init.bubbles, !!init.cancelable, !!init.composed, false,
-      init.statusMessage === undefined ? '' : String(init.statusMessage));
-  }
-  WebGLContextEvent.prototype = webglEventPrototype;
-  WebGLContextEvent.prototype.constructor = WebGLContextEvent;
-  globalThis.WebGLContextEvent = WebGLContextEvent;
-  var userAgentEventPrototype = userAgentEventConstructor.prototype;
-  var userAgentTouchEventConstructor = globalThis.TouchEvent;
-  var userAgentWheelEventConstructor = globalThis.WheelEvent;
-  var userAgentTouchConstructor = globalThis.Touch;
   var userAgentString = String, userAgentNumber = Number;
   var userAgentSetPrototypeOf = Object.setPrototypeOf;
   delete globalThis.__domAgentDispatch;
@@ -137,7 +108,6 @@
   var gcStringSlice = String.prototype.slice;
   var gcDefineProperty = Object.defineProperty;
   var domObjectCreate = Object.create;
-  var eventTrust = globalThis.__agentTimers.domEventTrust;
   var formValidityObjects = globalThis.__agentTimers.domValidityObjects;
   var formValidityOwners = globalThis.__agentTimers.domValidityOwners;
   var formValidityCreators = globalThis.__agentTimers.domValidityCreators;
@@ -1023,12 +993,14 @@
     var key = doc ? applyDOMBrand(gcWeakMapGet, documentWindows, [doc]) : undefined;
     return key === undefined ? '' : key;
   }
-  function dispatchNodeEvent(event, source, related) {
-    if (event.__initialized === false || event.__dispatch) {
+  function dispatchNodeEvent(event, source) {
+    var record = eventCore.find(event), related = null;
+    if (!record.isReady || record.isDispatched) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
-    var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
-    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source, related);
+    if (record.relatedTarget) related = privateGet(formRefs, record.relatedTarget) || null;
+    var activation = record.type === 'click' && record.MouseEvent === true;
+    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), activation, null, source, related);
   }
   gcDefineProperty(globalThis, 'event', {
     __proto__: null, configurable: true, enumerable: true, get: eventCore.currentEvent,
@@ -1040,49 +1012,16 @@
   });
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
+    refOf: function(object) { return privateGet(formRefs, object) || null; },
     complete: function(op, node, event) {
-      formBindings.complete(op, node, event, privateGet(eventTrust, event) === true);
+      formBindings.complete(op, node, event, eventCore.find(event).isTrusted);
     }
   });
   Node.prototype.dispatchEvent = function(event) {
-    if (event.__initialized === false || event.__dispatch) {
-      throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
-    }
-    if (applyDOMBrand(gcWeakMapGet, eventTrust, [event]) !== undefined) {
-      applyDOMBrand(gcWeakMapSet, eventTrust, [event, false]);
-    } else {
-      gcDefineProperty(event, 'isTrusted', { configurable: true, enumerable: true, value: false });
-    }
+    if (arguments.length < 1) throw new TypeError('dispatchEvent needs 1 argument');
+    eventCore.given(event);
     return applyDOMBrand(dispatchNodeEvent, this, [event, 'script']);
   };
-  if (globalThis.Event && globalThis.Event.prototype) {
-    globalThis.Event.prototype.stopPropagation = function() { this.__stop = true; };
-    globalThis.Event.prototype.stopImmediatePropagation = function() {
-      this.__stop = true; this.__stopImmediate = true;
-    };
-    globalThis.Event.prototype.initEvent = function(type, bubbles, cancelable) {
-      if (this.__dispatch) { return; }
-      if (applyDOMBrand(gcWeakMapGet, eventTrust, [this]) !== undefined) {
-        applyDOMBrand(gcWeakMapSet, eventTrust, [this, false]);
-      }
-      this.__initialized = true;
-      this.type = String(type);
-      this.bubbles = !!bubbles;
-      this.cancelable = !!cancelable;
-      this.defaultPrevented = false;
-      this.__canceled = false;
-    };
-    Object.defineProperty(globalThis.Event.prototype, 'cancelBubble', {
-      configurable: true,
-      get: function() { return !!this.__stop; },
-      set: function(v) { if (v) { this.__stop = true; } },
-    });
-    globalThis.Event.prototype.composedPath = function() { return eventCore.composedPath(this); };
-    var E = globalThis.Event;
-    E.NONE = 0; E.CAPTURING_PHASE = 1; E.AT_TARGET = 2; E.BUBBLING_PHASE = 3;
-    E.prototype.NONE = 0; E.prototype.CAPTURING_PHASE = 1;
-    E.prototype.AT_TARGET = 2; E.prototype.BUBBLING_PHASE = 3;
-  }
 
   function CharacterData() {}
   CharacterData.prototype = Object.create(Node.prototype);
@@ -1193,7 +1132,9 @@
   function Element() {}
   Element.prototype = Object.create(Node.prototype);
   var canvas2dBridge = globalThis.__agentTimers.canvas2dBridge = { getContext: null, has: null, resized: null,
-    imageAttributeChanged: null };
+    imageAttributeChanged: null, fire: function(node, type, cancelable) {
+      return fireAt(node, 'Event', type, { __proto__: null, cancelable: cancelable });
+    } };
   function resizeCanvas(element, name) {
     if (name !== 'width' && name !== 'height') return;
     if (canvas2dBridge.resized) canvas2dBridge.resized(element);
@@ -3127,22 +3068,24 @@
     }
     return node;
   };
-  Document.prototype.createEvent = function(iface) {
-    var name = String(iface).toLowerCase();
-    var known = {
-      'event': 1, 'events': 1, 'htmlevents': 1, 'svgevents': 1,
-      'uievent': 1, 'uievents': 1, 'mouseevent': 1, 'mouseevents': 1,
-      'keyboardevent': 1, 'customevent': 1, 'messageevent': 1, 'focusevent': 1,
-      'compositionevent': 1, 'textevent': 1, 'dragevent': 1, 'hashchangeevent': 1,
-      'storageevent': 1, 'beforeunloadevent': 1, 'devicemotionevent': 1,
-      'deviceorientationevent': 1,
-    };
-    if (!known[name]) {
-      throw new DOMException("createEvent: unsupported interface '" + iface + "'.", "NotSupportedError");
+  var creatableEvents = { __proto__: null, htmlevents: 'Event', events: 'Event', svgevents: 'Event',
+    mouseevents: 'MouseEvent', uievents: 'UIEvent' };
+  ['BeforeUnloadEvent', 'CompositionEvent', 'CustomEvent', 'DeviceMotionEvent', 'DeviceOrientationEvent',
+    'DragEvent', 'Event', 'FocusEvent', 'HashChangeEvent', 'KeyboardEvent', 'MessageEvent', 'MouseEvent',
+    'StorageEvent', 'TextEvent', 'TouchEvent', 'UIEvent'].forEach(function(name) {
+    creatableEvents[name.toLowerCase()] = name;
+  });
+  Document.prototype.createEvent = function(name) {
+    if (arguments.length < 1) throw new TypeError('createEvent needs 1 argument');
+    name = `${name}`;
+    var known = creatableEvents[asciiLower(name)];
+    var isKnown = known !== undefined && eventCore.has(known);
+    if (!isKnown || (known === 'TouchEvent' && !('ontouchstart' in this))) {
+      throw new DOMException("createEvent doesn't know '" + name + "'.", "NotSupportedError");
     }
-    var e = new Event('');
-    e.__initialized = false;
-    return e;
+    var event = eventCore.make(known, '', undefined, false);
+    eventCore.find(event).isReady = false;
+    return event;
   };
   var nativeElementFromPoint = globalThis.__geomElementFromPoint;
   var nativeElementsFromPoint = globalThis.__geomElementsFromPoint;
@@ -3487,7 +3430,9 @@
     var oldStart = control.selectionStart, oldEnd = control.selectionEnd, oldDirection = control.selectionDirection;
     formControlError(__formControlSelect(control.__ref, String(formUnsignedLong(start)), String(formUnsignedLong(end)), String(direction)));
     if (oldStart !== control.selectionStart || oldEnd !== control.selectionEnd || oldDirection !== control.selectionDirection) {
-      queueTask(function() { control.dispatchEvent(new Event('select', { bubbles: true })); });
+      queueTask(function() {
+        eventTask(function() { fireAt(control, 'Event', 'select', { __proto__: null, bubbles: true }); });
+      });
     }
   }
   var nativeValidityGet = globalThis.__formControlValidityGet;
@@ -3558,17 +3503,7 @@
     return applyDOMBrand(creator, undefined, [control]);
   }
   function fireInvalidLocal(control) {
-    var event = domObjectCreate(userAgentEventPrototype);
-    var fields = { __proto__: null, type: 'invalid', bubbles: false,
-      cancelable: true, composed: false, defaultPrevented: false, __canceled: false,
-      eventPhase: 0, target: null, currentTarget: null, srcElement: null,
-      __initialized: true, __dispatch: false, __stop: false, __stopImmediate: false,
-      __inPassive: false, __eid: 0 };
-    for (var key in fields) {
-      gcDefineProperty(event, key, { configurable: true, enumerable: true, writable: true, value: fields[key] });
-    }
-    eventCore.initializeEventState(event, true);
-    return applyDOMBrand(dispatchNodeEvent, control, [event]);
+    return fireAt(control, 'Event', 'invalid', { __proto__: null, cancelable: true });
   }
   function nativeControlList(control, kind) {
     var ref = applyDOMBrand(gcWeakMapGet, formRefs, [control]), count = +nativeControlListCount(ref, kind), result = [];
@@ -3759,7 +3694,7 @@
         if (privateSetHas(resetting, this)) return;
         applyDOMBrand(addDOMNode, resetting, [this]);
         try {
-          if (!formsDOM.fire(this, 'reset', true, true, false)) return;
+          if (!fireAt(this, 'Event', 'reset', { __proto__: null, bubbles: true, cancelable: true })) return;
           var controls = nativeControlList(this, 'form');
           for (var i = 0; i < controls.length; i++) resetControl(privateElementRef(controls[i]));
         } finally { applyDOMBrand(endReset, resetting, [this]); }
@@ -4803,6 +4738,10 @@
   defineBoundaryAccessors(StaticRange.prototype);
   setClassString(StaticRange.prototype, 'StaticRange');
   globalThis.StaticRange = StaticRange;
+  eventCore.isStaticRange = function(value) { return value instanceof StaticRange; };
+  eventCore.isElement = function(value) {
+    return privateSetHas(domNodes, value) && +formNodeType(privateGet(formRefs, value)) === 1;
+  };
 
   function Range() {
     if (!(this instanceof Range)) {
@@ -5262,6 +5201,13 @@
     for (var i = 0; i < f.length; i++) f[i] = +f[i];
     return f;
   }
+  var placesOfPoint = globalThis.__geomPlaces;
+  delete globalThis.__geomPlaces;
+  eventCore.placesOf = function(target, x, y) {
+    if (!eventCore.isElement(target)) return null;
+    var found = placesOfPoint(privateGet(formRefs, target), x, y);
+    return found === '' ? null : applyDOMBrand(formParse, undefined, [found]);
+  };
   function geomRects(el) {
     var out = [];
     if (typeof __geomRects !== 'function') return out;
@@ -5387,7 +5333,7 @@
     Promise.resolve().then(function() {
       selectionChangeQueued = false;
       try {
-        document.dispatchEvent(new Event('selectionchange', { bubbles: false, cancelable: false }));
+        fireAt(document, 'Event', 'selectionchange');
       } catch (_) {}
     });
   }
@@ -6588,45 +6534,25 @@
   globalThis.__dispatchHostEvent = function(rawId, type) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
-    var ev = new userAgentEventConstructor(userAgentString(type), { bubbles: true, cancelable: true });
-    return applyDOMBrand(dispatchNodeEvent, node, [ev]);
+    return fireAt(node, 'Event', userAgentString(type), { __proto__: null, bubbles: true, cancelable: true });
   };
   globalThis.__dispatchScriptLoadError = function(rawId) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
-    if (!node) return false;
-    return applyDOMBrand(dispatchNodeEvent, node, [new userAgentEventConstructor('error', { bubbles: false, cancelable: false })]);
+    return node ? fireAt(node, 'Event', 'error') : false;
   };
   globalThis.__dispatchFrameLoad = function(rawId) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
-    if (!node) return false;
-    return applyDOMBrand(dispatchNodeEvent, node, [new userAgentEventConstructor('load', { bubbles: false })]);
+    return node ? fireAt(node, 'Event', 'load') : false;
   };
-
-  globalThis.TransitionEvent = function(type, init) {
-    init = init || {};
-    var ev = new userAgentEventConstructor(userAgentString(type), {
-      bubbles: init.bubbles !== undefined ? !!init.bubbles : true,
-      cancelable: !!init.cancelable,
-    });
-    ev.propertyName = init.propertyName !== undefined ? userAgentString(init.propertyName) : '';
-    ev.elapsedTime = init.elapsedTime !== undefined ? userAgentNumber(init.elapsedTime) : 0;
-    ev.pseudoElement = init.pseudoElement !== undefined ? userAgentString(init.pseudoElement) : '';
-    userAgentSetPrototypeOf(ev, userAgentTransitionEventConstructor.prototype);
-    return ev;
-  };
-  globalThis.TransitionEvent.prototype = Object.create(Event.prototype, {
-    constructor: { value: globalThis.TransitionEvent, writable: true, configurable: true },
-  });
-  var userAgentTransitionEventConstructor = globalThis.TransitionEvent;
-
   globalThis.__dispatchTransition = function(rawId, type, propertyName, elapsedTime) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
-    if (!node) { return false; }
-    var ev = new userAgentTransitionEventConstructor(userAgentString(type), {
-      propertyName: propertyName,
-      elapsedTime: elapsedTime,
-    });
-    return applyDOMBrand(dispatchNodeEvent, node, [ev]);
+    return node ? fireAt(node, 'TransitionEvent', userAgentString(type), { __proto__: null, bubbles: true,
+      propertyName: userAgentString(propertyName), elapsedTime: userAgentNumber(elapsedTime) }) : false;
+  };
+  globalThis.__dispatchAnimation = function(rawId, type, animationName, elapsedTime) {
+    var node = wrapNode(__reflectNode(userAgentString(rawId)));
+    return node ? fireAt(node, 'AnimationEvent', userAgentString(type), { __proto__: null, bubbles: true,
+      animationName: userAgentString(animationName), elapsedTime: userAgentNumber(elapsedTime) }) : false;
   };
 
   function hasNonPassiveListener(node, type) {
@@ -6637,23 +6563,16 @@
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
     type = userAgentString(type);
-    var touch = new userAgentTouchConstructor({
-      identifier: userAgentNumber(identifier), target: node,
-      clientX: userAgentNumber(x), clientY: userAgentNumber(y),
-      pageX: userAgentNumber(x), pageY: userAgentNumber(y),
-      screenX: userAgentNumber(x), screenY: userAgentNumber(y),
-      force: (type === 'touchend' || type === 'touchcancel') ? 0 : 1,
-    });
-    var lifted = (type === 'touchend' || type === 'touchcancel');
-    var active = lifted ? [] : [touch];
-    var ev = new userAgentTouchEventConstructor(type, {
-      bubbles: true,
-      cancelable: hasNonPassiveListener(node, type),
-      touches: active,
-      targetTouches: active,
-      changedTouches: [touch],
-    });
-    return applyDOMBrand(dispatchNodeEvent, node, [ev]);
+    var lifted = type === 'touchend' || type === 'touchcancel';
+    x = userAgentNumber(x);
+    y = userAgentNumber(y);
+    var touch = eventCore.makeTouch({ __proto__: null, identifier: userAgentNumber(identifier), target: node,
+      clientX: x, clientY: y, pageX: x + eventCore.scrolled.x(), pageY: y + eventCore.scrolled.y(), screenX: x, screenY: y,
+      force: lifted ? 0 : 1 });
+    var active = lifted ? undefined : eventCore.touchList([touch]);
+    return fireAt(node, 'TouchEvent', type, { __proto__: null, bubbles: true,
+      cancelable: hasNonPassiveListener(node, type), view: globalThis,
+      touches: active, targetTouches: active, changedTouches: eventCore.touchList([touch]) });
   };
 
   globalThis.__dispatchWheel = function(rawId, x, y, deltaX, deltaY, deltaMode) {
@@ -6662,49 +6581,14 @@
     var proceed = true;
     for (var i = 0; i < 2; i++) {
       var type = (i === 0) ? 'wheel' : 'mousewheel';
-      var ev = new userAgentWheelEventConstructor(type, {
-        bubbles: true,
-        cancelable: hasNonPassiveListener(node, type),
+      var given = { __proto__: null, bubbles: true, cancelable: hasNonPassiveListener(node, type), view: globalThis,
         clientX: userAgentNumber(x), clientY: userAgentNumber(y),
         screenX: userAgentNumber(x), screenY: userAgentNumber(y),
-        deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaZ: 0,
-        deltaMode: userAgentNumber(deltaMode),
-      });
-      if (type === 'mousewheel') {
-        ev.wheelDelta = -userAgentNumber(deltaY) * 120;
-        ev.wheelDeltaX = -userAgentNumber(deltaX) * 120;
-        ev.wheelDeltaY = -userAgentNumber(deltaY) * 120;
-      }
-      if (!applyDOMBrand(dispatchNodeEvent, node, [ev])) { proceed = false; }
+        deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaMode: userAgentNumber(deltaMode),
+        wheelDeltaX: -userAgentNumber(deltaX) * 120, wheelDeltaY: -userAgentNumber(deltaY) * 120 };
+      if (!fireAt(node, 'WheelEvent', type, given)) proceed = false;
     }
     return proceed;
-  };
-
-  globalThis.AnimationEvent = function(type, init) {
-    init = init || {};
-    var ev = new userAgentEventConstructor(userAgentString(type), {
-      bubbles: init.bubbles !== undefined ? !!init.bubbles : true,
-      cancelable: !!init.cancelable,
-    });
-    ev.animationName = init.animationName !== undefined ? userAgentString(init.animationName) : '';
-    ev.elapsedTime = init.elapsedTime !== undefined ? userAgentNumber(init.elapsedTime) : 0;
-    ev.pseudoElement = init.pseudoElement !== undefined ? userAgentString(init.pseudoElement) : '';
-    userAgentSetPrototypeOf(ev, userAgentAnimationEventConstructor.prototype);
-    return ev;
-  };
-  globalThis.AnimationEvent.prototype = Object.create(Event.prototype, {
-    constructor: { value: globalThis.AnimationEvent, writable: true, configurable: true },
-  });
-  var userAgentAnimationEventConstructor = globalThis.AnimationEvent;
-
-  globalThis.__dispatchAnimation = function(rawId, type, animationName, elapsedTime) {
-    var node = wrapNode(__reflectNode(userAgentString(rawId)));
-    if (!node) { return false; }
-    var ev = new userAgentAnimationEventConstructor(userAgentString(type), {
-      animationName: animationName,
-      elapsedTime: elapsedTime,
-    });
-    return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
 
   Object.defineProperty(globalThis, 'frames', {
@@ -7025,7 +6909,8 @@
       'click', 'dblclick', 'auxclick', 'contextmenu',
       'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave',
       'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout',
-      'pointerenter', 'pointerleave', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
+      'pointerenter', 'pointerleave', 'pointercancel', 'pointerrawupdate',
+      'gotpointercapture', 'lostpointercapture',
       'keydown', 'keyup', 'keypress',
       'wheel',
       'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'invalid',
@@ -7068,6 +6953,8 @@
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
     function ownWindow() { return bodyLoadWindow; }
     for (var k = 0; k < all.length; k++) defineHandler(globalThis, all[k], ownWindow);
+    globalThis.__webIdl.secureOnly(Node.prototype, 'onpointerrawupdate');
+    globalThis.__webIdl.secureOnly(globalThis, 'onpointerrawupdate');
   })();
 
   var XML_TYPES = {
@@ -7467,7 +7354,7 @@
     var parts = raw.split(',');
     for (var i = 0; i < parts.length; i++) {
       var slot = nodeByRawId(parts[i]);
-      if (slot) slot.dispatchEvent(new Event('slotchange', { bubbles: true, composed: false }));
+      if (slot) fireAt(slot, 'Event', 'slotchange', { __proto__: null, bubbles: true });
     }
   }
   globalThis.__flushSlotChanges = flushSlotChanges;
@@ -7659,8 +7546,9 @@
   globalThis.XMLSerializer = XMLSerializer;
 
   function dispatchUserAgentEvent(target, type, bubbles) {
-    var event = new userAgentEventConstructor(type, { bubbles: !!bubbles });
-    return target.dispatchEvent(event);
+    var given = { __proto__: null, bubbles: !!bubbles };
+    if (target !== globalThis) return fireAt(target, 'Event', type, given);
+    return eventCore.fire(globalThis, 'Event', type, given, document);
   }
 
   function privateElementRef(node) {
@@ -7669,16 +7557,6 @@
     if (formNamespace(ref) !== XHTML_NS || +formNodeType(ref) !== 1) throw new formTypeError('Expected HTMLElement');
     return ref;
   }
-  function privateEvent(type, prototype, bubbles, cancelable, trusted, extra) {
-    var event = domObjectCreate(prototype);
-    var fields = { __proto__: null, type: type, bubbles: bubbles, cancelable: cancelable, composed: true,
-      defaultPrevented: false, __canceled: false, eventPhase: 0, target: null, currentTarget: null,
-      srcElement: null, __initialized: true, __dispatch: false, __stop: false, __stopImmediate: false, __inPassive: false, __eid: 0 };
-    for (var key in fields) gcDefineProperty(event, key, { value: fields[key], writable: true, configurable: true, enumerable: true });
-    if (extra) for (var key in extra) gcDefineProperty(event, key, { value: extra[key], writable: true, configurable: true, enumerable: true });
-    eventCore.initializeEventState(event, trusted); return event;
-  }
-  var focusEventPrototype = globalThis.FocusEvent.prototype;
   var focusGeneration = 0, forcedFocus = false, focusedChild = null;
   globalThis.__flushAutofocus = function(raw) {
     if (!currentFocus()) changeFocus(nativeFormReflect(raw));
@@ -7696,9 +7574,8 @@
   }
   function fireFocus(ref, type, related, bubbles, source) {
     if (related && nativeOwnerDocumentOfRef(ref) !== nativeOwnerDocumentOfRef(related)) related = null;
-    var e = privateEvent(type, focusEventPrototype, bubbles, false, true,
-      { __proto__:null, relatedTarget:wrapNode(related), detail:0, view:globalThis });
-    applyDOMBrand(dispatchNodeEvent, wrapNode(ref), [e,source,related]);
+    fireAt(wrapNode(ref), 'FocusEvent', type,
+      { __proto__: null, bubbles: bubbles, composed: true, relatedTarget: wrapNode(related), view: globalThis }, source);
   }
   function focusPlatform(ref) {
     var owner = nativeOwnerDocumentOfRef(ref);
@@ -7788,50 +7665,57 @@
     var physical = d.code || (d.key === ' ' ? 'Space' : !ch ? d.key :
       code >= 65 && code <= 90 ? 'Key' + applyDOMBrand(keyUpper,d.key,[]) :
       code >= 48 && code <= 57 ? 'Digit' + d.key : '');
-    var ev = privateEvent(type,keyboardEventPrototype,true,true,true,{ __proto__:null,
-      key:d.key,code:physical,location:0,keyCode:press ? character : code,charCode:character,
-      which:press ? character : code,repeat:!!d.repeat,isComposing:false,
-      altKey:!!d.alt,ctrlKey:!!d.ctrl,metaKey:!!d.meta,shiftKey:!!d.shift });
-    return applyDOMBrand(dispatchNodeEvent,target,[ev]);
+    return fireAt(target, 'KeyboardEvent', type, { __proto__: null, bubbles: true, cancelable: true, composed: true,
+      view: globalThis, key: d.key, code: physical, keyCode: press ? character : code, charCode: character,
+      repeat: !!d.repeat, altKey: !!d.alt, ctrlKey: !!d.ctrl, metaKey: !!d.meta, shiftKey: !!d.shift });
+  }
+  function hostInput(target, type, cancelable, details) {
+    return fireAt(target, 'InputEvent', type, { __proto__: null, bubbles: true, cancelable: cancelable, composed: true,
+      view: globalThis, data: details.operation === 'insert' ? details.text : null, inputType: details.inputType,
+      isComposing: details.inputType === 'insertCompositionText' });
   }
   var formsDOM = globalThis.__formsDOM = {
     ref: formInterfaceRef, elementRef: privateElementRef,
     nodeRef: function(node) { if (!applyDOMBrand(formNodeHas, domNodes, [node])) throw new formTypeError('Illegal Node receiver'); return applyDOMBrand(gcWeakMapGet, formRefs, [node]); },
     focused: hostFocusCurrent,
     isElement: function(node) { return applyDOMBrand(formNodeHas, domNodes, [node]) && nativeControlGet(applyDOMBrand(gcWeakMapGet, formRefs, [node]), 'kind') != null; },
-    wrap: wrapNode, eventPrototype: userAgentEventPrototype,
+    wrap: wrapNode,
     formPrototype: elementSubclassProto.form, inputPrototype: elementSubclassProto.input,
     htmlPrototype: htmlInterfaceConstructors.HTMLElement.prototype,
     validate: function(form) { return privateValidateForm(form); },
     owner: function(node) { return wrapNode(nativeFormOwner(privateElementRef(node))); },
     dispatch: function(target,event,source) { return applyDOMBrand(dispatchNodeEvent,target,[event,source]); },
-    fire: function(target,type,bubbles,cancelable,composed,extra) { var event=privateEvent(type,userAgentEventPrototype,bubbles,cancelable,true,extra); event.composed=composed; return applyDOMBrand(dispatchNodeEvent,target,[event]); },
-    trust: eventCore.initializeEventState,
+    fire: function(target, name, type, given) { return fireAt(target, name, type, given); },
     formEvent: function(form, kind, value) {
       formInterfaceRef(form, 'form');
       var creator = applyDOMBrand(gcWeakMapGet, formEventCreators, [form]);
       if (!creator) throw new formTypeError('Form creator unavailable');
       return applyDOMBrand(creator, undefined, [kind, value]);
     },
-    pointer: function(trusted) { var event=privateEvent('click',pointerEventPrototype,true,true,trusted,{__proto__:null,button:0,buttons:0,clientX:0,clientY:0,screenX:0,screenY:0,detail:0,view:globalThis,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,pointerId:-1,pointerType:'',isPrimary:false,width:1,height:1,pressure:0,tangentialPressure:0,tiltX:0,tiltY:0,twist:0}); applyDOMBrand(gcWeakMapSet,mouseEvents,[event,true]); return event; },
+    pointer: function(trusted) {
+      return eventCore.make('PointerEvent', 'click', { __proto__: null, bubbles: true, cancelable: true, composed: true,
+        view: globalThis, pointerId: -1 }, trusted);
+    },
     key: hostKey,
     hostEdit: function(target, details) {
       var ref = applyDOMBrand(gcWeakMapGet, formRefs, [target]);
       if (!hostFocusCurrent(target)) return 'rejected';
       var operation = details.operation, valueWrite = operation === 'insert' || operation === 'backward' || operation === 'forward';
       if (valueWrite) {
-        var before = privateEvent('beforeinput',userAgentEventPrototype,true,true,true,{__proto__:null,data:operation === 'insert' ? details.text : null,inputType:details.inputType,isComposing:details.inputType === 'insertCompositionText'});
-        if (!applyDOMBrand(dispatchNodeEvent,target,[before])) return 'rejected';
+        if (!hostInput(target, 'beforeinput', true, details)) return 'rejected';
         if (!hostFocusCurrent(target)) return 'rejected';
       }
       var result = nativeHostFormEdit(ref,operation,details.text);
       if (result === 'edited') {
-        applyDOMBrand(dispatchNodeEvent,target,[privateEvent('input',userAgentEventPrototype,true,false,true,{__proto__:null,data:operation === 'insert' ? details.text : null,inputType:details.inputType,isComposing:details.inputType === 'insertCompositionText'})]);
+        hostInput(target, 'input', false, details);
       }
       return result;
     },
-    hostChange: function(target) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent('change',userAgentEventPrototype,true,false,true,null)]); },
-    hostComposition: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.phase,userAgentEventPrototype,true,false,true,{__proto__:null,data:details.text})]); },
+    hostChange: function(target) { return fireAt(target, 'Event', 'change', { __proto__: null, bubbles: true }); },
+    hostComposition: function(target, details) {
+      return fireAt(target, 'CompositionEvent', details.phase,
+        { __proto__: null, bubbles: true, composed: true, view: globalThis, data: details.text });
+    },
     task: queueTask,
     complete: function(operations) { if (formBindings) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formBindings=operations; }
   };
@@ -7861,6 +7745,11 @@
         case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'uaEvent': return dispatchUserAgentEvent(a, b, c);
+        case 'hashChange': return eventCore.fire(globalThis, 'HashChangeEvent', 'hashchange',
+          { __proto__: null, oldURL: a, newURL: b });
+        case 'leave':
+          eventCore.fire(globalThis, 'PageTransitionEvent', 'pagehide', undefined, document);
+          return eventCore.fire(globalThis, 'Event', 'unload', undefined, document);
         case 'wrap': return wrapNodeLocal(a);
         case 'owners': return setOwnerDocumentSnapshotLocal(a, b);
         case 'templateOwners': return rehomeTemplateOwnersLocal(a);

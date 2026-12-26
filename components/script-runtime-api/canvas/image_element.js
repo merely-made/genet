@@ -16,7 +16,6 @@
   var mapGet = Map.prototype.get, mapSet = Map.prototype.set, charCodeAt = String.prototype.charCodeAt;
   var domError = c2d.domError, imageOp = c2d.imageOp, bridge = c2d.bridge;
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, URLCtor = URL;
-  var EventCtor = globalThis.Event, dispatch = EventTarget.prototype.dispatchEvent;
   var microtask = globalThis.queueMicrotask;
   var getAttr = Element.prototype.getAttribute, hasAttr = Element.prototype.hasAttribute;
   var lowerCase = String.prototype.toLowerCase;
@@ -32,7 +31,7 @@
     return r;
   }
 
-  function fire(img, type) { apply(dispatch, img, [new EventCtor(type)]); }
+  function fire(img, type) { bridge.fire(img, type, false); }
   function hold() {
     if (document.readyState === 'complete' || !delayLoad) return false;
     delayLoad(1);

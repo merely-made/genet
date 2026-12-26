@@ -66,6 +66,7 @@ mod secure_context;
 mod selector;
 mod streams;
 mod structured_clone;
+mod style_events;
 mod subtle;
 mod text_bytes;
 mod text_encoding;
@@ -92,6 +93,7 @@ pub use dom::{
     ComputedStyleHandler, CookieProvider, InlineStyleHandler, InlineStyleValueResult,
     ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler,
     PointPlaces, ResizeBox, SelectionHandler, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
+    StyleSheetOutcome,
 };
 pub use fetch::{DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
@@ -274,6 +276,7 @@ pub struct HostState {
     pub(crate) modules: modules::ModuleState,
     pub(crate) scripts: scripts::ScriptState,
     pub(crate) load: document_load::DocumentLoad,
+    pub(crate) style_events: style_events::StyleEvents,
     pending_trace: Vec<PendingTraceEvent>,
 }
 

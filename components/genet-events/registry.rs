@@ -157,6 +157,12 @@ impl Registry {
         self.type_counts.contains_key(event_type)
     }
 
+    pub fn has_listener(&self, target: TargetKey, event_type: &str) -> bool {
+        self.lists
+            .get(&target)
+            .is_some_and(|list| list.iter().any(|l| *l.event_type == *event_type))
+    }
+
     pub fn snapshot(&self, target: TargetKey, event_type: &str) -> Vec<Rc<Listener>> {
         self.lists
             .get(&target)

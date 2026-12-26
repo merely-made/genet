@@ -1,8 +1,9 @@
 use genet_static_dom::xml::pseudo_attributes;
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, QualName};
+use layout_dom_api::{
+    LayoutDom, LocalName, Namespace, NodeKind, QualName, is_css_type, is_style, links_a_sheet,
+};
 
 const XHTML: &str = "http://www.w3.org/1999/xhtml";
-const SVG: &str = "http://www.w3.org/2000/svg";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct InlineStylesheet {
@@ -20,9 +21,7 @@ pub(crate) fn inline_stylesheet<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
 ) -> Option<InlineStylesheet> {
-    let name = element_name(dom, node)?;
-    let owns_sheet = matches!(name.ns.as_str(), XHTML | SVG)
-        && name.local.as_str() == "style"
+    let owns_sheet = is_style(dom, node)
         && attribute(dom, node, "type")
             .is_none_or(|value| value.is_empty() || value.eq_ignore_ascii_case("text/css"));
     owns_sheet.then(|| InlineStylesheet {
@@ -36,18 +35,11 @@ pub(crate) fn stylesheet_link<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<
         return prolog_link(dom, node);
     }
     let name = element_name(dom, node)?;
-    let relation = |wanted: &str| {
-        attribute(dom, node, "rel").is_some_and(|rel| {
-            rel.split_ascii_whitespace()
-                .any(|token| token.eq_ignore_ascii_case(wanted))
-        })
-    };
     let links_sheet = name.ns.as_str() == XHTML
         && name.local.as_str() == "link"
         && is_css_type(attribute(dom, node, "type"))
         && attribute(dom, node, "disabled").is_none()
-        && relation("stylesheet")
-        && !relation("alternate");
+        && links_a_sheet(attribute(dom, node, "rel"));
     if !links_sheet {
         return None;
     }
@@ -92,13 +84,6 @@ fn present(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-fn is_css_type(value: Option<&str>) -> bool {
-    value.is_none_or(|value| {
-        let essence = value.split(';').next().unwrap_or("").trim();
-        essence.is_empty() || essence.eq_ignore_ascii_case("text/css")
-    })
 }
 
 fn element_name<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&QualName> {

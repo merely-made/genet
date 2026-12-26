@@ -1,0 +1,240 @@
+capture parsed
+parsed load
+capture parsed-empty
+parsed-empty load
+capture parsed-blank
+parsed-blank load
+capture parsed-media
+parsed-media load
+capture parsed-unsupported
+parsed-unsupported load
+capture parsed-empty-address
+parsed-empty-address load
+capture parsed-import
+parsed-import load
+parsed-other-media error
+parsed-broken error
+script after styles
+capture parsed-deep
+parsed-deep load
+script after link
+capture link-good
+link-good load
+capture link-print
+link-print load
+capture link-data
+link-data load
+link-unknown error
+link-print-missing error
+link-broken error
+last script
+link-missing error
+content loaded
+window load
+> append empty
+. done
+capture style
+style load Event rules 0
+> text once
+. done
+capture style
+style load Event rules 1
+> text twice
+. done
+capture style
+style load Event rules 1
+capture style
+style load Event rules 1
+capture style
+style load Event rules 1
+capture style
+style load Event rules 1
+> the same text
+. done
+> append text and comment
+. done
+capture style
+style load Event rules 2
+capture style
+style load Event rules 2
+> change comment
+. done
+capture style
+style load Event rules 2
+> empty text
+. done
+capture style
+style load Event rules 0
+> empty text again
+. done
+> an empty fragment
+. done
+> media
+. done
+> media attribute
+. done
+> type text/plain
+. done
+> type text/css
+. done
+capture style
+style load Event rules 0
+> type to upper case
+. done
+capture style
+style load Event rules 0
+> disabled
+. done
+> enabled
+. done
+> title
+. done
+> insert rule
+. done
+> insert import
+. done
+capture style
+style load Event rules 1
+> insert missing import
+. done
+style error Event rules 2
+> delete import
+. done
+> move
+. done
+capture style
+style load Event rules 0
+> move twice
+. done
+capture style
+style load Event rules 0
+capture style
+style load Event rules 0
+> move its parent
+. done
+capture style
+style load Event rules 0
+capture style
+style load Event rules 0
+> remove
+. done
+> append and remove
+. done
+style load Event no sheet
+> text while outside
+. done
+> append with import
+. done
+capture style
+style load Event rules 2
+> append with import and drop at once
+. done
+capture style
+style load Event rules 1
+capture style
+style load Event rules 1
+> append missing import
+. done
+capture style
+style load Event rules 2
+style error Event rules 2
+> in a shadow tree
+. done
+style error Event rules 2
+> in a template
+. done
+> svg style
+. done
+> markup
+. done
+capture style
+markup load
+capture link
+markup link load
+> append link
+. done
+capture link
+link load Event rules 1
+> same href
+. done
+> same href another way
+. done
+capture link
+link load Event rules 1
+> other href
+. done
+capture link
+link load Event rules 2
+> other href twice
+. done
+link error Event rules 2
+> missing href
+. done
+link error Event rules 0
+> missing href again
+. done
+> link media
+. done
+capture link
+link load Event rules 1
+> link media all
+. done
+> link disabled
+. done
+> link enabled
+. done
+capture link
+link load Event rules 1
+> link disabled twice
+. done
+capture link
+link load Event rules 1
+> link rel off
+. done
+> link rel on
+. done
+capture link
+link load Event rules 1
+> link rel the same
+. done
+> link type off
+. done
+> link type on
+. done
+capture link
+link load Event rules 1
+> link type the same
+. done
+> link crossorigin
+. done
+> link title
+. done
+> link href off
+. done
+> link href empty
+. done
+> link href on
+. done
+capture link
+link load Event rules 1
+> link move
+. done
+capture link
+link load Event rules 1
+> link insert import
+. done
+capture link
+link load Event rules 2
+> link remove
+. done
+> order
+promise
+. done
+frame
+capture style
+c load Event rules 1
+timer
+capture link
+b load Event rules 1
+capture style
+a load Event rules 1

@@ -25,6 +25,7 @@ impl StyleSet {
                 sheet_id: sheet.sheet_id,
                 owner: sheet.owner,
                 owner_node: sheet.owner_node,
+                owner_version: sheet.owner_version,
                 source_url: sheet.source_url().map(str::to_owned),
                 requested_url: sheet.requested_url.clone(),
                 content_type: sheet.content_type.clone(),

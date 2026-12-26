@@ -236,6 +236,7 @@ mod tests {
                 sheet_id: 1,
                 owner: genet_document_resources::StylesheetOwner::Linked,
                 owner_node: None,
+                owner_version: 0,
                 source_url: Some("https://example.test/a/site.css".to_owned()),
                 requested_url: None,
                 content_type: None,

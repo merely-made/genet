@@ -98,7 +98,7 @@ pub use livery::values::Color;
 pub use style::{
     ActiveFontFaces, PageColors, PageDefaults,
     DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
-    AuthorStylesheet, StylePlane, StyleSet,
+    AuthorStylesheet, StylePlane, StyleSet, WantedImport,
     resolve_styles, resolve_styles_with_presentational_hints,
 };
 pub use text::{

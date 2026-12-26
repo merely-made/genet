@@ -19,6 +19,7 @@ pub struct AuthorStylesheet {
     pub(super) document_order: u64,
     pub(super) owner: StylesheetOwner,
     pub(super) owner_node: Option<u64>,
+    pub(super) owner_version: u64,
     pub(super) source_url: Option<Arc<str>>,
     pub(super) requested_url: Option<String>,
     pub(super) content_type: Option<String>,
@@ -50,6 +51,7 @@ impl AuthorStylesheet {
             document_order: sheet.document_order,
             owner: sheet.owner,
             owner_node: sheet.owner_node,
+            owner_version: sheet.owner_version,
             source_url: sheet.source_url.as_deref().map(Arc::from),
             requested_url: sheet.requested_url.clone(),
             content_type: sheet.content_type.clone(),
@@ -74,6 +76,7 @@ impl AuthorStylesheet {
             document_order: 0,
             owner: StylesheetOwner::Inline,
             owner_node: None,
+            owner_version: 0,
             source_url: None,
             requested_url: None,
             content_type: None,
@@ -120,6 +123,12 @@ impl AuthorStylesheet {
         self.is_disabled
     }
 
+    /// Whether anything had to be loaded for the sheet.
+    pub fn was_asked_for(&self) -> bool {
+        let is_there = |import: &ResolvedImportRule| import.child_sheet_id.is_some();
+        self.owner != StylesheetOwner::Inline || self.resolved_imports.iter().any(is_there)
+    }
+
     pub(super) fn set_disabled(&mut self, is_disabled: bool) -> bool {
         std::mem::replace(&mut self.is_disabled, is_disabled) != is_disabled
     }
@@ -161,6 +170,7 @@ impl AuthorStylesheet {
     pub(super) fn was_read_from(&self, source: &ResolvedStylesheet) -> bool {
         self.owner == source.owner
             && self.owner_node == source.owner_node
+            && self.owner_version == source.owner_version
             && self.source_url() == source.source_url.as_deref()
             && self.requested_url == source.requested_url
             && self.content_type == source.content_type

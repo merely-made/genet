@@ -61,10 +61,12 @@ pub use registries::ElementRegistry;
 mod serialize;
 pub use serialize::MarkupOptions;
 mod shadow;
+mod style_owners;
 mod top_layer;
 pub use shadow::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
 };
+pub use style_owners::ChangedSheet;
 pub use top_layer::LayerKind;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -291,6 +293,7 @@ pub struct ScriptedDom {
     details_changes: Vec<(NodeId, bool)>,
     own_controls: internals::OwnControls,
     element_index: element_index::ElementIndex,
+    style_owners: style_owners::StyleOwners,
     autofocus: autofocus::Candidates,
     top_layer: top_layer::TopLayer,
     mutations: Vec<DomMutation<NodeId>>,
@@ -414,6 +417,7 @@ impl ScriptedDom {
             details_changes: Vec::new(),
             own_controls: internals::OwnControls::default(),
             element_index: Default::default(),
+            style_owners: style_owners::StyleOwners::default(),
             autofocus: autofocus::Candidates::default(),
             top_layer: top_layer::TopLayer::default(),
             mutations: Vec::new(),
@@ -890,6 +894,9 @@ impl ScriptedDom {
         if matches!(kind, NodeKind::Document | NodeKind::Doctype) {
             return;
         }
+        if self.node(node).children.is_empty() && data.scalar_text().is_empty() {
+            return;
+        }
 
         let radio_before = self.snapshot_radio_associations(&[node]);
         let was_connected = self.reaction_recording && self.is_connected(node);
@@ -912,6 +919,9 @@ impl ScriptedDom {
             added.push(text);
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
+        if !removed.is_empty() && !added.is_empty() {
+            self.note_refilled_style_owner(node);
+        }
         self.record_child_list(node, added, removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -1201,6 +1211,9 @@ impl ScriptedDom {
     }
 
     fn replace_children_with(&mut self, node: NodeId, added: Vec<NodeId>) {
+        if added.is_empty() && self.node(node).children.is_empty() {
+            return;
+        }
         let radio_before = self.snapshot_radio_associations(&[node]);
         let was_connected = self.reaction_recording && self.is_connected(node);
         let existing = std::mem::take(&mut self.node_mut(node).children);
@@ -1222,6 +1235,9 @@ impl ScriptedDom {
             self.connect_autofocus(child);
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
+        if !removed.is_empty() && !added.is_empty() {
+            self.note_refilled_style_owner(node);
+        }
         self.record_child_list(node, added.clone(), removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -1369,6 +1385,7 @@ impl ScriptedDom {
             .is_some_and(|name| name.ns == markup5ever::ns!(html) && &*name.local == "img");
         let is_open_details = element_index::is_open_details(&node);
         self.element_index.add(id, &node);
+        self.style_owners.meet(&node);
         assert!(
             self.nodes.insert(id.raw(), node).is_none(),
             "node identity reuse"

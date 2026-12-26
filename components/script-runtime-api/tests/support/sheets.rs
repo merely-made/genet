@@ -1,14 +1,16 @@
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
+use genet_scripted_dom::NodeId;
 use genet_static_dom::StaticDocument;
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use livery::cascade::Origin;
 use livery::media::{Device, MediaQueryList};
 use livery::stylesheet::{RuleEdit, RuleMutationError, Stylesheet};
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
-    MediaQueryHandler, Runtime, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
+    HostState, MediaQueryHandler, Runtime, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
+    StyleSheetOutcome,
 };
 
 /// Style sheets that a document has without any element for them. Their keys are their places.
@@ -16,6 +18,9 @@ use script_runtime_api::{
 pub struct Sheets {
     document: Rc<Cell<Option<u64>>>,
     sheets: Rc<RefCell<Vec<Sheet>>>,
+    page: Rc<RefCell<Weak<RefCell<HostState>>>>,
+    /// The ids of the elements that the page asked about.
+    pub asked: Rc<RefCell<Vec<String>>>,
 }
 
 struct Sheet {
@@ -40,6 +45,7 @@ impl Sheets {
     pub fn install<E: ScriptEngine>(&self, page: &mut Runtime<E>) {
         let document = page.host().borrow().dom.document().raw();
         self.document.set(Some(document));
+        *self.page.borrow_mut() = Rc::downgrade(page.host());
         page.set_stylesheet_handler(Box::new(self.clone()));
     }
 
@@ -108,6 +114,31 @@ impl StyleSheetHandler for Sheets {
         Some(self.sheets.borrow().get(place(sheet))?.facts.clone())
     }
 
+    /// The attribute `data-sheet` of an element that has a sheet says how it went.
+    fn outcome(&self, owner: u64) -> Option<StyleSheetOutcome> {
+        let page = self.page.borrow().upgrade()?;
+        let page = page.borrow();
+        let node = NodeId::from_raw(owner);
+        let attribute = |name: &str| {
+            let name = LocalName::from(name);
+            page.dom.attribute(node, &Namespace::default(), &name)
+        };
+        self.asked
+            .borrow_mut()
+            .extend(attribute("id").map(str::to_owned));
+        let is_linked = layout_dom_api::links_a_sheet(attribute("rel"))
+            && attribute("href").is_some_and(|address| !address.is_empty())
+            && attribute("disabled").is_none();
+        let has_sheet = page.dom.is_connected(node)
+            && layout_dom_api::is_css_type(attribute("type"))
+            && (is_linked || layout_dom_api::is_style(&page.dom, node));
+        let answer = attribute("data-sheet").filter(|_| has_sheet)?;
+        Some(StyleSheetOutcome {
+            is_loaded: answer != "missing",
+            was_asked_for: answer != "at hand",
+        })
+    }
+
     fn set_media(&self, sheet: StyleSheetKey, media: &str) {
         self.change(sheet, |sheet| {
             sheet.facts.media = MediaQueryList::parse(media).to_string();
@@ -128,7 +159,7 @@ impl StyleSheetHandler for Sheets {
         let sheets = self.sheets.borrow();
         let sheet = sheets.get(place(sheet))?;
         let (_, import) = sheet.rules.imports().find(|(index, _)| *index == rule)?;
-        sheet.imported.get(import.number()?).copied()
+        sheet.imported.get(import.number()).copied()
     }
 
     fn insert_rule(

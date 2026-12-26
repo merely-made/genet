@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>load events</title>
+<script>
+var lines = [];
+function say(text) { lines.push(text); }
+function watch(element, name) {
+  ['load', 'error'].forEach(function(type) {
+    element.addEventListener(type, function(event) {
+      say(name + ' ' + type + (event.bubbles ? ' bubbles' : '') + (event.cancelable ? ' cancelable' : '') + (event.composed ? ' composed' : '') + (event.isTrusted ? '' : ' untrusted') + ' ' + event.constructor.name + (element.sheet ? ' rules ' + element.sheet.cssRules.length : ' no sheet'));
+    });
+  });
+  return element;
+}
+window.addEventListener('load', function() { say('window load'); });
+document.addEventListener('DOMContentLoaded', function() { say('content loaded'); });
+document.addEventListener('load', function(event) { say('capture ' + (event.target.id || event.target.localName)); }, true);
+</script>
+<style id="parsed" onload="say('parsed load')">p { color: red; }</style>
+<style id="parsed-empty" onload="say('parsed-empty load')"></style>
+<style id="parsed-blank" onload="say('parsed-blank load')"> </style>
+<style id="parsed-text" type="text/plain" onload="say('parsed-text load')">p { color: red; }</style>
+<style id="parsed-media" media="print" onload="say('parsed-media load')">p { color: red; }</style>
+<style id="parsed-import" onload="say('parsed-import load')">@import "more.css";</style>
+<style id="parsed-broken" onload="say('parsed-broken load')" onerror="say('parsed-broken error')">@import "missing.css";</style>
+<style id="parsed-deep" onload="say('parsed-deep load')" onerror="say('parsed-deep error')">@import "broken.css";</style>
+<style id="parsed-unsupported" onload="say('parsed-unsupported load')" onerror="say('parsed-unsupported error')">@import "missing.css" supports(nonsense: 1);</style>
+<style id="parsed-other-media" onload="say('parsed-other-media load')" onerror="say('parsed-other-media error')">@import "missing.css" print;</style>
+<style id="parsed-empty-address" onload="say('parsed-empty-address load')" onerror="say('parsed-empty-address error')">@import "";</style>
+<script>say('script after styles');</script>
+<link id="link-good" rel="stylesheet" href="good.css" onload="say('link-good load')" onerror="say('link-good error')">
+<script>say('script after link');</script>
+<link id="link-missing" rel="stylesheet" href="missing.css" onload="say('link-missing load')" onerror="say('link-missing error')">
+<link id="link-broken" rel="stylesheet" href="broken.css" onload="say('link-broken load')" onerror="say('link-broken error')">
+<link id="link-disabled" rel="stylesheet" href="good.css" disabled onload="say('link-disabled load')" onerror="say('link-disabled error')">
+<link id="link-print" rel="stylesheet" href="good.css" media="print" onload="say('link-print load')" onerror="say('link-print error')">
+<link id="link-print-missing" rel="stylesheet" href="missing.css" media="print" onload="say('link-print-missing load')" onerror="say('link-print-missing error')">
+<link id="link-type" rel="stylesheet" href="good.css" type="text/plain" onload="say('link-type load')" onerror="say('link-type error')">
+<link id="link-empty" rel="stylesheet" href="" onload="say('link-empty load')" onerror="say('link-empty error')">
+<link id="link-nothing" rel="stylesheet" onload="say('link-nothing load')" onerror="say('link-nothing error')">
+<link id="link-data" rel="stylesheet" href="data:text/css,p{}" onload="say('link-data load')" onerror="say('link-data error')">
+<link id="link-unknown" rel="stylesheet" href="nonexistent:a.css" onload="say('link-unknown load')" onerror="say('link-unknown error')">
+<script>say('last script');</script>
+<body>
+<p>text</p>
+<script>
+function wait(ms) { return new Promise(function(resolve) { setTimeout(resolve, ms); }); }
+async function step(name, action) {
+  say('> ' + name);
+  try { await action(); } catch (error) { say('threw ' + error); }
+  say('. done');
+  await wait(150);
+}
+window.addEventListener('load', async function() {
+  await wait(200);
+  var style;
+  await step('append empty', function() { style = watch(document.createElement('style'), 'style'); document.head.append(style); });
+  await step('text once', function() { style.textContent = 'p { width: 1px }'; });
+  await step('text twice', function() { style.textContent = 'p { width: 2px }'; style.textContent = 'p { width: 3px }'; });
+  await step('the same text', function() { style.textContent = style.textContent; });
+  await step('append text and comment', function() { style.append('p {}'); style.append(document.createComment('x')); });
+  await step('change comment', function() { style.lastChild.data = 'y'; });
+  await step('empty text', function() { style.textContent = ''; });
+  await step('empty text again', function() { style.textContent = ''; });
+  await step('an empty fragment', function() { style.append(document.createDocumentFragment()); });
+  await step('media', function() { style.media = 'print'; });
+  await step('media attribute', function() { style.setAttribute('media', 'screen'); });
+  await step('type text/plain', function() { style.type = 'text/plain'; });
+  await step('type text/css', function() { style.type = 'text/css'; });
+  await step('type to upper case', function() { style.type = 'TEXT/CSS'; });
+  await step('disabled', function() { style.disabled = true; });
+  await step('enabled', function() { style.disabled = false; });
+  await step('title', function() { style.title = 'a'; style.removeAttribute('title'); });
+  await step('insert rule', function() { style.sheet.insertRule('p {}'); });
+  await step('insert import', function() { style.sheet.deleteRule(0); style.sheet.insertRule('@import "good.css"'); });
+  await step('insert missing import', function() { style.sheet.insertRule('@import "missing.css"'); });
+  await step('delete import', function() { style.sheet.deleteRule(0); });
+  await step('move', function() { document.body.append(style); });
+  await step('move twice', function() { document.head.append(style); document.body.append(style); });
+  await step('move its parent', function() { var box = document.createElement('div'); document.body.append(box); box.append(style); document.body.prepend(box); });
+  await step('remove', function() { style.remove(); });
+  await step('append and remove', function() { document.head.append(style); style.remove(); });
+  await step('text while outside', function() { style.textContent = 'p { width: 4px }'; });
+  await step('append with import', function() { style.textContent = '@import "more.css"; p {}'; document.head.append(style); });
+  await step('append with import and drop at once', function() { style.remove(); document.head.append(style); style.textContent = 'p {}'; });
+  await step('append missing import', function() { style.textContent = '@import "missing.css"; p {}'; });
+  await step('in a shadow tree', function() { var host = document.createElement('div'); document.body.append(host); host.attachShadow({ mode: 'open' }).append(style); });
+  await step('in a template', function() { var template = document.createElement('template'); document.body.append(template); template.content.append(style); });
+  await step('svg style', function() { var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); var inner = watch(document.createElementNS('http://www.w3.org/2000/svg', 'style'), 'svg style'); inner.textContent = 'p {}'; svg.append(inner); document.body.append(svg); });
+  await step('markup', function() { document.querySelector('p').insertAdjacentHTML('afterend', '<style onload="say(\'markup load\')">p {}</style><link rel="stylesheet" href="good.css" onload="say(\'markup link load\')">'); });
+  var link;
+  await step('append link', function() { link = watch(document.createElement('link'), 'link'); link.rel = 'stylesheet'; link.href = 'good.css'; document.head.append(link); });
+  await step('same href', function() { link.href = 'good.css'; });
+  await step('same href another way', function() { link.href = './good.css'; });
+  await step('other href', function() { link.href = 'more.css'; });
+  await step('other href twice', function() { link.href = 'good.css'; link.href = 'broken.css'; });
+  await step('missing href', function() { link.href = 'missing.css'; });
+  await step('missing href again', function() { link.href = 'missing.css'; });
+  await step('link media', function() { link.href = 'good.css'; link.media = 'print'; });
+  await step('link media all', function() { link.media = 'all'; });
+  await step('link disabled', function() { link.disabled = true; });
+  await step('link enabled', function() { link.disabled = false; });
+  await step('link disabled twice', function() { link.disabled = true; link.disabled = false; });
+  await step('link rel off', function() { link.rel = 'nothing'; });
+  await step('link rel on', function() { link.rel = 'stylesheet'; });
+  await step('link rel the same', function() { link.rel = 'stylesheet'; });
+  await step('link type off', function() { link.type = 'text/plain'; });
+  await step('link type on', function() { link.type = 'text/css'; });
+  await step('link type the same', function() { link.type = 'text/css'; });
+  await step('link crossorigin', function() { link.crossOrigin = 'anonymous'; });
+  await step('link title', function() { link.title = 'a'; link.removeAttribute('title'); });
+  await step('link href off', function() { link.removeAttribute('href'); });
+  await step('link href empty', function() { link.href = ''; });
+  await step('link href on', function() { link.href = 'good.css'; });
+  await step('link move', function() { document.body.append(link); });
+  await step('link insert import', function() { link.sheet.insertRule('@import "more.css"'); });
+  await step('link remove', function() { link.remove(); });
+  await step('order', function() {
+    var a = watch(document.createElement('style'), 'a'), b = watch(document.createElement('link'), 'b'), c = watch(document.createElement('style'), 'c');
+    a.textContent = '@import "more.css";'; b.rel = 'stylesheet'; b.href = 'good.css'; c.textContent = 'p {}';
+    document.head.append(a, b, c);
+    setTimeout(function() { say('timer'); }, 0);
+    Promise.resolve().then(function() { say('promise'); });
+    requestAnimationFrame(function() { say('frame'); });
+  });
+  console.log(lines.join('\n'));
+});
+</script>

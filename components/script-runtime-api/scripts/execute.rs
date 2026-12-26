@@ -11,9 +11,13 @@ use crate::checkpoint::{self, RunningScript};
 use crate::dom::markup_insertion::refresh_names;
 use crate::modules::import_map::{ImportMap, MapError, Warnings};
 use crate::modules::{Held, Loader, Origin, ScriptIndex};
+use crate::style_events;
 
 pub(crate) fn execute<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>, node: NodeId) {
     let page = loader.page.clone();
+    if page.host.borrow().scripts.follows_sheets(node) {
+        style_events::send_before_script(loader);
+    }
     let (prepared, stays) = {
         let mut host = page.host.borrow_mut();
         let prepared = host.scripts.take(node);

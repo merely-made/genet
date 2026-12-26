@@ -85,6 +85,13 @@ impl ScriptState {
             .is_some_and(|prepared| prepared.result.is_none())
     }
 
+    /// Whether the script waits for the style sheets that the parser has met before it.
+    fn follows_sheets(&self, node: NodeId) -> bool {
+        self.prepared.get(&node).is_some_and(|prepared| {
+            prepared.by_parser && matches!(prepared.slot, Slot::Blocking | Slot::AfterParsing)
+        })
+    }
+
     pub(crate) fn give_up(&mut self, node: NodeId) {
         if let Some(prepared) = self.prepared.get_mut(&node) {
             prepared.result = Some(ScriptResult::Missing("it was never answered".to_owned()));

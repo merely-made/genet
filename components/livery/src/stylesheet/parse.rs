@@ -221,7 +221,7 @@ impl RuleParser<'_> {
                     if !self.head.admits_imports() {
                         return self.report(source, "@import has to come before all other rules");
                     }
-                    rule.number = Some(self.imports);
+                    rule.number = self.imports;
                     self.imports += 1;
                     Some(CssRule::Import(rule))
                 },

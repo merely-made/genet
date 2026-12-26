@@ -43,6 +43,7 @@ rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
 base64.workspace = true
+genet-host-api = { workspace = true }
 genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom" }
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
 netrender = { workspace = true, features = ["vello-cpu"] }

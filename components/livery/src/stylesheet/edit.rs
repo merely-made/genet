@@ -49,6 +49,7 @@ impl Stylesheet {
         index: usize,
     ) -> Result<usize, RuleMutationError> {
         let origin = self.origin;
+        let number = self.imports_so_far;
         let namespaces = declared(&self.items);
         let head = if only_imports_and_namespaces(&self.items) {
             Head::Namespaces
@@ -68,11 +69,18 @@ impl Stylesheet {
             parent: parent.as_ref(),
             depth: group.len(),
         };
-        rules.insert(index, parser.single_rule(&without_comments(rule), context)?);
+        let mut rule = parser.single_rule(&without_comments(rule), context)?;
+        let mut imports_so_far = number;
+        if let CssRule::Import(import) = &mut rule {
+            import.number = number;
+            imports_so_far += 1;
+        }
+        rules.insert(index, rule);
         if group.is_empty() && !Head::admits(rules) {
             rules.remove(index);
             return Err(RuleMutationError::Hierarchy);
         }
+        self.imports_so_far = imports_so_far;
         self.reindex();
         Ok(index)
     }

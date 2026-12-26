@@ -239,6 +239,7 @@ impl ScriptedDom {
 impl ScriptedDom {
     fn move_associated_state_to(&mut self, destination: &mut Self, members: &[NodeId]) {
         let moving: HashSet<u64> = members.iter().map(|id| id.raw()).collect();
+        destination.style_owners.follow(&self.style_owners);
         let mut owner = None;
         for id in members {
             let key = id.raw();

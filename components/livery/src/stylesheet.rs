@@ -60,6 +60,8 @@ impl StylesheetDiagnostic {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stylesheet {
     items: Vec<CssRule>,
+    /// How many imports the sheet has had, those included that were inserted.
+    imports_so_far: usize,
     origin: Origin,
     source_order_offset: u64,
     generation: u64,
@@ -77,6 +79,7 @@ impl Default for Stylesheet {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            imports_so_far: 0,
             origin: Origin::Author,
             source_order_offset: 0,
             generation: 0,
@@ -134,6 +137,7 @@ impl Stylesheet {
         let items = parser.rules(&source.clean, BlockScope::Sheet, Context::SHEET);
         let mut sheet = Self {
             items,
+            imports_so_far: parser.imports,
             origin,
             source_order_offset: source_order,
             diagnostics: parser.diagnostics,

@@ -407,6 +407,7 @@ fn follow_live_sheets(host: &HostState, state: &mut LiveryState) {
             && live.mutation_cursor >= base
             && live.mutation_cursor == end
             && live.resources.document_url.as_deref() == Some(document_url.as_str())
+            && !live.acquisition.has_new_imports()
         {
             return;
         }

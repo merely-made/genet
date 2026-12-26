@@ -159,6 +159,7 @@ pub(crate) enum Step {
     Root(LoadId, ScriptIndex),
     Ended(Owner, ScriptEnd),
     Settled(u64, FetchOutcome),
+    StyleEvents,
     Advance,
 }
 
@@ -337,6 +338,7 @@ impl ModuleState {
             | Step::Host(_)
             | Step::Watch(..)
             | Step::Settled(..)
+            | Step::StyleEvents
             | Step::Advance => false,
         }
     }

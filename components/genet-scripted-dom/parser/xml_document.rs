@@ -66,8 +66,13 @@ impl<A: DomAccess> XmlDocumentParser<A> {
                     return ParsePause::Done;
                 },
                 Err(error) => {
-                    self.open.borrow_mut().clear();
-                    self.access.with(|dom| show_error(dom, CUT_SHORT, &error));
+                    let open = self.open.take();
+                    self.access.with(|dom| {
+                        for element in open.iter().rev() {
+                            dom.close_style_owner(self.policy.element_of(element.node));
+                        }
+                        show_error(dom, CUT_SHORT, &error);
+                    });
                     return ParsePause::Done;
                 },
             }
@@ -126,7 +131,9 @@ impl<A: DomAccess> XmlDocumentParser<A> {
     fn end_element(&self) -> Option<ParsePause> {
         let element = self.open.borrow_mut().pop()?;
         let is_script = self.access.with(|dom| {
-            dom.element_name(self.policy.element_of(element.node)).is_some_and(|name| {
+            let node = self.policy.element_of(element.node);
+            dom.close_style_owner(node);
+            dom.element_name(node).is_some_and(|name| {
                 name.local == local_name!("script") && (name.ns == ns!(html) || name.ns == ns!(svg))
             })
         });

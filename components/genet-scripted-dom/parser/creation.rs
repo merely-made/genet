@@ -69,6 +69,7 @@ impl ParserPolicy {
             let attributes = std::mem::take(&mut creation.attributes);
             if handle != made {
                 state.creations.replaced.insert(handle, made);
+                dom.replace_open_style_owner(handle, made);
             }
             attributes
         };
@@ -207,6 +208,7 @@ pub(super) fn create_parsed_element<A: DomAccess>(
         if let Some(value) = &is_value {
             dom.set_is_value(id, value);
         }
+        dom.open_style_owner(id);
         id
     });
     policy.inner.borrow_mut().creations.newest = Some(id);

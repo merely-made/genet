@@ -11,7 +11,7 @@ use super::{
 };
 use crate::dom::registries;
 use crate::modules::Loader;
-use crate::{NodeId, SharedHost, checkpoint, document_load, scripts};
+use crate::{NodeId, SharedHost, checkpoint, document_load, scripts, style_events};
 
 const REFRESH: &str = "globalThis.__refreshFrameWindows && __refreshFrameWindows()";
 const REBIND: &str = "globalThis.__rebindDocument && __rebindDocument()";
@@ -103,6 +103,7 @@ pub(crate) fn pump<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) 
     if let Some(policy) = &policy {
         refresh_policy(loader, policy);
     }
+    style_events::collect(&page.agent, page.realm, &page.host, false);
     loop {
         let pause = {
             let mut host = page.host.borrow_mut();
@@ -118,6 +119,7 @@ pub(crate) fn pump<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) 
                 None => return Pumped::Dry,
             }
         };
+        style_events::collect(&page.agent, page.realm, &page.host, true);
         let Some(policy) = &policy else {
             return Pumped::Dry;
         };

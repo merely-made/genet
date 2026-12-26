@@ -362,9 +362,33 @@ pub fn extract_links<D: LayoutDom>(dom: &D) -> Vec<Link> {
 }
 
 pub fn extract_title<D: LayoutDom>(dom: &D) -> Option<String> {
-    let id = find_first(dom, dom.document(), "title")?;
-    let text = text_of(dom, id);
+    let text = dom.child_text_content(title_element(dom)?);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!text.is_empty()).then_some(text)
+}
+
+fn title_element<D: LayoutDom>(dom: &D) -> Option<D::NodeId> {
+    let is_svg = |id| dom.element_name(id).is_some_and(|name| name.ns.as_str() == SVG_NAMESPACE);
+    let mut children = dom.dom_children(dom.document());
+    let root = children.find(|&child| dom.element_name(child).is_some())?;
+    if is_svg(root) {
+        return dom
+            .dom_children(root)
+            .find(|&child| is_svg(child) && local_name(dom, child) == Some("title"));
+    }
+    let mut waiting = vec![root];
+    while let Some(id) = waiting.pop() {
+        if is_svg(id) {
+            continue;
+        }
+        if local_name(dom, id) == Some("title") {
+            return Some(id);
+        }
+        let mark = waiting.len();
+        waiting.extend(dom.dom_children(id));
+        waiting[mark..].reverse();
+    }
+    None
 }
 
 fn find_first<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<D::NodeId> {
@@ -1583,6 +1607,17 @@ mod tests {
             "<html><head><title>  Hello   World  </title></head><body></body></html>",
         );
         assert_eq!(extract_title(&doc).as_deref(), Some("Hello World"));
+    }
+
+    #[test]
+    fn a_picture_does_not_name_its_page() {
+        let picture = "<svg><title>A star</title><foreignObject><p>x</p></foreignObject></svg>";
+        let named = format!("<body>{picture}<title>The page</title>{picture}");
+        let title = |page: &str| extract_title(&StaticDocument::parse(page));
+        assert_eq!(title(&named).as_deref(), Some("The page"));
+        assert_eq!(title(&format!("<body>{picture}")), None);
+        let twice = "<title>First</title><title>Second</title>";
+        assert_eq!(title(twice).as_deref(), Some("First"));
     }
 
     #[test]

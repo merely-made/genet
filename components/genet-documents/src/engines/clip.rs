@@ -60,12 +60,6 @@ pub(crate) fn content_report<D: LayoutDom>(dom: &D) -> document_session_api::Con
                 child_depth = depth + 1;
             }
             match tag.as_str() {
-                "title" => {
-                    let text = direct_text(dom, node);
-                    if !text.is_empty() {
-                        report.title = Some(text);
-                    }
-                },
                 "a" => {
                     if let Some(href) =
                         dom.attribute(node, &Namespace::default(), &LocalName::from("href"))
@@ -87,7 +81,10 @@ pub(crate) fn content_report<D: LayoutDom>(dom: &D) -> document_session_api::Con
         }
     }
 
-    let mut report = document_session_api::ContentReport::default();
+    let mut report = document_session_api::ContentReport {
+        title: fleece::extract_title(dom),
+        ..Default::default()
+    };
     walk(dom, dom.document(), 0, &mut report);
     report
 }
@@ -205,5 +202,12 @@ mod tests {
             let clip = semantic_clip_from_dom("https://garden.example/", &page).unwrap();
             assert!(clip.text.contains("Compost") && clip.text.contains("Mind the bins."));
         }
+    }
+
+    #[test]
+    fn a_picture_does_not_name_its_page() {
+        let page = "<title>Compost</title><svg><title>A bin</title></svg>";
+        let report = content_report(&genet_static_dom::StaticDocument::parse(page));
+        assert_eq!(report.title.as_deref(), Some("Compost"));
     }
 }

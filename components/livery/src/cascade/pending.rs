@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
-use super::{Declaration, DeclaredValue, PendingSubstitution, parse_declaration_block};
+use super::{
+    Declaration, DeclaredValue, PendingSubstitution, WideKeyword, parse_declaration_block,
+};
 use crate::custom::{CustomProperties, substitute};
 use crate::{PropertyId, ShorthandId};
 
@@ -13,6 +15,8 @@ pub(crate) struct ParsedTexts(Mutex<HashMap<String, Vec<Parsed>>>);
 enum Parsed {
     Longhand(PropertyId, DeclaredValue),
     Shorthand(ShorthandId, Vec<Declaration>),
+    /// A text that is one keyword for all longhands.
+    Keyword(ShorthandId, DeclaredValue),
 }
 
 pub(super) fn resolve_pending(
@@ -42,29 +46,31 @@ pub(super) fn resolve_pending(
 impl Parsed {
     fn new(pending: &PendingSubstitution, property: PropertyId, custom: &CustomProperties) -> Self {
         let text = substitute(&pending.raw, custom).ok();
-        match pending.from_shorthand {
-            None => {
-                let value = text.and_then(|text| DeclaredValue::parse(property, &text).ok());
-                Self::Longhand(property, value.unwrap_or(DeclaredValue::Unset))
-            },
-            Some(shorthand) => {
-                let name = shorthand.metadata().name;
-                let block = text.map(|text| parse_declaration_block(&format!("{name}: {text}")));
-                Self::Shorthand(shorthand, block.unwrap_or_default().declarations)
-            },
+        let Some(shorthand) = pending.from_shorthand else {
+            let value = text.and_then(|text| DeclaredValue::parse(property, &text).ok());
+            return Self::Longhand(property, value.unwrap_or(DeclaredValue::Unset));
+        };
+        if let Some(keyword) = text.as_deref().and_then(WideKeyword::parse) {
+            return Self::Keyword(shorthand, keyword.into());
         }
+        let name = shorthand.metadata().name;
+        let block = text.map(|text| parse_declaration_block(&format!("{name}: {text}")));
+        Self::Shorthand(shorthand, block.unwrap_or_default().declarations)
     }
 
     fn is_for(&self, pending: &PendingSubstitution, property: PropertyId) -> bool {
-        match self {
-            Self::Longhand(held, _) => pending.from_shorthand.is_none() && *held == property,
-            Self::Shorthand(held, _) => pending.from_shorthand == Some(*held),
+        match (self, pending.from_shorthand) {
+            (Self::Longhand(held, _), None) => *held == property,
+            (Self::Shorthand(held, _) | Self::Keyword(held, _), Some(shorthand)) => {
+                *held == shorthand
+            },
+            _ => false,
         }
     }
 
     fn value(&self, property: PropertyId) -> DeclaredValue {
         let value = match self {
-            Self::Longhand(_, value) => Some(value),
+            Self::Longhand(_, value) | Self::Keyword(_, value) => Some(value),
             Self::Shorthand(_, longhands) => longhands
                 .iter()
                 .find(|declaration| declaration.property == property)

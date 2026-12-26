@@ -14,6 +14,7 @@ pub mod stylesheet;
 mod supports;
 pub mod values;
 
+use cascade::WideKeyword;
 pub use property_set::PropertySet;
 pub use shorthand_form::ShorthandForm;
 pub use supports::{
@@ -27,35 +28,31 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
         return None;
     }
     let property = PropertyId::from_css_name(&name.to_ascii_lowercase())?;
-    match value.trim().to_ascii_lowercase().as_str() {
-        "initial" => Some("initial".to_string()),
-        "inherit" => Some("inherit".to_string()),
-        "unset" => Some("unset".to_string()),
-        _ => {
-            let value_type = property.metadata().value_type;
-            if value_type == ValueType::AutoColor && value.trim().eq_ignore_ascii_case("auto") {
-                return Some("auto".to_string());
-            }
-            if matches!(value_type, ValueType::Color | ValueType::AutoColor) {
-                return value
-                    .parse::<values::SpecifiedColor>()
-                    .ok()
-                    .map(|specified| specified.to_string());
-            }
-            if value_type == ValueType::ImageList {
-                return value
-                    .parse::<values::CommaList<values::Image<values::SpecifiedColor>>>()
-                    .ok()
-                    .map(|specified| specified.to_string());
-            }
-            if matches!(property, PropertyId::BoxShadow | PropertyId::TextShadow) {
-                return values::specified_shadows(value, property == PropertyId::BoxShadow);
-            }
-            PropertyValue::parse(property, value)
-                .ok()
-                .map(|parsed| parsed.to_css_string())
-        },
+    if let Some(keyword) = WideKeyword::parse(value) {
+        return Some(keyword.as_str().to_owned());
     }
+    let value_type = property.metadata().value_type;
+    if value_type == ValueType::AutoColor && value.trim().eq_ignore_ascii_case("auto") {
+        return Some("auto".to_string());
+    }
+    if matches!(value_type, ValueType::Color | ValueType::AutoColor) {
+        return value
+            .parse::<values::SpecifiedColor>()
+            .ok()
+            .map(|specified| specified.to_string());
+    }
+    if value_type == ValueType::ImageList {
+        return value
+            .parse::<values::CommaList<values::Image<values::SpecifiedColor>>>()
+            .ok()
+            .map(|specified| specified.to_string());
+    }
+    if matches!(property, PropertyId::BoxShadow | PropertyId::TextShadow) {
+        return values::specified_shadows(value, property == PropertyId::BoxShadow);
+    }
+    PropertyValue::parse(property, value)
+        .ok()
+        .map(|parsed| parsed.to_css_string())
 }
 
 pub fn canonicalize_specified_value(name: &str, value: &str) -> Option<String> {
@@ -80,7 +77,8 @@ fn has_specified_text(shorthand: ShorthandId) -> bool {
     shorthand.metadata().form.is_some()
         || matches!(
             shorthand,
-            ShorthandId::Columns
+            ShorthandId::All
+                | ShorthandId::Columns
                 | ShorthandId::Flex
                 | ShorthandId::FlexFlow
                 | ShorthandId::GridRow
@@ -140,14 +138,13 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
         return InlineShorthandExpansion::Invalid;
     }
 
-    let css_wide = value.trim().to_ascii_lowercase();
-    if matches!(css_wide.as_str(), "initial" | "inherit" | "unset") {
+    if let Some(keyword) = WideKeyword::parse(value) {
         return InlineShorthandExpansion::Expanded(
             longhand_names
                 .iter()
                 .map(|&longhand_name| InlineShorthandComponent {
                     name: longhand_name,
-                    value: css_wide.clone(),
+                    value: keyword.as_str().to_owned(),
                 })
                 .collect(),
         );
@@ -170,13 +167,10 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
         if declaration.property.metadata().name != *longhand_name {
             return InlineShorthandExpansion::Invalid;
         }
-        let value = match &declaration.value {
-            cascade::DeclaredValue::Value(value) => value.to_css_string(),
-            cascade::DeclaredValue::Initial => "initial".to_string(),
-            cascade::DeclaredValue::Inherit => "inherit".to_string(),
-            cascade::DeclaredValue::Unset => "unset".to_string(),
-            cascade::DeclaredValue::Pending(_) => return InlineShorthandExpansion::Deferred,
+        let cascade::DeclaredValue::Value(value) = &declaration.value else {
+            return InlineShorthandExpansion::Deferred;
         };
+        let value = value.to_css_string();
         components.push(InlineShorthandComponent {
             name: longhand_name,
             value,
@@ -215,6 +209,14 @@ pub fn reconstruct_specified_shorthand(
     if components.len() != longhand_names.len() {
         return None;
     }
+    if shorthand == ShorthandId::All {
+        let keyword = WideKeyword::parse(&components.first()?.1)?;
+        let mut components = components.iter().zip(longhand_names);
+        let alike = components.all(|((name, value), longhand)| {
+            name == longhand && WideKeyword::parse(value) == Some(keyword)
+        });
+        return alike.then(|| keyword.as_str().to_owned());
+    }
 
     let mut values = Vec::with_capacity(longhand_names.len());
     for longhand_name in longhand_names {
@@ -228,20 +230,12 @@ pub fn reconstruct_specified_shorthand(
         values.push(canonicalize_specified_longhand(longhand_name, value)?);
     }
 
-    let css_wide = values
-        .first()
-        .filter(|value| matches!(value.as_str(), "initial" | "inherit" | "unset"));
-    if let Some(keyword) = css_wide {
+    if values.iter().any(|value| WideKeyword::parse(value).is_some()) {
+        let keyword = values.first()?;
         return values
             .iter()
             .all(|value| value == keyword)
             .then(|| keyword.clone());
-    }
-    if values
-        .iter()
-        .any(|value| matches!(value.as_str(), "initial" | "inherit" | "unset"))
-    {
-        return None;
     }
 
     if let Some(form) = shorthand.metadata().form {
@@ -324,6 +318,9 @@ pub fn reconstruct_specified_shorthand(
 }
 
 pub fn computed_shorthand(name: &str, computed: &ComputedValues) -> Option<String> {
+    if ShorthandId::from_css_name(name) == Some(ShorthandId::All) {
+        return None;
+    }
     let components = specified_shorthand_longhands(name)?
         .into_iter()
         .map(|longhand| {

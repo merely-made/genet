@@ -2,8 +2,8 @@ use std::{error::Error, fmt, sync::Arc};
 
 use super::container::{ContainerQuery, ContainerSnapshot};
 use crate::cascade::{
-    CascadeLayer, DeclarationBlock, MatchedCustomDeclaration, MatchedDeclaration, Origin,
-    Specificity, parse_declaration_block,
+    CascadeLayer, DECLARATIONS_IN_RULE, DeclarationBlock, MatchedCustomDeclaration,
+    MatchedDeclaration, Origin, Specificity, parse_declaration_block,
 };
 use crate::css_comments::CommentMap;
 use crate::media::{Device, MediaQueryList};
@@ -311,10 +311,7 @@ impl StyleRule {
                 origin: self.origin,
                 layer: self.layer,
                 specificity,
-                source_order: self
-                    .source_order
-                    .saturating_mul(65_536)
-                    .saturating_add(index as u64),
+                source_order: self.order_of(index),
                 source_url: None,
                 occurrence: None,
             })
@@ -394,12 +391,16 @@ impl StyleRule {
                 origin: self.origin,
                 layer: self.layer,
                 specificity,
-                source_order: self
-                    .source_order
-                    .saturating_mul(65_536)
-                    .saturating_add(index as u64),
+                source_order: self.order_of(index),
             })
             .collect()
+    }
+
+    fn order_of(&self, declaration: usize) -> u64 {
+        let within = (declaration as u64).min(DECLARATIONS_IN_RULE - 1);
+        self.source_order
+            .saturating_mul(DECLARATIONS_IN_RULE)
+            .saturating_add(within)
     }
 
     fn matching_specificity<E>(

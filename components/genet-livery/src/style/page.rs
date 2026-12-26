@@ -253,7 +253,7 @@ where
                 .map(|(index, declaration)| MatchedDeclaration {
                     declaration,
                     origin: Origin::Author,
-                    layer: CascadeLayer::Unlayered,
+                    layer: CascadeLayer::Attached,
                     specificity: Specificity::INLINE,
                     source_order: inline_order.saturating_add(index as u64),
                     source_url: style_set.document_base_url.clone(),
@@ -275,7 +275,7 @@ where
                 .map(|(index, declaration)| MatchedCustomDeclaration {
                     declaration,
                     origin: Origin::Author,
-                    layer: CascadeLayer::Unlayered,
+                    layer: CascadeLayer::Attached,
                     specificity: Specificity::INLINE,
                     source_order: inline_order.saturating_add(index as u64),
                 }),

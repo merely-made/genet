@@ -3,6 +3,7 @@ use std::fmt;
 use cssparser::{Parser, Token};
 
 use super::{LengthPercentage, ParseError};
+use crate::values::read::is_custom_ident;
 
 mod areas;
 mod interpolation;
@@ -39,21 +40,8 @@ pub(super) fn parse_whole<T>(
         .map_err(|_| ParseError::expected(expected))
 }
 
-const CSS_WIDE: [&str; 6] = [
-    "initial",
-    "inherit",
-    "unset",
-    "default",
-    "revert",
-    "revert-layer",
-];
-
 pub(super) fn custom_ident(name: &str, excluded: &[&str]) -> Option<GridIdent> {
-    let reserved = CSS_WIDE
-        .iter()
-        .chain(excluded)
-        .any(|keyword| name.eq_ignore_ascii_case(keyword));
-    (!reserved).then(|| name.into())
+    is_custom_ident(name, excluded).then(|| name.into())
 }
 
 pub(super) fn write_ident(formatter: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {

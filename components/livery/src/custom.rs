@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::cascade::ParsedTexts;
+use crate::cascade::{ParsedTexts, Rollback, WideKeyword};
 
 #[derive(Clone, Default)]
 pub struct CustomProperties(Option<Arc<Shared>>);
@@ -66,6 +66,18 @@ pub enum CustomDeclaredValue {
     Initial,
     Inherit,
     Unset,
+    Revert(Rollback),
+}
+
+impl From<WideKeyword> for CustomDeclaredValue {
+    fn from(keyword: WideKeyword) -> Self {
+        match keyword {
+            WideKeyword::Initial => Self::Initial,
+            WideKeyword::Inherit => Self::Inherit,
+            WideKeyword::Unset => Self::Unset,
+            WideKeyword::Revert(how) => Self::Revert(how),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -245,25 +257,29 @@ fn split_var_arguments(arguments: &str) -> (&str, Option<&str>) {
     (arguments, None)
 }
 
+/// `behind` gives the declaration that a name falls back to when `revert` or one of its relatives
+/// takes its present one out.
 pub(crate) fn resolve_custom_map<'a>(
     parent: Option<&CustomProperties>,
     winners: impl IntoIterator<Item = (&'a str, &'a CustomDeclaredValue)>,
+    behind: &mut dyn FnMut(&'a str, Rollback) -> Option<&'a CustomDeclaredValue>,
 ) -> CustomProperties {
     let mut names = Names {
         inherited: parent.cloned().unwrap_or_default(),
         declared: BTreeMap::new(),
         settled: BTreeMap::new(),
         open: Vec::new(),
+        behind,
     };
     for (name, value) in winners {
-        match value {
-            CustomDeclaredValue::Value(raw) => {
+        match names.stated(name, Some(value)) {
+            Stated::Text(raw) => {
                 names.declared.insert(name, raw);
             },
-            CustomDeclaredValue::Initial => {
+            Stated::Nothing => {
                 names.settled.insert(name, None);
             },
-            CustomDeclaredValue::Inherit | CustomDeclaredValue::Unset => {},
+            Stated::Inherited => {},
         }
     }
     while let Some((name, raw)) = names.declared.pop_first() {
@@ -288,14 +304,38 @@ pub(crate) fn resolve_custom_map<'a>(
     values.into()
 }
 
-struct Names<'a> {
+struct Names<'a, 'b> {
     inherited: CustomProperties,
     declared: BTreeMap<&'a str, &'a str>,
     settled: BTreeMap<&'a str, Option<Cow<'a, str>>>,
     open: Vec<&'a str>,
+    behind: &'b mut dyn FnMut(&'a str, Rollback) -> Option<&'a CustomDeclaredValue>,
 }
 
-impl<'a> Names<'a> {
+enum Stated<'a> {
+    Text(&'a str),
+    Inherited,
+    Nothing,
+}
+
+impl<'a> Names<'a, '_> {
+    fn stated(
+        &mut self,
+        name: &'a str,
+        mut value: Option<&'a CustomDeclaredValue>,
+    ) -> Stated<'a> {
+        loop {
+            match value {
+                Some(CustomDeclaredValue::Value(raw)) => return Stated::Text(raw),
+                Some(CustomDeclaredValue::Initial) => return Stated::Nothing,
+                Some(CustomDeclaredValue::Inherit | CustomDeclaredValue::Unset) | None => {
+                    return Stated::Inherited;
+                },
+                Some(CustomDeclaredValue::Revert(how)) => value = (self.behind)(name, *how),
+            }
+        }
+    }
+
     fn look_up(&mut self, name: &str) -> Option<String> {
         if let Some(settled) = self.settled.get(name) {
             return settled.as_deref().map(str::to_owned);
@@ -311,18 +351,34 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn settle(&mut self, name: &'a str, raw: &'a str) -> Option<&str> {
-        let value = if self.open.len() >= REFERENCE_DEPTH_LIMIT {
-            None
-        } else if !contains_var(raw) {
-            Some(Cow::Borrowed(raw))
-        } else {
+    fn settle(&mut self, name: &'a str, mut raw: &'a str) -> Option<&str> {
+        let value = loop {
+            if self.open.len() >= REFERENCE_DEPTH_LIMIT {
+                break None;
+            }
+            if !contains_var(raw) {
+                break Some(Cow::Borrowed(raw));
+            }
             self.open.push(name);
             let mut budget = SUBSTITUTION_BUDGET;
             let mut look_up = |reference: &str| self.look_up(reference);
             let value = substitute_with(raw, &mut look_up, &mut budget);
             self.open.pop();
-            value.ok().map(Cow::Owned)
+            let Ok(value) = value else { break None };
+            let stated = match WideKeyword::parse(&value) {
+                None => break Some(Cow::Owned(value)),
+                Some(WideKeyword::Initial) => Stated::Nothing,
+                Some(WideKeyword::Inherit | WideKeyword::Unset) => Stated::Inherited,
+                Some(WideKeyword::Revert(how)) => {
+                    let behind = (self.behind)(name, how);
+                    self.stated(name, behind)
+                },
+            };
+            match stated {
+                Stated::Text(behind) => raw = behind,
+                Stated::Inherited => break self.inherited.get(name).cloned().map(Cow::Owned),
+                Stated::Nothing => break None,
+            }
         };
         self.settled.entry(name).or_insert(value).as_deref()
     }
@@ -342,6 +398,13 @@ mod tests {
         CustomDeclaredValue::Value(text.to_owned())
     }
 
+    fn resolve(
+        parent: Option<&CustomProperties>,
+        winners: Vec<(&str, &CustomDeclaredValue)>,
+    ) -> CustomProperties {
+        resolve_custom_map(parent, winners, &mut |_, _| None)
+    }
+
     fn is_shared(one: &CustomProperties, other: &CustomProperties) -> bool {
         Arc::ptr_eq(one.0.as_ref().unwrap(), other.0.as_ref().unwrap())
     }
@@ -352,7 +415,7 @@ mod tests {
             ("--gap", value("4px")),
             ("--wide", value("calc(2 * var(--gap))")),
         ];
-        let parent = resolve_custom_map(None, declared(&root));
+        let parent = resolve(None, declared(&root));
         assert_eq!(parent["--wide"], "calc(2 * 4px)");
         for same in [
             vec![],
@@ -362,10 +425,10 @@ mod tests {
                 ("--none", CustomDeclaredValue::Initial),
             ]),
         ] {
-            assert!(is_shared(&resolve_custom_map(Some(&parent), same), &parent));
+            assert!(is_shared(&resolve(Some(&parent), same), &parent));
         }
         let own = [("--gap", value("5px"))];
-        let child = resolve_custom_map(Some(&parent), declared(&own));
+        let child = resolve(Some(&parent), declared(&own));
         assert_eq!(
             (&*child["--gap"], &*child["--wide"]),
             ("5px", "calc(2 * 4px)")
@@ -381,7 +444,7 @@ mod tests {
             ("--two", value("var(--one, 2px)")),
             ("--out", value("var(--one, 3px)")),
         ];
-        let resolved = resolve_custom_map(None, declared(&circle));
+        let resolved = resolve(None, declared(&circle));
         assert_eq!(resolved.keys().collect::<Vec<_>>(), ["--out"]);
         assert_eq!(resolved["--out"], "3px");
     }

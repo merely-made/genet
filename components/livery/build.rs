@@ -34,7 +34,10 @@ struct Shorthand {
     css_name: Option<String>,
     #[serde(default)]
     aliases: Vec<String>,
+    #[serde(default)]
     longhands: Vec<String>,
+    /// In place of a list: every property but these.
+    all_but: Option<Vec<String>>,
     #[serde(default)]
     form: Option<String>,
     grammar: String,
@@ -872,6 +875,32 @@ fn validate(db: &Database) {
     }
 }
 
+fn list_all_longhands(db: &mut Database) {
+    let missing = db.unimplemented.iter().map(|entry| entry.name.as_str());
+    let known = db.property.iter().map(|property| property.name.as_str());
+    let known: BTreeSet<&str> = known.chain(missing).collect();
+    for (key, shorthand) in &mut db.shorthands {
+        let Some(left_out) = &shorthand.all_but else {
+            continue;
+        };
+        assert!(
+            shorthand.longhands.is_empty(),
+            "{key} has both longhands and all_but"
+        );
+        for name in left_out {
+            assert!(
+                known.contains(name.as_str()),
+                "{key} leaves out missing property {name}"
+            );
+        }
+        let names = db.property.iter().map(|property| &property.name);
+        shorthand.longhands = names
+            .filter(|name| !left_out.contains(name))
+            .cloned()
+            .collect();
+    }
+}
+
 fn shorthand_name((key, shorthand): (&String, &Shorthand)) -> String {
     let name = shorthand.css_name.clone();
     name.unwrap_or_else(|| key.replace('_', "-"))
@@ -1520,7 +1549,8 @@ fn main() {
     println!("cargo:rerun-if-changed={}", database_path.display());
 
     let source = fs::read_to_string(&database_path).expect("read properties.toml");
-    let database: Database = toml::from_str(&source).expect("parse properties.toml");
+    let mut database: Database = toml::from_str(&source).expect("parse properties.toml");
+    list_all_longhands(&mut database);
     validate(&database);
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());

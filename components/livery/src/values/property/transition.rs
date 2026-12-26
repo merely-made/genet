@@ -1,7 +1,7 @@
 use cssparser::Parser;
 
 use super::*;
-use crate::values::read::{component, named, take, whole};
+use crate::values::read::{component, is_custom_ident, named, take, whole};
 use crate::values::{CommaList, Direction, WritingMode};
 use crate::{PropertyId, ShorthandId};
 
@@ -54,22 +54,13 @@ impl TransitionProperty {
 
 impl TransitionTarget {
     pub(crate) fn named(name: &str) -> Option<Self> {
-        const RESERVED: [&str; 7] = [
-            "none",
-            "default",
-            "inherit",
-            "initial",
-            "unset",
-            "revert",
-            "revert-layer",
-        ];
         if name.starts_with("--") {
             return Some(Self::Unknown(name.into()));
         }
-        let lower = name.to_ascii_lowercase();
-        if RESERVED.contains(&lower.as_str()) {
+        if !is_custom_ident(name, &["none"]) {
             return None;
         }
+        let lower = name.to_ascii_lowercase();
         Some(if lower == "all" {
             Self::All
         } else if let Some(property) = PropertyId::from_css_name(&lower) {

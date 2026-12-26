@@ -236,13 +236,14 @@ pub(crate) fn length_px(value: f32, unit: &str, base: FontBase) -> Option<f64> {
     )
 }
 
-const WIDE_KEYWORDS: [&str; 6] = [
+const WIDE_KEYWORDS: [&str; 7] = [
     "inherit",
     "initial",
     "unset",
     "default",
     "revert",
     "revert-layer",
+    "revert-rule",
 ];
 
 fn parse_families(input: &mut Parser<'_>) -> Option<String> {

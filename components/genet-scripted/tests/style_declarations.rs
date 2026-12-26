@@ -264,6 +264,86 @@ fn a_rules_style_works_the_same_way<E: ScriptEngine>() {
     );
 }
 
+fn all_stands_for_every_property_but_the_direction<E: ScriptEngine>() {
+    let script = "
+        style.cssText = 'width: 100px; --a: a; all: inherit; --b: b; height: inherit';
+        console.log([style.cssText, style.all, style.width, style.margin].join('|'));
+        style.cssText = 'direction: ltr; all: inherit; unicode-bidi: plaintext';
+        console.log(style.cssText);
+        style.cssText = 'cursor: pointer; color: red; all: initial';
+        console.log(style.cssText);
+        style.color = 'red';
+        console.log(['[' + style.all + ']', style.width, style.color, computed.color].join('|'));
+        style.color = 'initial';
+        console.log(style.cssText);
+        style.setProperty('all', 'unset', 'important');
+        style.setProperty('all', 'red');
+        console.log(style.cssText + style.getPropertyPriority('all'));
+        style.cssText = 'cursor: pointer; --a: 1; direction: rtl; all: initial; color: red';
+        console.log(['[' + style.removeProperty('all') + ']', style.cssText].join('|'));
+        style.cssText = 'color: red !important; all: initial; margin-top: 1px';
+        console.log([style.color, style.font, style.marginTop, '[' + style.margin + ']'].join('|'));
+        style.cssText = 'all: var(--all)';
+        console.log([style.all, '[' + style.width + ']', style.cssText].join('|'));
+        style.color = 'red';
+        console.log(style.cssText);
+        console.log([CSS.supports('all', 'revert-rule'), CSS.supports('all', 'red'), 'all' in style,
+            '[' + computed.all + ']'].join('|'));
+    ";
+    assert_eq!(
+        console::<E>(script),
+        [
+            "--a: a; all: inherit; --b: b;|inherit|inherit|inherit",
+            "direction: ltr; all: inherit; unicode-bidi: plaintext;",
+            "all: initial;",
+            "[]|initial|red|rgb(255, 0, 0)",
+            "all: initial;",
+            "all: unset !important;important",
+            "[]|--a: 1; direction: rtl;",
+            "red|initial|1px|[]",
+            "var(--all)|[]|all: var(--all);",
+            "all: var(--all); color: red;",
+            "true|false|true|[]",
+        ]
+    );
+}
+
+fn a_value_can_go_back_to_what_lies_below<E: ScriptEngine>() {
+    let script = "
+        const rule = document.styleSheets[0].cssRules[0];
+        const margins = values => values.map(value => {
+            style.margin = value;
+            return computed.margin;
+        }).join('|');
+        console.log(margins(['3px', 'initial', 'revert-layer', 'revert-rule', 'revert',
+            'var(--none, revert)', 'var(--none, revert-layer)']));
+        style.setProperty('margin', 'revert-layer', 'important');
+        rule.style.setProperty('margin', '5px', 'important');
+        console.log(computed.margin);
+        rule.style.margin = 'revert';
+        console.log(rule.cssText + '|' + computed.margin);
+        const all = values => values.map(value => {
+            style.all = value;
+            return computed.display + ' ' + computed.margin;
+        }).join('|');
+        rule.style.cssText = 'margin: 0; display: flex';
+        console.log(all(['initial', 'revert-layer', 'revert']));
+        style.cssText = '--a: revert-layer; --b: initial';
+        rule.style.cssText = '--a: 1; --b: 2; --c: 3';
+        console.log(['--a', '--b', '--c'].map(name => computed.getPropertyValue(name)).join('|'));
+    ";
+    assert_eq!(
+        console::<E>(script),
+        [
+            "3px|0px|0px|0px|16px 0px|16px 0px|0px",
+            "5px",
+            "p { margin: revert; }|16px 0px",
+            "inline 0px|flex 0px|block 16px 0px",
+            "1||3",
+        ]
+    );
+}
+
 macro_rules! on_both_engines {
     ($($test:ident),+ $(,)?) => {
         mod bole {
@@ -292,4 +372,6 @@ on_both_engines!(
     a_computed_style_lists_every_longhand_and_refuses_changes,
     what_names_no_pseudo_element_has_no_style,
     a_rules_style_works_the_same_way,
+    all_stands_for_every_property_but_the_direction,
+    a_value_can_go_back_to_what_lies_below,
 );

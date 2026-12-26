@@ -25,6 +25,7 @@ pub fn keyframe_value(
         DeclaredValue::Inherit => parent.unwrap_or(initial),
         DeclaredValue::Unset if target.metadata().inherited => parent.unwrap_or(initial),
         DeclaredValue::Unset | DeclaredValue::Initial | DeclaredValue::Pending(_) => initial,
+        DeclaredValue::Revert(_) => style,
     };
     (target, source.get(target))
 }

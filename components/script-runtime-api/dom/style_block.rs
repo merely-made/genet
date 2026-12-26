@@ -55,6 +55,13 @@ static SIDES: LazyLock<HashMap<&'static str, Side>> = LazyLock::new(|| {
 static ALIASES: LazyLock<HashMap<&'static str, &'static str>> =
     LazyLock::new(|| livery::PROPERTY_ALIASES.iter().copied().collect());
 
+/// The properties without an implementation. `all` stands for them too, but gives them no row.
+static ONLY_WRITTEN: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    let names = livery::UNIMPLEMENTED_LONGHANDS.iter();
+    let names = names.map(|property| property.name);
+    names.filter(|name| *name != "unicode-bidi").collect()
+});
+
 fn opposed(one: Option<Side>, other: Option<Side>) -> bool {
     one.zip(other)
         .is_some_and(|(one, other)| one.0 == other.0 && one.1 != other.1)
@@ -158,7 +165,13 @@ impl Rules {
         for read in livery::cascade::parse_cssom_declarations(text) {
             let name = ALIASES.get(read.name.as_str()).copied();
             let name = name.unwrap_or(&read.name);
-            for next in self.declared(name, &read.value, read.important) {
+            let declared = self.declared(name, &read.value, read.important);
+            if name == "all" && !declared.is_empty() {
+                rows.retain(|row| {
+                    row.important && !read.important || !ONLY_WRITTEN.contains(row.name.as_str())
+                });
+            }
+            for next in declared {
                 if let Some(at) = find(&rows, &next.name) {
                     if rows[at].important && !next.important {
                         continue;
@@ -205,8 +218,11 @@ impl Rules {
 
     fn remove(&self, rows: &mut Vec<Row>, name: &str) -> bool {
         let before = rows.len();
-        let names = self.parts(name).collect::<Vec<_>>();
-        rows.retain(|row| row.name != name && !names.contains(&row.name.as_str()));
+        let mut names = self.parts(name).collect::<HashSet<_>>();
+        if name == "all" {
+            names.extend(ONLY_WRITTEN.iter());
+        }
+        rows.retain(|row| row.name != name && !names.contains(row.name.as_str()));
         rows.len() != before
     }
 
@@ -285,6 +301,7 @@ impl Rules {
             texts: Vec::new(),
         };
         let place = |part: &str| places.get(part).copied();
+        let mut tried = HashSet::new();
         for row in rows {
             if writer.done.contains(row.name.as_str()) {
                 continue;
@@ -297,6 +314,7 @@ impl Rules {
             let whole = self.shorthands.holding(&row.name).iter();
             let whole = whole.map(|shorthand| (shorthand, &self.shorthands.parts[shorthand]));
             let whole = whole
+                .filter(|(shorthand, _)| tried.insert(shorthand.as_str()))
                 .filter(|(_, parts)| !parts.iter().any(|part| writer.done.contains(part.as_str())))
                 .find_map(|(shorthand, parts)| {
                     let value = self.shorthand_value(rows, &place, shorthand, true)?;
@@ -444,7 +462,12 @@ impl<E: ScriptEngine> NativeFn<E> for Change {
             rules.remove(&mut rows, &name)
         } else {
             let declared = rules.declared(&name, &value, !priority.is_empty());
-            Rules::set(&mut rows, declared)
+            let before = rows.len();
+            if name == "all" && !declared.is_empty() {
+                rows.retain(|row| !ONLY_WRITTEN.contains(row.name.as_str()));
+            }
+            let fewer = rows.len() < before;
+            Rules::set(&mut rows, declared) || fewer
         };
         if !changed {
             return cx.make_string("");

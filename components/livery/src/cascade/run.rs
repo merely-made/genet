@@ -1,11 +1,15 @@
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use super::pending::resolve_pending;
 use super::{
     ColorComputeContext, DeclaredValue, MatchedCustomDeclaration, MatchedDeclaration, Priority,
+    RolledBack,
 };
 use crate::custom::{CustomDeclaredValue, CustomProperties, resolve_custom_map};
-use crate::values::{ComputedColor, Overflow, SystemColor, UsedColorContext};
+use crate::values::{
+    ComputedColor, Direction, Overflow, SystemColor, UsedColorContext, WritingMode,
+};
 use crate::{ComputedValues, PropertyId, PropertySet, PropertyValue};
 
 pub fn cascade_reporting_inheritance(
@@ -27,18 +31,12 @@ pub fn cascade_reporting_inheritance(
     };
     for property in [PropertyId::WritingMode, PropertyId::Direction] {
         if winners.declared.contains(property) {
-            style.apply(property, winners.of(property));
+            style.apply(property, &winners);
         }
     }
-    let (writing_mode, direction) = (style.computed.writing_mode, style.computed.direction);
+    winners.offer_logical(style.computed.writing_mode, style.computed.direction);
     for property in winners.declared.iter() {
-        let physical = property.to_physical(writing_mode, direction);
-        if physical != property {
-            winners.offer(physical, winners.positions[property as usize]);
-        }
-    }
-    for property in winners.declared.iter() {
-        style.apply(property, winners.of(property));
+        style.apply(property, &winners);
     }
     let Style {
         mut computed,
@@ -58,13 +56,7 @@ fn custom_properties(
 ) -> CustomProperties {
     let mut winners: BTreeMap<&str, (Priority, &CustomDeclaredValue)> = BTreeMap::new();
     for matched in declarations {
-        let priority = Priority::from_parts(
-            matched.declaration.important,
-            matched.origin,
-            matched.layer,
-            matched.specificity,
-            matched.source_order,
-        );
+        let priority = Priority::of_custom(matched);
         let offered = (priority, &matched.declaration.value);
         let held = winners.entry(&matched.declaration.name).or_insert(offered);
         if priority >= held.0 {
@@ -72,13 +64,30 @@ fn custom_properties(
         }
     }
     let winners = winners.into_iter().map(|(name, (_, value))| (name, value));
-    resolve_custom_map(parent, winners)
+    let first = |name: &str, gone: &RolledBack| {
+        let candidates = declarations
+            .iter()
+            .filter(|matched| matched.declaration.name == name)
+            .map(|matched| (Priority::of_custom(matched), &matched.declaration.value));
+        gone.first_left(candidates)
+    };
+    let mut gone: BTreeMap<&str, RolledBack> = BTreeMap::new();
+    resolve_custom_map(parent, winners, &mut |name, how| {
+        let gone = gone.entry(name).or_default();
+        let (current, _) = first(name, gone)?;
+        gone.take_out(&current, how);
+        first(name, gone).map(|(_, value)| value)
+    })
 }
 
 struct Winners<'a> {
     declarations: &'a [MatchedDeclaration],
     positions: [usize; PropertyId::ALL.len()],
     declared: PropertySet,
+    writing_mode: WritingMode,
+    direction: Direction,
+    /// The position of every declaration beside its physical property, for `revert`.
+    sorted: OnceCell<Vec<(PropertyId, usize)>>,
 }
 
 impl<'a> Winners<'a> {
@@ -87,6 +96,9 @@ impl<'a> Winners<'a> {
             declarations,
             positions: [0; PropertyId::ALL.len()],
             declared: PropertySet::default(),
+            writing_mode: WritingMode::HorizontalTb,
+            direction: Direction::Ltr,
+            sorted: OnceCell::new(),
         };
         for (position, matched) in declarations.iter().enumerate() {
             winners.offer(matched.declaration.property, position);
@@ -103,8 +115,43 @@ impl<'a> Winners<'a> {
         }
     }
 
+    fn offer_logical(&mut self, writing_mode: WritingMode, direction: Direction) {
+        (self.writing_mode, self.direction) = (writing_mode, direction);
+        self.sorted = OnceCell::new();
+        for property in self.declared.iter() {
+            let physical = self.physical(property);
+            if physical != property {
+                self.offer(physical, self.positions[property as usize]);
+            }
+        }
+    }
+
+    fn physical(&self, property: PropertyId) -> PropertyId {
+        property.to_physical(self.writing_mode, self.direction)
+    }
+
     fn of(&self, property: PropertyId) -> &'a MatchedDeclaration {
         &self.declarations[self.positions[property as usize]]
+    }
+
+    /// The winner among what is left for a property and its logical forms.
+    fn behind(&self, property: PropertyId, gone: &RolledBack) -> Option<&'a MatchedDeclaration> {
+        let property = self.physical(property);
+        let sorted = self.sorted.get_or_init(|| {
+            let declared = self.declarations.iter().zip(0..);
+            let mut sorted: Vec<_> = declared
+                .map(|(matched, position)| (self.physical(matched.declaration.property), position))
+                .collect();
+            sorted.sort_unstable();
+            sorted
+        });
+        let first = sorted.partition_point(|(other, _)| *other < property);
+        let candidates = sorted[first..]
+            .iter()
+            .take_while(|(other, _)| *other == property)
+            .map(|(_, position)| &self.declarations[*position])
+            .map(|matched| (Priority::new(matched), matched));
+        gone.first_left(candidates).map(|(_, matched)| matched)
     }
 }
 
@@ -117,15 +164,27 @@ struct Style<'a, F> {
 }
 
 impl<F: Fn(&str, Option<&str>) -> String> Style<'_, F> {
-    fn apply(&mut self, target: PropertyId, matched: &MatchedDeclaration) {
+    fn apply(&mut self, target: PropertyId, winners: &Winners<'_>) {
         let initial = ComputedValues::initial();
-        let resolved;
-        let value = match &matched.declaration.value {
-            DeclaredValue::Pending(pending) => {
-                resolved = resolve_pending(pending, matched.declaration.property, self.custom);
-                &resolved
-            },
-            value => value,
+        let mut matched = winners.of(target);
+        let mut gone = RolledBack::default();
+        let mut resolved;
+        let value = loop {
+            let value = match &matched.declaration.value {
+                DeclaredValue::Pending(pending) => {
+                    resolved = resolve_pending(pending, matched.declaration.property, self.custom);
+                    &resolved
+                },
+                value => value,
+            };
+            let DeclaredValue::Revert(how) = value else {
+                break value;
+            };
+            gone.take_out(&Priority::new(matched), *how);
+            match winners.behind(target, &gone) {
+                Some(behind) => matched = behind,
+                None => return,
+            }
         };
         let source = match value {
             DeclaredValue::Value(value) => {
@@ -148,7 +207,9 @@ impl<F: Fn(&str, Option<&str>) -> String> Style<'_, F> {
             },
             DeclaredValue::Unset if target.metadata().inherited => self.parent.unwrap_or(initial),
             DeclaredValue::Unset => initial,
-            DeclaredValue::Pending(_) => unreachable!("pending values resolve above"),
+            DeclaredValue::Revert(_) | DeclaredValue::Pending(_) => {
+                unreachable!("the loop above settles both")
+            },
         };
         self.computed.copy_property_from(target, source);
     }

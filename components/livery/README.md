@@ -63,7 +63,10 @@ declarations that match it, in one run:
 4. Each winner sets its property: to a value, to the initial or the parent's value, or to a
    text with `var()` in it, which is put together and parsed at this point. Parsed texts
    stay with the custom property map, so elements that share a map parse a text once.
-5. Colours are computed last, `color` before the others, and then the two overflow values.
+5. When a winner says `revert`, `revert-layer` or `revert-rule`, or its text turns out to
+   say so, the run looks for the strongest declaration of that property outside the origin,
+   the layer or the rule. That one can roll back in turn.
+6. Colours are computed last, `color` before the others, and then the two overflow values.
 
 It returns the style, the custom properties, and the set of properties that came from the
 parent. Restyling uses that set to see which changes reach an element's children.

@@ -56,16 +56,26 @@ pub enum DeclaredValue {
     Initial,
     Inherit,
     Unset,
+    Revert(Rollback),
     Pending(PendingSubstitution),
+}
+
+impl From<WideKeyword> for DeclaredValue {
+    fn from(keyword: WideKeyword) -> Self {
+        match keyword {
+            WideKeyword::Initial => Self::Initial,
+            WideKeyword::Inherit => Self::Inherit,
+            WideKeyword::Unset => Self::Unset,
+            WideKeyword::Revert(how) => Self::Revert(how),
+        }
+    }
 }
 
 impl DeclaredValue {
     fn parse(property: PropertyId, input: &str) -> Result<Self, crate::values::ParseError> {
-        match input.trim().to_ascii_lowercase().as_str() {
-            "initial" => Ok(Self::Initial),
-            "inherit" => Ok(Self::Inherit),
-            "unset" => Ok(Self::Unset),
-            _ => PropertyValue::parse(property, input).map(Self::Value),
+        match WideKeyword::parse(input) {
+            Some(keyword) => Ok(keyword.into()),
+            None => PropertyValue::parse(property, input).map(Self::Value),
         }
     }
 }
@@ -574,16 +584,16 @@ fn expand_typed_shorthand(
         }));
 }
 
-fn expand_css_wide_shorthand(
+fn expand_wide_keyword(
     block: &mut DeclarationBlock,
     shorthand: ShorthandId,
-    keyword: &str,
+    keyword: WideKeyword,
     important: bool,
 ) {
     for &property in shorthand.metadata().longhands {
         block.declarations.push(Declaration {
             property,
-            value: DeclaredValue::parse(property, keyword).expect("CSS-wide keyword"),
+            value: keyword.into(),
             important,
         });
     }
@@ -623,11 +633,9 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         return;
     }
     if name.starts_with("--") {
-        let declared = match value.trim().to_ascii_lowercase().as_str() {
-            "initial" => CustomDeclaredValue::Initial,
-            "inherit" => CustomDeclaredValue::Inherit,
-            "unset" => CustomDeclaredValue::Unset,
-            _ => CustomDeclaredValue::Value(value.trim().to_owned()),
+        let declared = match WideKeyword::parse(value) {
+            Some(keyword) => keyword.into(),
+            None => CustomDeclaredValue::Value(value.trim().to_owned()),
         };
         block.custom.push(CustomDeclaration {
             name: name.to_owned(),
@@ -669,11 +677,10 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         });
         return;
     };
-    if matches!(
-        value.to_ascii_lowercase().as_str(),
-        "initial" | "inherit" | "unset"
-    ) {
-        expand_css_wide_shorthand(block, shorthand, value, important);
+    if let Some(keyword) = WideKeyword::parse(value) {
+        expand_wide_keyword(block, shorthand, keyword, important);
+    } else if shorthand == ShorthandId::All {
+        invalid_shorthand(block, shorthand, value);
     } else if shorthand.metadata().form.is_some() {
         expand_form(block, shorthand, value, important);
     } else if shorthand == ShorthandId::ListStyle {
@@ -725,11 +732,17 @@ pub enum Origin {
     Author,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+/// Where a declaration stands among the layers of its origin, in the order of normal declarations.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CascadeLayer {
     Layer(u32),
     Unlayered,
+    /// The style attribute of the element.
+    Attached,
 }
+
+/// The number of declarations that the source order leaves room for in each rule.
+pub const DECLARATIONS_IN_RULE: u64 = 1 << 16;
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Specificity(pub u32);
@@ -746,6 +759,7 @@ mod font;
 mod keyframe;
 mod outline;
 mod pending;
+mod rollback;
 mod run;
 mod transition;
 pub use explanation::{
@@ -755,6 +769,8 @@ pub use explanation::{
 pub use keyframe::keyframe_value;
 pub(crate) use outline::outline_parts;
 pub(crate) use pending::ParsedTexts;
+use rollback::RolledBack;
+pub use rollback::{Rollback, WideKeyword};
 pub use run::cascade_reporting_inheritance;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -770,31 +786,36 @@ pub struct MatchedDeclaration {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Priority {
-    cascade_level: u8,
-    layer: u32,
+    important: bool,
+    origin: Origin,
+    layer: CascadeLayer,
     specificity: Specificity,
     source_order: u64,
 }
 
 impl Priority {
-    fn new(declaration: &MatchedDeclaration) -> Self {
-        Self::from_parts(
-            declaration.declaration.important,
-            declaration.origin,
-            declaration.layer,
-            declaration.specificity,
-            declaration.source_order,
-        )
+    fn new(matched: &MatchedDeclaration) -> Self {
+        Self {
+            important: matched.declaration.important,
+            origin: matched.origin,
+            layer: matched.layer,
+            specificity: matched.specificity,
+            source_order: matched.source_order,
+        }
     }
 
-    fn from_parts(
-        important: bool,
-        origin: Origin,
-        layer: CascadeLayer,
-        specificity: Specificity,
-        source_order: u64,
-    ) -> Self {
-        let cascade_level = match (important, origin) {
+    fn of_custom(matched: &MatchedCustomDeclaration) -> Self {
+        Self {
+            important: matched.declaration.important,
+            origin: matched.origin,
+            layer: matched.layer,
+            specificity: matched.specificity,
+            source_order: matched.source_order,
+        }
+    }
+
+    fn origin_order(&self) -> u8 {
+        match (self.important, self.origin) {
             (false, Origin::UserAgent) => 0,
             (false, Origin::User) => 1,
             (false, Origin::AuthorPresentationalHint) => 2,
@@ -803,36 +824,36 @@ impl Priority {
             (true, Origin::Author) => 4,
             (true, Origin::User) => 5,
             (true, Origin::UserAgent) => 6,
-        };
-        let layer = match (important, layer) {
-            (false, CascadeLayer::Layer(order)) => order,
-            (false, CascadeLayer::Unlayered) => u32::MAX,
-            (true, CascadeLayer::Unlayered) => 0,
-            (true, CascadeLayer::Layer(order)) => u32::MAX - order,
-        };
-        Self {
-            cascade_level,
-            layer,
-            specificity,
-            source_order,
         }
+    }
+
+    fn layer_order(&self) -> u32 {
+        match (self.important, self.layer) {
+            (_, CascadeLayer::Attached) => u32::MAX,
+            (false, CascadeLayer::Unlayered) => u32::MAX - 1,
+            (false, CascadeLayer::Layer(order)) => order,
+            (true, CascadeLayer::Unlayered) => 0,
+            (true, CascadeLayer::Layer(order)) => u32::MAX - 1 - order,
+        }
+    }
+
+    fn rule(&self) -> u64 {
+        self.source_order / DECLARATIONS_IN_RULE
+    }
+
+    fn key(&self) -> (u8, u32, Specificity, u64) {
+        (
+            self.origin_order(),
+            self.layer_order(),
+            self.specificity,
+            self.source_order,
+        )
     }
 }
 
 impl Ord for Priority {
     fn cmp(&self, other: &Self) -> Ordering {
-        (
-            self.cascade_level,
-            self.layer,
-            self.specificity,
-            self.source_order,
-        )
-            .cmp(&(
-                other.cascade_level,
-                other.layer,
-                other.specificity,
-                other.source_order,
-            ))
+        self.key().cmp(&other.key())
     }
 }
 

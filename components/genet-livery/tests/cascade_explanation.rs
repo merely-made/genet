@@ -100,7 +100,7 @@ fn shares_one_inline_shorthand_occurrence_across_var_expansion_and_keeps_inherit
                 occurrence: 12,
             })
         );
-        assert_eq!(result.candidates[1].lost_by, Some(CascadeLoss::Specificity));
+        assert_eq!(result.candidates[1].lost_by, Some(CascadeLoss::StyleAttribute));
         assert!(result.substituted.is_some());
     }
     let inherited = explain(&dom, &styles, PropertyId::Color);

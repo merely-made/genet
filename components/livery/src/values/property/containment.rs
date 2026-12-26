@@ -1,7 +1,7 @@
 use cssparser::Parser;
 
 use super::*;
-use crate::values::read::whole;
+use crate::values::read::{is_custom_ident, whole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contain(u8);
@@ -205,21 +205,8 @@ impl ContainerName {
     }
 
     pub(crate) fn read_name(parser: &mut Parser<'_>) -> Option<String> {
-        const RESERVED: [&str; 10] = [
-            "none",
-            "default",
-            "initial",
-            "inherit",
-            "unset",
-            "revert",
-            "revert-layer",
-            "and",
-            "or",
-            "not",
-        ];
         let name = parser.expect_ident().ok()?;
-        let reserved = RESERVED.iter().any(|word| name.eq_ignore_ascii_case(word));
-        (!reserved).then(|| name.to_string())
+        is_custom_ident(name, &["none", "and", "or", "not"]).then(|| name.to_string())
     }
 }
 

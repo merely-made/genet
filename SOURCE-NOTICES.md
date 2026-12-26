@@ -160,6 +160,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-wire/src/hyper.rs`
 - `components/genet-worker-process/main.rs`
 - `components/genet-worker-process/tests/shutdown.rs`
+- `components/livery/src/cascade/rollback.rs`
 - `components/livery/src/values/calc.rs`
 - `components/livery/src/values/color/alpha.rs`
 - `components/livery/src/values/color/computed.rs`
@@ -175,6 +176,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/livery/src/values/logical.rs`
 - `components/livery/src/values/transform_matrix.rs`
 - `components/livery/tests/cssom_declarations.rs`
+- `components/livery/tests/rollback.rs`
 - `components/media/audio/analyser_node.rs`
 - `components/media/audio/biquad_filter_node.rs`
 - `components/media/audio/block.rs`

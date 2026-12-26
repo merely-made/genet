@@ -3,9 +3,9 @@
 **Status (2026-12-26): in progress.** Phase 1 built: no rendering test and no script test in
 the CSS folders changed, and a resized window restyles about three times faster
 ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-24_single_cascade_plan_receipts.md)).
-Phase 2 (`@supports`) built. Phases 4 and 5 (`revert` and `all`, cascade layers) are taken: they
-are written and land in small commits. Phases 3 and 6 are open: the cascade over rules instead of
-copied declarations, and `@scope`.
+Phase 2 (`@supports`) built. Phase 4 (`all`, `revert`, `revert-layer`, `revert-rule`) built.
+Phase 5 (cascade layers) is taken: it is written and lands next. Phases 3 and 6 are open: the
+cascade over rules instead of copied declarations, and `@scope`.
 
 Turnstone's own interface is a Genet document. Laying out one of its panes from nothing spent
 21% of the time on styles, and 90% of that on the cascade itself (a profile taken on an M4 iMac,
@@ -99,11 +99,24 @@ for each property replaces the comparison of priorities for every declaration.
 
 ### Rolling back (phase 4)
 
-`revert`, `revert-layer` and `revert-rule` fit into that walk. A property whose strongest
-declaration says `revert-layer` isn't set. The run notes the level below which the property may
-be set, and goes on. The level is that of the *normal* declarations of the layer, so an important
-`revert-layer` also passes over everything between the two (CSS Cascade 5, 7.3.5). The note is
-kept for the physical property, because `height` and `block-size` roll back together.
+`revert`, `revert-layer` and `revert-rule` each take something out of the cascade of one property:
+the declarations of their origin and of those above it, their layer with everything between its
+normal and its important declarations (CSS Cascade 5, 7.3.5), or their rule. The run then asks for
+the strongest declaration that is left. That one can roll back too, so the list of what is gone
+grows until a declaration gives a value (`cascade/rollback.rs`). The list belongs to the physical
+property, because `height` and `block-size` roll back together.
+
+Only a property whose winner rolls back pays for this. The declarations are sorted by property the
+first time that happens for an element. In the walk of phase 3 the same list says which
+declarations to pass over.
+
+- **The `style` attribute has a layer of its own**, `CascadeLayer::Attached`. It stands above all
+  others for normal and for important declarations, and `revert-layer` in the attribute takes out
+  the attribute alone.
+- **`all` is a shorthand in `properties.toml`** like the others. Its `all_but` names the two
+  properties that it leaves out, and `build.rs` fills in the rest.
+- **In a frame of `@keyframes`** all three keywords give the element's own value without
+  animations. For `revert` the standard goes back to the user's styles instead.
 
 ### Layers (phase 5)
 
@@ -145,9 +158,6 @@ Phase 1 is repeated.
 
 ### Phase 4: `all` and the three keywords that roll back
 
-Taken (2026-12-26): written in the standards thread together with phase 5, and tested against
-Chrome 159 with random pages. It lands once it stands on the page look and media query work.
-
 **Done when:** `all` takes the CSS-wide keywords and is written back by `cssText`; `revert`,
 `revert-layer` and `revert-rule` work on every property, on custom properties and through
 `var()`; WPT's `css-cascade/revert-*` and `all-prop-*` tests pass, apart from those about
@@ -155,9 +165,10 @@ animations.
 
 ### Phase 5: layers
 
-Taken (2026-12-26), see phase 4. The same thread lands what scripts see of style sheets (the layer
-and import rules, `disabled`, edits of keyframes and counter styles) and `display: inline-flex`
-with the baselines of flex and grid items.
+Taken (2026-12-26): written in the standards thread, and tested against Chrome 159 with random
+pages. The same thread lands what scripts see of style sheets (the layer and import rules,
+`disabled`, edits of keyframes and counter styles) and `display: inline-flex` with the baselines
+of flex and grid items.
 
 **Done when:** both forms of `@layer` and `@import` with `layer`, `layer()`, `supports()` and
 media work, nested imports included; scripts see `CSSLayerBlockRule`, `CSSLayerStatementRule` and
@@ -173,6 +184,17 @@ Not in this plan: `@property` (151 points in tests that use it), `@starting-styl
 engine) and `@namespace`.
 
 ## Findings
+
+### 2026-12-26 rolling back
+
+- Chrome 159 leaves the standard in two chains of rollbacks, and Genet follows the standard. An
+  important `revert-rule` takes its whole rule out, so nothing later may return to the normal
+  declarations of that rule. An important `revert-layer` in the `style` attribute leaves the
+  `::part()` rules of the outer document alone.
+- `cssText` of `all: initial; color: red` lists every property, in Chrome and by CSSOM.
+  `all: var(--a); color: red` keeps both, as the other shorthands with a `var()` do in Genet.
+- `all` also removes the declarations of properties that Genet only stores for scripts, such as
+  `cursor`.
 
 ### 2026-12-25 `@supports`
 
@@ -200,6 +222,13 @@ engine) and `@namespace`.
   that set to see which changes reach an element's children, so a later rewrite has to keep it.
 
 ## Progress
+
+- **2026-12-26.** Phase 4 built: `livery/src/cascade/{rollback,run,explanation}.rs`, one
+  `WideKeyword` for every list of the CSS-wide words, and `all` in `properties.toml` and in the
+  declaration blocks of scripts. What still fails of WPT's `css-cascade/revert-*` is about
+  animations and transitions. In `all-prop-initial-xml` seven checks fail: with `all: initial` the
+  root computes to `display: inline`, because Genet turns the root into a block only while it lays
+  the page out.
 
 - **2026-12-25.** Phase 2 built: `livery/src/{at_rule,supports}.rs`, `CssRule::Supports`,
   `SelectorList::supports` in Cadency, and for scripts `CSSSupportsRule`, `CSSConditionRule` and

@@ -10,6 +10,9 @@ url = "https://www.w3.org/TR/filter-effects-1/#FilterProperty"
 [sources.filter_effects_2]
 url = "https://drafts.csswg.org/filter-effects-2/#BackdropFilterProperty"
 
+[sources.css_cascade_5]
+url = "https://www.w3.org/TR/css-cascade-5/#all-shorthand"
+
 [sources.css_color_4]
 url = "https://www.w3.org/TR/css-color-4/#propdef-color"
 
@@ -181,6 +184,12 @@ form = "sides"
 grammar = "auto | <length-percentage>, one to four values"
 seed_values = ["auto", "0 5% 10px 2em"]
 source = "css_position_3"
+
+[shorthands.all]
+all_but = ["direction", "unicode-bidi"]
+grammar = "initial | inherit | unset | revert | revert-layer | revert-rule"
+seed_values = ["initial", "revert-layer"]
+source = "css_cascade_5"
 
 [shorthands.margin]
 longhands = ["margin-top", "margin-right", "margin-bottom", "margin-left"]

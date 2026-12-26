@@ -2,7 +2,7 @@ use std::{fmt, str::FromStr};
 
 use cssparser::Parser;
 
-use super::ParseError;
+use super::{ParseError, read::is_custom_ident};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CounterOperation {
@@ -23,17 +23,7 @@ pub struct CounterInstance {
 }
 
 pub(super) fn counter_name(name: &str) -> bool {
-    ![
-        "none",
-        "initial",
-        "inherit",
-        "unset",
-        "revert",
-        "revert-layer",
-        "default",
-    ]
-    .iter()
-    .any(|keyword| name.eq_ignore_ascii_case(keyword))
+    is_custom_ident(name, &["none"])
 }
 
 fn parse_list<T>(

@@ -2,6 +2,15 @@ use std::str::FromStr;
 
 use cssparser::{Parser, Token};
 
+use crate::cascade::WideKeyword;
+
+/// Whether an identifier can be a name that authors choose: the words of all properties and
+/// `default` can't, nor can the `excluded` ones, which mean something else in this place.
+pub(crate) fn is_custom_ident(name: &str, excluded: &[&str]) -> bool {
+    let mut words = excluded.iter().chain(&["default"]);
+    WideKeyword::parse(name).is_none() && !words.any(|word| name.eq_ignore_ascii_case(word))
+}
+
 pub(crate) fn whole<T>(input: &str, read: impl FnOnce(&mut Parser<'_>) -> Option<T>) -> Option<T> {
     let mut parser = Parser::new(input);
     let value = read(&mut parser)?;

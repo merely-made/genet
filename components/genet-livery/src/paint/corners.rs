@@ -4,11 +4,11 @@ use paint_list_api::{
     BorderRadius, ClipKind, ClipSpec, LayoutPoint, LayoutRect, LayoutSize, PaintCmd,
 };
 
-use super::backgrounds::rounded_path;
+use super::backgrounds::{path_data, rounded};
 use super::{Fragment, PaintBuilder, bounds, used_font_size};
 use crate::layout::length_percentage_px;
 
-/// The used radii of a box: all of them shrink together until the corners of each side fit it.
+/// The used radii of a box.
 pub(crate) fn border_radius(style: &ComputedValues, fragment: &Fragment) -> BorderRadius {
     let corners = [
         style.border_top_left_radius,
@@ -21,12 +21,19 @@ pub(crate) fn border_radius(style: &ComputedValues, fragment: &Fragment) -> Bord
     }
     let em = used_font_size(style);
     let [width, height] = [fragment.width, fragment.height];
-    let [top_left, top_right, bottom_right, bottom_left] = corners.map(|corner| {
+    let corners = corners.map(|corner| {
         rounded_or_sharp(
             length_percentage_px(corner.horizontal, em, width),
             length_percentage_px(corner.vertical, em, height),
         )
     });
+    fitting(corners, LayoutSize::new(width, height))
+}
+
+/// All corners shrink together until those of each side fit it.
+pub(super) fn fitting(corners: [LayoutSize; 4], size: LayoutSize) -> BorderRadius {
+    let [top_left, top_right, bottom_right, bottom_left] = corners;
+    let LayoutSize { width, height, .. } = size;
     let share = [
         width / (top_left.width + top_right.width),
         width / (bottom_left.width + bottom_right.width),
@@ -84,13 +91,13 @@ pub(super) fn rounded_clip(rect: LayoutRect, radius: BorderRadius) -> ClipSpec {
 pub(super) fn drawn_clip(clip: ClipSpec) -> ClipSpec {
     match clip.kind {
         ClipKind::RoundedRect { rect, radius, .. } if !is_circular(&radius) => ClipSpec {
-            kind: ClipKind::Path(rounded_path(rect, radius)),
+            kind: ClipKind::Path(path_data(&rounded(rect, radius))),
         },
         _ => clip,
     }
 }
 
-fn is_circular(radius: &BorderRadius) -> bool {
+pub(super) fn is_circular(radius: &BorderRadius) -> bool {
     [
         radius.top_left,
         radius.top_right,

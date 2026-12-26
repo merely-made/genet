@@ -19,6 +19,7 @@ use lines::{LineIndent, break_inline_lines};
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
 pub(crate) use outlines::Letters;
+pub(crate) use shadows::{Blur, REACH};
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;

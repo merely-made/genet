@@ -183,14 +183,13 @@ pub(crate) fn drawn_path(path: &PathData) -> BezPath {
         .collect()
 }
 
-/// A rectangle with rounded corners as a path. The renderers clip only along circular corners.
-pub(crate) fn rounded_path(rect: LayoutRect, radius: BorderRadius) -> PathData {
+pub(crate) fn path_data(path: &BezPath) -> PathData {
     let mut shape = PathData::default();
-    append(&mut shape, &rounded(rect, radius));
+    append(&mut shape, path);
     shape
 }
 
-fn rounded(rect: LayoutRect, radius: BorderRadius) -> BezPath {
+pub(crate) fn rounded(rect: LayoutRect, radius: BorderRadius) -> BezPath {
     let (min, max) = (rect.min, rect.max);
     let BorderRadius {
         top_left,

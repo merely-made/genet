@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     hash::Hash,
     ops::{Deref, DerefMut},
 };
@@ -19,9 +19,8 @@ use paint_list_api::{
     ClipKind, ClipSpec, ColorF, CommonPlacement, DashPattern, DeviceIntSize, EngineId,
     ExternalTextureItem, FilterOp, FontResource, IdNamespace, ImageItem, ImageKey, ImageRendering,
     ImageResource, LayerSpec, LayoutPoint, LayoutRect, LayoutSideOffsets, LayoutSize,
-    LayoutTransform, LayoutVector2D, NormalBorder, PaintCmd, PaintList, PathCommand, PathData,
-    RectItem, ShadowItem, StrokeCap, StrokeItem, StrokeJoin, TextOptions, TextRunItem,
-    TransformKind, TransformSpec,
+    LayoutTransform, NormalBorder, PaintCmd, PaintList, PathCommand, PathData, RectItem, StrokeCap,
+    StrokeItem, StrokeJoin, TextOptions, TextRunItem, TransformKind, TransformSpec,
 };
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +56,8 @@ use table_pieces::{emit_collapsed_table_borders, emit_table_backgrounds};
 mod legacy_clip;
 mod nested_scroll;
 mod outline;
+mod shadows;
+use shadows::emit_shadow;
 mod canvas_slots;
 mod embedded;
 use embedded::record_frame_slot;
@@ -547,6 +548,8 @@ pub(crate) struct PaintBuilder<'a> {
     dots_per_pixel: f32,
     backdrop: BackdropPaint,
     outlines: Vec<PaintCmd>,
+    letters: Letters,
+    shades: BTreeMap<u32, ImageResource>,
 }
 
 impl Deref for PaintBuilder<'_> {
@@ -830,6 +833,8 @@ where
         dots_per_pixel: styles.dots_per_pixel(),
         backdrop: BackdropPaint::default(),
         outlines: Vec::new(),
+        letters: text.letters(),
+        shades: BTreeMap::new(),
     };
     let mut text_frame = fragments
         .text_frame()
@@ -857,7 +862,9 @@ where
         canvas_background_source,
         external_textures,
     );
-    list.images.extend(text_state.lines.into_pictures());
+    let shades = std::mem::take(&mut list.shades).into_values();
+    list.images
+        .extend(shades.chain(text_state.lines.into_pictures()));
     list.fonts = text.fonts_for(&text_frame).into();
     list.list
 }
@@ -4087,41 +4094,6 @@ pub(crate) fn bounds(fragment: &Fragment) -> LayoutRect {
         LayoutPoint::new(fragment.x, fragment.y),
         LayoutPoint::new(fragment.x + fragment.width, fragment.y + fragment.height),
     )
-}
-
-fn emit_shadow(
-    list: &mut PaintBuilder<'_>,
-    style: &ComputedValues,
-    fragment: &Fragment,
-    clip_mode: BoxShadowClipMode,
-) {
-    let inset = clip_mode == BoxShadowClipMode::Inset;
-    let shadows = || style.box_shadow.items().iter();
-    if !shadows().any(|shadow| shadow.inset == inset) {
-        return;
-    }
-
-    let em = used_font_size(style);
-    let length = |value: LengthPercentage| value.to_px(em, 16.0, 0.0);
-    let mut box_bounds = bounds(fragment);
-    let mut radii = border_radius(style, fragment);
-    if inset {
-        let padding = background_box_rect(style, box_bounds, BackgroundBox::PaddingBox);
-        radii = radius_inside(radii, box_bounds, padding);
-        box_bounds = padding;
-    }
-    for shadow in shadows().rev().filter(|shadow| shadow.inset == inset) {
-        list.commands.edit().push(PaintCmd::DrawShadow(ShadowItem {
-            placement: CommonPlacement::new(box_bounds),
-            box_bounds,
-            offset: LayoutVector2D::new(length(shadow.offset_x), length(shadow.offset_y)),
-            color: resolve_color(shadow.color()),
-            blur_radius: length(shadow.blur()).max(0.0),
-            spread_radius: length(shadow.spread()),
-            border_radius: radii,
-            clip_mode,
-        }));
-    }
 }
 
 fn emit_border(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment: &Fragment) {

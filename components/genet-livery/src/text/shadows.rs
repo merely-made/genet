@@ -14,7 +14,7 @@ const PICTURES: IdNamespace = IdNamespace(1);
 /// How many dots of a picture cover one standard deviation of its blur. More can't be seen.
 const FINENESS: f32 = 3.0;
 /// How many standard deviations away a blur ends.
-const REACH: f32 = 3.0;
+pub(crate) const REACH: f32 = 3.0;
 /// A blur of less than half a dot is as sharp as none.
 const SHARP: f32 = 0.5;
 const LARGEST_SIDE: f32 = 4096.0;
@@ -22,7 +22,7 @@ const LARGEST_AREA: f32 = 4_194_304.0;
 const KEPT_BYTES: usize = 64 << 20;
 const STEP: f64 = 0.05;
 
-/// The blurred pictures of text that has been painted, for the next time it is.
+/// The blurred pictures of what has been painted, for the next time it is.
 #[derive(Debug, Default)]
 pub(super) struct Shades {
     known: HashMap<Vec<u32>, Kept>,
@@ -37,9 +37,9 @@ struct Kept {
     round: u64,
 }
 
-/// A blurred picture, and where it lies from the start of its text.
+/// A blurred picture, and where it lies from the start of its text or its box.
 #[derive(Clone, Debug)]
-struct Shade {
+pub(crate) struct Shade {
     picture: ImageResource,
     bounds: kurbo::Rect,
 }
@@ -49,10 +49,10 @@ pub(super) type Pictures = RefCell<BTreeMap<u32, ImageResource>>;
 
 /// How a shadow is blurred: its deviation, its colour and the dots of the screen.
 #[derive(Clone, Copy)]
-struct Blur {
-    deviation: f32,
-    color: ColorF,
-    dots: f32,
+pub(crate) struct Blur {
+    pub(crate) deviation: f32,
+    pub(crate) color: ColorF,
+    pub(crate) dots: f32,
 }
 
 impl Shades {
@@ -72,6 +72,22 @@ impl Shades {
 impl Shade {
     fn bytes(&self) -> usize {
         self.picture.data.len()
+    }
+
+    pub(crate) fn drawn_at(&self, start: LayoutPoint) -> ImageItem {
+        let corner = |x: f64, y: f64| LayoutPoint::new((x as f32) + start.x, (y as f32) + start.y);
+        let kurbo::Rect { x0, y0, x1, y1 } = self.bounds;
+        ImageItem {
+            placement: CommonPlacement::new(LayoutRect::new(corner(x0, y0), corner(x1, y1))),
+            image_key: self.picture.key,
+            image_rendering: ImageRendering::Auto,
+            alpha_type: AlphaType::Alpha,
+            color: ColorF::WHITE,
+        }
+    }
+
+    pub(crate) fn into_picture(self) -> ImageResource {
+        self.picture
     }
 }
 
@@ -118,25 +134,15 @@ impl<Id: Copy + Eq + Hash> Decorators<'_, Id> {
                 dots,
             };
             let start = start_of(&drawn);
-            let Some(shade) = self.letters.shade(&drawn, start, blur) else {
+            let shape = || drawn_path(&shape_of(&drawn, &self.letters));
+            let key = key_of(&drawn, start);
+            let Some(shade) = self.letters.shade(key, shape, start, blur) else {
                 continue;
             };
-            let corner = |x: f64, y: f64| {
-                LayoutPoint::new(x as f32 + start.x + across, y as f32 + start.y + down)
-            };
-            let bounds = LayoutRect::new(
-                corner(shade.bounds.x0, shade.bounds.y0),
-                corner(shade.bounds.x1, shade.bounds.y1),
-            );
-            let key = shade.picture.key;
-            commands.push(PaintCmd::DrawImage(ImageItem {
-                placement: CommonPlacement::new(bounds),
-                image_key: key,
-                image_rendering: ImageRendering::Auto,
-                alpha_type: AlphaType::Alpha,
-                color: ColorF::WHITE,
-            }));
-            self.pictures.borrow_mut().insert(key.1, shade.picture);
+            let start = LayoutPoint::new(start.x + across, start.y + down);
+            commands.push(PaintCmd::DrawImage(shade.drawn_at(start)));
+            let picture = shade.into_picture();
+            self.pictures.borrow_mut().insert(picture.key.1, picture);
         }
         commands.extend(drawn.into_iter().filter(is_seen));
     }
@@ -152,8 +158,27 @@ impl Letters {
         shades.round += 1;
     }
 
-    fn shade(&self, drawn: &[PaintCmd], start: LayoutPoint, blur: Blur) -> Option<Shade> {
-        let key = key_of(drawn, start, blur);
+    /// The shadow of a box whose shape the numbers of `key` describe.
+    pub(crate) fn shade_of_box(
+        &self,
+        key: &[f32],
+        shape: impl FnOnce() -> kurbo::BezPath,
+        start: LayoutPoint,
+        blur: Blur,
+    ) -> Option<Shade> {
+        let key = std::iter::once(3).chain(key.iter().map(|along| in_steps(*along)));
+        self.shade(key.collect(), shape, start, blur)
+    }
+
+    fn shade(
+        &self,
+        mut key: Vec<u32>,
+        shape: impl FnOnce() -> kurbo::BezPath,
+        start: LayoutPoint,
+        blur: Blur,
+    ) -> Option<Shade> {
+        let ColorF { r, g, b, a } = blur.color;
+        key.extend([blur.deviation, blur.dots, r, g, b, a].map(f32::to_bits));
         let shades = || self.shades.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut shades = shades();
@@ -163,7 +188,7 @@ impl Letters {
                 return kept.shade.clone();
             }
         }
-        let blurred = blurred(&drawn_path(&shape_of(drawn, self)), start, blur);
+        let blurred = blurred(&shape(), start, blur);
         let mut shades = shades();
         let shade = blurred.map(|([width, height], data, bounds)| {
             shades.named += 1;
@@ -208,19 +233,15 @@ fn start_of(drawn: &[PaintCmd]) -> LayoutPoint {
     start
 }
 
-/// Everything that a picture shows.
-fn key_of(drawn: &[PaintCmd], start: LayoutPoint, blur: Blur) -> Vec<u32> {
-    let place = |point: LayoutPoint| {
-        [point.x - start.x, point.y - start.y].map(|along| (along * 64.0).round() as i32 as u32)
-    };
-    let Blur {
-        deviation,
-        color,
-        dots,
-    } = blur;
-    let mut key: Vec<_> = [deviation, dots, color.r, color.g, color.b, color.a]
-        .map(f32::to_bits)
-        .into();
+/// A length in steps too small to be seen.
+fn in_steps(along: f32) -> u32 {
+    (along * 64.0).round() as i32 as u32
+}
+
+/// Everything that a picture of text shows.
+fn key_of(drawn: &[PaintCmd], start: LayoutPoint) -> Vec<u32> {
+    let place = |point: LayoutPoint| [point.x - start.x, point.y - start.y].map(in_steps);
+    let mut key = Vec::new();
     for command in drawn {
         match command {
             PaintCmd::DrawText(run) => {

@@ -2,7 +2,9 @@
 
 use genet_livery::{Device, LiveryDocument, LiveryPaintList, StyleSet};
 use genet_static_dom::StaticDocument;
-use paint_list_api::{BoxShadowClipMode, ColorF, ImageItem, LayoutPoint, PaintCmd, PaintList};
+use paint_list_api::{
+    BoxShadowClipMode, ClipKind, ColorF, ImageItem, LayoutPoint, LayoutRect, PaintCmd, PaintList,
+};
 
 const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 const RED: ColorF = ColorF::new(1.0, 0.0, 0.0, 1.0);
@@ -94,6 +96,82 @@ fn a_box_has_all_its_shadows_and_the_first_lies_on_top() {
             (BoxShadowClipMode::Inset, 2.0, BLUE),
         ]
     );
+}
+
+/// The clips and the corners of the shadows drawn inside them.
+fn pieces(list: &LiveryPaintList) -> Vec<([f32; 4], f32)> {
+    let mut clip = [0.0; 4];
+    let mut pieces = Vec::new();
+    for command in list.commands() {
+        match command {
+            PaintCmd::PushClip(spec) => {
+                if let ClipKind::Rect(LayoutRect { min, max }) = spec.kind {
+                    clip = [min.x, min.y, max.x, max.y];
+                }
+            },
+            PaintCmd::DrawShadow(shadow) => {
+                pieces.push((clip, shadow.border_radius.top_left.width))
+            },
+            _ => {},
+        }
+    }
+    pieces
+}
+
+#[test]
+fn a_blurred_shadow_is_drawn_apart_for_each_kind_of_corner() {
+    let shadows = |radius: &str| {
+        let css = format!(
+            "div {{ width: 100px; height: 80px; margin: 20px; border-radius: {radius}; \
+             box-shadow: 0 2px 8px red }}"
+        );
+        pieces(&painted("<div></div>", &css))
+    };
+    assert_eq!(shadows("10px"), [([0.0; 4], 10.0)]);
+    let halves = shadows("10px 10px 0 0");
+    assert_eq!(
+        halves.iter().map(|half| half.1).collect::<Vec<_>>(),
+        [10.0, 0.0]
+    );
+    assert_eq!(halves[0].0[3], halves[1].0[1]);
+    let sides = shadows("0 10px 10px 0");
+    assert_eq!(
+        sides.iter().map(|side| side.1).collect::<Vec<_>>(),
+        [0.0, 10.0]
+    );
+    assert_eq!(sides[0].0[2], sides[1].0[0]);
+    let quarters = shadows("1px 2px 3px 4px");
+    let radii: Vec<_> = quarters.iter().map(|quarter| quarter.1).collect();
+    assert_eq!(radii, [1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn a_shadow_with_corners_that_reach_one_another_is_a_picture() {
+    let css = "div { width: 60px; height: 40px; margin: 20px; border-radius: 50%; \
+               box-shadow: 0 3px 8px red } .in { box-shadow: inset 0 3px 8px red }";
+    let list = painted("<div></div><div></div><div class=in></div>", css);
+    assert_eq!(pictures(&list).len(), 3);
+    assert_eq!(list.images().len(), 2);
+    let alpha = |picture: usize, x: f32, y: f32| {
+        let item = pictures(&list)[picture];
+        let resources = list.images();
+        let image = resources.iter().find(|one| one.key == item.image_key);
+        let image = image.expect("its resource");
+        let LayoutRect { min, max } = item.placement.bounds;
+        let across = (x - min.x) / (max.x - min.x) * image.width as f32;
+        let down = (y - min.y) / (max.y - min.y) * image.height as f32;
+        image.data[(down as usize * image.width as usize + across as usize) * 4 + 3]
+    };
+    assert!(alpha(0, 50.0, 43.0) > 250);
+    assert!((90..=150).contains(&alpha(0, 50.0, 63.0)));
+    assert!(
+        alpha(0, 21.0, 23.0) < 12,
+        "nothing in the corner of the box"
+    );
+    let middle = 160.0;
+    assert!(alpha(2, 50.0, middle) < 5);
+    assert!(alpha(2, 50.0, middle - 18.0) > 128);
+    assert!(alpha(2, 50.0, middle + 15.0) < 128);
 }
 
 #[test]

@@ -10,7 +10,7 @@ mod gradients;
 mod shapes;
 
 pub(super) use shapes::letters;
-pub(crate) use shapes::{affine, drawn_path, rounded_path, shape_of};
+pub(crate) use shapes::{affine, drawn_path, path_data, rounded, shape_of};
 
 const MOST_SINGLE_TILES: usize = 64;
 

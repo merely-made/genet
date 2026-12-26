@@ -1,9 +1,9 @@
 # Font faces
 
-**Status (2026-12-24): under way.** Follows the web font work in
+**Status (2026-12-26): under way.** Follows the web font work in
 [XML documents](2026-12-22_xml_documents_plan.md), which loads fonts by the family a rule declares. The rule
-model, matching, loading on demand, the object model of a rule and the font properties are written.
-`document.fonts` over the same faces, `text-rendering` and drawing are open.
+model, matching, loading on demand, the object model of a rule, the font properties and drawing on pages
+are written. `document.fonts` over the same faces, `text-rendering` and synthesis in canvas text are open.
 
 ## Outcome
 
@@ -33,9 +33,10 @@ Reading the code for this plan found two more:
 - `font-weight` is never computed. `bolder` and `lighter` don't look at the parent (layout takes them as 700
   and 300), `getComputedStyle` answers `normal` and `bold` where it should say 400 and 700, and fractions
   and `calc()` are refused.
-- Pages can't draw a variable font away from its default, synthetic bold or synthetic slant. Shaping
-  measures with the axes, but `genet-livery` names a font for painting by its file alone, and
-  `paint_list_api` has no place for axis values, skew or emboldening. Canvas text does skew.
+- Pages couldn't draw a variable font away from its default, synthetic bold or synthetic slant.
+  Shaping measured with the axes, but `genet-livery` named a font for painting by its file alone, and
+  `paint_list_api` had no place for axis values. Repaired on 2026-12-26, see
+  [Drawing an instance](#drawing-an-instance).
 
 ## Design
 
@@ -152,6 +153,17 @@ is rebuilt.
    Done when `css/css-fonts/variations` page comparisons draw their axes and
    `font-synthesis-*` and oblique tests draw their synthesis, in pages as in canvas text.
 
+## Drawing an instance
+
+`text/instances.rs` names a painted font by its file and its axis values together, so two weights of
+one file are two `FontResource`s that share the bytes. Text at the font's default carries no values,
+as every font without axes.
+
+The renderer makes nothing up. Where no face of the family fits and `font-synthesis` allows it, Livery
+draws italics through a transform that leans on the baseline, and bold by drawing the letters twice,
+the second time a little to the right, as Firefox and WebKit do. Letters in a colour one can see
+through get darker where the two overlap.
+
 ## Open
 
 - `font-display` is read and kept but doesn't time anything: text shows in the next font until a file
@@ -189,3 +201,6 @@ is rebuilt.
   of a float each hung layout for good. Long `font-feature-settings` lists cost quadratic time in every element,
   inherited or not. A file that arrived before its rule was never used, and page files that no rule could use
   were installed under their own names. The set of installed and host fonts is built once and kept.
+- 2026-12-26: pages draw a variable font at its axis values, and slant or embolden where no face does. The
+  axis values travel in `FontResource::axes`. The test of `genet-fonts` that finds fonts through Fontconfig
+  compiles again. It is built only on Linux and still used an older `register_face`.

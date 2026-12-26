@@ -51,6 +51,32 @@ pub struct RunFont {
     pub synthesis: Synthesis,
 }
 
+impl RunFont {
+    /// The font at these axis values, with nothing made up.
+    pub fn at(data: FontData, size: f32, axes: &[([u8; 4], f32)]) -> Self {
+        let coords = match FontRef::from_index(data.data.data(), data.index) {
+            Ok(font) if !axes.is_empty() => {
+                let axes = axes
+                    .iter()
+                    .map(|(tag, value)| (skrifa::Tag::new(tag), *value));
+                let location = font.axes().location(axes);
+                location
+                    .coords()
+                    .iter()
+                    .map(|coord| coord.to_bits())
+                    .collect()
+            },
+            _ => Arc::default(),
+        };
+        Self {
+            data,
+            size,
+            coords,
+            synthesis: Synthesis::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RunGlyph {
     pub font: usize,

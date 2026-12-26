@@ -80,7 +80,7 @@ fn check_collection() {
     assert!(later.fonts[0].data.data.data() == CANVAS);
 
     for family in [ALIAS, "Absent"] {
-        assert!(fonts.register_face(CANVAS.to_vec(), family, Default::default(), &[]));
+        assert!(fonts.register_face(CANVAS.to_vec(), family, Default::default()));
         assert!(shape(&mut fonts, family, "DDD").fonts[0].data.data.data() == CANVAS);
     }
     let mut isolated = FontSet::without_system_fonts();

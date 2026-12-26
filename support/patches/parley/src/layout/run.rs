@@ -5,7 +5,7 @@ use crate::FontData;
 use crate::layout::cluster::{Cluster, ClusterPath};
 use crate::layout::data::{LineItemData, RunData};
 use crate::layout::layout::Layout;
-use crate::style::Brush;
+use crate::style::{Brush, FontVariation};
 use core::ops::Range;
 use fontique::Synthesis;
 
@@ -69,6 +69,12 @@ impl<'a, B: Brush> Run<'a, B> {
             .coords
             .get(self.data.coords_range.clone())
             .unwrap_or(&[])
+    }
+
+    /// Returns the axis values the font was shaped with. A later value for the same axis wins.
+    /// Empty when the font stands at its default.
+    pub fn axes(&self) -> &[FontVariation] {
+        &self.data.axes
     }
 
     /// Returns metrics for the run.

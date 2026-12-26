@@ -253,6 +253,18 @@ or click in a long preformatted document landed 65,536 bytes away before.
 
 Retire this when upstream widens the field.
 
+## A run names its axis values
+
+`Run::normalized_coords` says where a variable font stood while it was shaped, after the font's
+own mapping. A renderer that takes the values an author writes, such as `wght` 700, can't get
+them back from there, and `Synthesis` holds only those that matching chose. `Run::axes` gives
+all of them in the order they were applied: matching, the face's descriptors, optical size, the
+author's settings.
+
+`components/genet-livery/tests/font_instances.rs` covers it.
+
+Retire this when upstream hands them out.
+
 ## A glyph run names its own clusters
 
 Text in several styles is shaped as one run when only paint tells them apart,

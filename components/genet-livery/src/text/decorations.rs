@@ -508,6 +508,7 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
     pub(super) fn emit(self, given: &Decorators<'_, Id>, commands: &mut Vec<PaintCmd>) {
         let Self {
             source,
+            made_up,
             dress,
             rotation,
             lines,
@@ -546,12 +547,12 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             None => commands.append(&mut inner),
         };
         if turned {
-            drawn.under.push(PaintCmd::DrawText(run));
+            made_up.draw(run, &mut drawn.under);
             drawn.under.append(&mut drawn.over);
             inside(drawn.under, commands);
         } else {
             inside(drawn.under, commands);
-            commands.push(draw_glyphs_at(run, glyph_origin));
+            made_up.draw(moved_glyphs(run, glyph_origin), commands);
             inside(drawn.over, commands);
         }
     }

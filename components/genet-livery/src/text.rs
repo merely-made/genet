@@ -5,6 +5,7 @@ mod decorations;
 mod first_letter;
 mod fonts;
 mod frame_splice;
+mod instances;
 mod lines;
 mod metrics;
 mod outlines;
@@ -13,6 +14,7 @@ pub(crate) use cache::ShapeKey;
 pub(crate) use decorations::{Decorators, decorated_from};
 use decorations::{Dress, LineBase, RunLines};
 pub(crate) use fonts::FontKey;
+use instances::MadeUp;
 use lines::{LineIndent, break_inline_lines};
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
@@ -237,7 +239,7 @@ pub struct TextSystem {
     id: u64,
     font_generation: u64,
     fonts: HashMap<FontInstanceKey, FontResource>,
-    font_keys: HashMap<(u64, u32), FontInstanceKey>,
+    font_instances: instances::FontInstances,
     advances: HashMap<(FontKey, char), f32>,
     box_metrics: HashMap<FontKey, FontBoxMetrics>,
     outlines: outlines::FontOutlines,
@@ -270,7 +272,7 @@ impl TextSystem {
             id: metrics::next_text_system(),
             font_generation: 0,
             fonts: HashMap::new(),
-            font_keys: HashMap::new(),
+            font_instances: instances::FontInstances::default(),
             advances: HashMap::new(),
             box_metrics: HashMap::new(),
             outlines: outlines::FontOutlines::default(),
@@ -902,6 +904,7 @@ impl TextSystem {
                 line_y,
                 rotation: None,
                 dress: run.dress,
+                made_up: run.made_up,
                 lines: run.lines,
                 glyph_origin: (origin.0.into(), origin.1.into()),
                 run: TextRunItem {
@@ -1574,6 +1577,7 @@ impl TextSystem {
                         line_y,
                         rotation: None,
                         dress: run.dress,
+                        made_up: run.made_up,
                         lines: run.lines,
                         glyph_origin: (origin.0.into(), origin.1.into()),
                         run: text,
@@ -2792,7 +2796,8 @@ impl TextSystem {
                                 width: run.advance().max(0.0),
                                 height: line_height.max(0.0),
                             },
-                            font_instance: self.intern_font(parley_run.font()),
+                            font_instance: self.intern_font(parley_run),
+                            made_up: MadeUp::of(parley_run.synthesis()),
                             font_size: parley_run.font_size(),
                             color: ColorF::new(red, green, blue, alpha),
                             dress: span.map_or(Dress::Fixed, SourceSpan::dress),
@@ -2997,22 +3002,6 @@ impl TextSystem {
             runs,
             bounds: bounds?,
         })
-    }
-
-    fn intern_font(&mut self, font: &parley::FontData) -> FontInstanceKey {
-        let identity = (font.data.id(), font.index);
-        if let Some(key) = self.font_keys.get(&identity) {
-            return *key;
-        }
-        let bytes = font.data.data();
-        let key = content_key(bytes, font.index);
-        self.fonts.entry(key).or_insert_with(|| FontResource {
-            key,
-            data: Arc::new(bytes.to_vec()),
-            index: font.index,
-        });
-        self.font_keys.insert(identity, key);
-        key
     }
 }
 
@@ -3390,6 +3379,7 @@ where
                         line_y,
                         rotation,
                         dress: run.dress,
+                        made_up: run.made_up,
                         lines: run.lines.placed(&mut node_for, turn),
                         glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
                         run: TextRunItem {
@@ -4203,6 +4193,7 @@ where
 
 #[derive(Clone, Debug)]
 struct PreparedCommand<Id> {
+    made_up: MadeUp,
     source: Id,
     owners: Vec<Id>,
     line_y: f32,
@@ -5376,6 +5367,7 @@ enum ShapedItem<Id> {
 }
 
 struct ShapedRun<Id> {
+    made_up: MadeUp,
     source: Option<Id>,
     owners: Vec<Id>,
     trailing_content_end: Option<f32>,
@@ -5530,12 +5522,12 @@ where
     }
 }
 
-fn draw_glyphs_at(mut run: TextRunItem, origin: (f64, f64)) -> PaintCmd {
+fn moved_glyphs(mut run: TextRunItem, origin: (f64, f64)) -> TextRunItem {
     for glyph in &mut run.glyphs {
         glyph.point.x = (f64::from(glyph.point.x) + origin.0) as f32;
         glyph.point.y = (f64::from(glyph.point.y) + origin.1) as f32;
     }
-    PaintCmd::DrawText(run)
+    run
 }
 
 fn is_inline<D>(dom: &D, styles: &StylePlane<D::NodeId>, id: D::NodeId) -> bool
@@ -7017,17 +7009,6 @@ fn line_height(style: &ComputedValues) -> StyleProperty<'static, Brush> {
         parley::LineHeight::Absolute,
     );
     StyleProperty::LineHeight(value)
-}
-
-fn content_key(bytes: &[u8], index: u32) -> FontInstanceKey {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let mut hash = OFFSET;
-    for byte in bytes.iter().copied().chain(index.to_le_bytes()) {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    FontInstanceKey::new(IdNamespace((hash >> 32) as u32), hash as u32)
 }
 
 #[cfg(test)]

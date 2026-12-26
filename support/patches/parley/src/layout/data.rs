@@ -3,7 +3,7 @@
 
 use crate::inline_box::InlineBox;
 use crate::layout::{ContentWidths, Glyph, LineMetrics, RunMetrics, Style};
-use crate::style::Brush;
+use crate::style::{Brush, FontVariation};
 use crate::util::nearly_zero;
 use crate::{
     Alignment, AlignmentOptions, FontData, IndentOptions, InlineBoxKind, LineHeight, OverflowWrap,
@@ -11,6 +11,7 @@ use crate::{
 };
 use core::ops::Range;
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::analysis::cluster::Whitespace;
@@ -133,6 +134,8 @@ pub(crate) struct RunData {
     pub(crate) synthesis: fontique::Synthesis,
     /// Range of normalized coordinates in the layout data.
     pub(crate) coords_range: Range<usize>,
+    /// The axis values behind those coordinates, or none for the font's default.
+    pub(crate) axes: Arc<[FontVariation]>,
     /// Range of the source text.
     pub(crate) text_range: Range<usize>,
     /// Bidi level for the run.
@@ -377,6 +380,7 @@ impl<B: Brush> LayoutData<B> {
         char_infos: &[(CharInfo, u16)], // From text analysis
         text_range: Range<usize>,       // The text range this run covers
         coords: &[harfrust::font::NormalizedCoord],
+        axes: Arc<[FontVariation]>,
         orientation: crate::GlyphOrientation,
         central_baseline: bool,
     ) {
@@ -480,6 +484,7 @@ impl<B: Brush> LayoutData<B> {
             font_attrs,
             synthesis,
             coords_range: coords_start..coords_end,
+            axes,
             text_range,
             bidi_level,
             cluster_range,

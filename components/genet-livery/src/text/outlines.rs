@@ -1,9 +1,11 @@
+use std::collections::hash_map::Entry;
+
 use super::*;
 
 #[derive(Debug, Default)]
 pub(super) struct FontOutlines {
     drawn: genet_fonts::GlyphOutlines,
-    faces: HashMap<FontInstanceKey, parley::FontData>,
+    faces: HashMap<FontInstanceKey, genet_fonts::RunFont>,
 }
 
 impl TextSystem {
@@ -14,23 +16,17 @@ impl TextSystem {
         glyph: u32,
     ) -> Option<genet_fonts::GlyphOutline> {
         let FontOutlines { drawn, faces } = &mut self.outlines;
-        let data = match faces.get(&font) {
-            Some(face) => face.clone(),
-            None => {
+        let face = match faces.entry(font) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(place) => {
                 let resource = self.fonts.get(&font)?;
                 let bytes = parley::fontique::Blob::new(resource.data.clone());
-                let face = parley::FontData::new(bytes, resource.index);
-                faces.insert(font, face.clone());
-                face
+                let data = parley::FontData::new(bytes, resource.index);
+                place.insert(genet_fonts::RunFont::at(data, size, &resource.axes))
             },
         };
-        let font = genet_fonts::RunFont {
-            data,
-            size,
-            coords: Arc::default(),
-            synthesis: parley::fontique::Synthesis::default(),
-        };
-        drawn.glyph(&font, glyph)
+        face.size = size;
+        drawn.glyph(face, glyph)
     }
 }
 

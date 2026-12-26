@@ -7,6 +7,7 @@
 #[cfg(feature = "font-diagnostic")]
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem;
 use core::ops::RangeInclusive;
@@ -555,6 +556,15 @@ fn shape_item<'a, B: Brush>(
         let segment_infos =
             &item_infos[segment_char_start..(segment_char_start + segment_char_count)];
 
+        let coords = instance.normalized_coords();
+        let axes = if coords.iter().any(|coord| coord.to_bits() != 0) {
+            variations_iter(&font.font.synthesis, variations)
+                .map(|axis| FontVariation::new(Tag::new(&axis.tag.to_be_bytes()), axis.value))
+                .collect()
+        } else {
+            Arc::default()
+        };
+
         // Push harfrust-shaped run for the entire segment
         layout.data.push_run(
             FontData::new(font.font.blob.clone(), font.font.index),
@@ -570,7 +580,8 @@ fn shape_item<'a, B: Brush>(
             segment_text,
             segment_infos,
             (text_range.start + segment_start_offset)..(text_range.start + segment_end_offset),
-            instance.normalized_coords(),
+            coords,
+            axes,
             item.orientation,
             item.central_baseline,
         );

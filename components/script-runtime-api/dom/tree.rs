@@ -381,7 +381,7 @@ fn collect_by_class(dom: &ScriptedDom, root: NodeId, wanted: &str, quirks: bool)
     })
 }
 
-fn append_each<E: ScriptEngine>(
+pub(super) fn append_each<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     nodes: Vec<NodeId>,
     append: &E::Value,
@@ -485,10 +485,17 @@ impl<E: ScriptEngine> NativeFn<E> for ElementListVersion {
             return Ok(cx.undefined());
         };
         let attribute = cx.arg(1);
-        let class = cx.key_from_value(&attribute)? == "class";
+        let attribute = cx.key_from_value(&attribute)?;
         let version = root.with_dom(|dom| {
-            let class = if class { dom.class_epoch() } else { 0 };
-            format!("{}:{}:{class}", dom.arena_id(), dom.structure_epoch())
+            let extra = match attribute.as_str() {
+                "class" => dom.class_epoch(),
+                "any" => {
+                    let (base, pending) = dom.pending_mutations();
+                    base + pending.len() as u64
+                },
+                _ => 0,
+            };
+            format!("{}:{}:{extra}", dom.arena_id(), dom.structure_epoch())
         });
         cx.make_string(&version)
     }

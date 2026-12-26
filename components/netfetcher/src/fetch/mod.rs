@@ -33,7 +33,7 @@ use mixed_content::resolve_mixed_content;
 use redirect::{RedirectStep, process_redirect};
 use request_headers::assemble_request_headers;
 
-pub(super) const USER_AGENT: &str = "Mozilla/5.0 (compatible; serval netfetcher)";
+pub(super) use genet_host_api::USER_AGENT;
 
 pub async fn fetch(request: Request, cx: &FetchContext) -> Response {
     let url = request.url.clone();

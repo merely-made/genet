@@ -1452,10 +1452,10 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     'releaseEvents', 'captureEvents', 'alert', 'confirm', 'prompt', 'back', 'forward',
     'navigate', 'DOMParser', 'XMLSerializer', 'XPathEvaluator', 'XSLTProcessor',
     'Image', 'Option', 'frames', 'Audio', 'closed', 'defaultStatus', 'document',
-    'event', 'frameElement', 'history', 'innerHeight', 'innerWidth', 'opener',
+    'event', 'frameElement', 'history', 'History', 'innerHeight', 'innerWidth', 'opener',
     'outerHeight', 'outerWidth', 'pageXOffset', 'pageYOffset', 'parent', 'screen',
     'screenLeft', 'screenTop', 'screenX', 'screenY', 'status', 'top', 'window',
-    'length', 'matchMedia', 'scrollX', 'scrollY', 'scrollTo',
+    'length', 'matchMedia', 'scrollX', 'scrollY', 'scroll', 'scrollTo',
     'scrollBy', 'requestAnimationFrame', 'cancelAnimationFrame', 'SubmitEvent', 'FormDataEvent'];
   for (var i = 0; i < WINDOW_ONLY.length; i++) drop(WINDOW_ONLY[i]);
 
@@ -1476,8 +1476,6 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
   globalThis.WorkerGlobalScope = WorkerGlobalScope;
   globalThis.DedicatedWorkerGlobalScope = DedicatedWorkerGlobalScope;
 
-  function WorkerNavigator() {}
-  globalThis.WorkerNavigator = WorkerNavigator;
   function WorkerLocation() {}
   globalThis.WorkerLocation = WorkerLocation;
 

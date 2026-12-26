@@ -42,7 +42,7 @@ impl<E: ScriptEngine> Page<E> {
     fn turn(&mut self) -> usize {
         let queued = self
             .runtime
-            .update_intersection_observations()
+            .update_observations()
             .expect("update step");
         self.clock += 16.0;
         self.runtime.run_timers(64, self.clock).expect("timers");
@@ -145,7 +145,7 @@ fn takerecords_and_disconnect_and_unobserve<E: ScriptEngine>() {
          o.observe(document.getElementById('above'));",
     );
     page.runtime
-        .update_intersection_observations()
+        .update_observations()
         .expect("update");
     let out = page.eval(
         "var taken = o.takeRecords(); \

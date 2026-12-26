@@ -445,8 +445,8 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {
                 report_runtime_task_error(&mut self.rt, "animation frame", error);
             }
-            if let Err(error) = self.rt.update_intersection_observations() {
-                report_runtime_task_error(&mut self.rt, "intersection observations", error);
+            if let Err(error) = self.rt.update_observations() {
+                report_runtime_task_error(&mut self.rt, "observations", error);
             }
         }
         self.flush_dom_capture();
@@ -510,8 +510,9 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         if !self.lifecycle.set_hidden(hidden) {
             return;
         }
-        let doc = self.rt.host().borrow().dom.document().raw();
-        let _ = self.dispatch_event(doc, "visibilitychange");
+        if let Err(error) = self.rt.set_page_hidden(hidden) {
+            report_runtime_task_error(&mut self.rt, "visibility", error);
+        }
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -1590,8 +1591,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {
                 report_runtime_task_error(&mut self.rt, "animation frame", error);
             }
-            if let Err(error) = self.rt.update_intersection_observations() {
-                report_runtime_task_error(&mut self.rt, "intersection observations", error);
+            if let Err(error) = self.rt.update_observations() {
+                report_runtime_task_error(&mut self.rt, "observations", error);
             }
         }
         self.flush_dom_capture();
@@ -1629,8 +1630,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if !self.lifecycle.set_hidden(hidden) {
             return;
         }
-        let document = self.rt.host().borrow().dom.document().raw();
-        let _ = self.rt.dispatch_event(document, "visibilitychange");
+        if let Err(error) = self.rt.set_page_hidden(hidden) {
+            report_runtime_task_error(&mut self.rt, "visibility", error);
+        }
     }
 
     pub fn is_hidden(&self) -> bool {

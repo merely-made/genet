@@ -15,6 +15,9 @@ pub use navigation::resolve_href;
 pub use page::{PageContext, PageFetcher};
 pub use window::WindowId;
 
+/// How Genet introduces itself to servers and to scripts.
+pub const USER_AGENT: &str = "Mozilla/5.0 (compatible; Genet)";
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EngineProfile {
     #[default]

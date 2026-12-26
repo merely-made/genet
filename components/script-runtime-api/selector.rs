@@ -73,6 +73,32 @@ pub fn matches<D: SelectorDom>(
     selectors.matches_scoped(&element, None, Some(&element))
 }
 
+pub fn closest<D: SelectorDom>(
+    selectors: &Selectors,
+    dom: &D,
+    states: &PageStates<D::NodeId>,
+    node: D::NodeId,
+    html_document: bool,
+) -> Option<D::NodeId> {
+    let element = |id| DomElement {
+        dom,
+        states,
+        id,
+        html_document,
+    };
+    let scope = element(node);
+    let mut at = Some(node);
+    while let Some(id) = at {
+        if dom.element_name(id).is_some()
+            && selectors.matches_scoped(&element(id), None, Some(&scope))
+        {
+            return Some(id);
+        }
+        at = dom.parent(id);
+    }
+    None
+}
+
 pub fn query_all<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,

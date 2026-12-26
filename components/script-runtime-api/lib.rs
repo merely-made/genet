@@ -55,6 +55,7 @@ mod messaging;
 mod mime;
 mod modules;
 mod window_geometry;
+mod window_members;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
@@ -90,7 +91,7 @@ pub use dom::markup_insertion::{MarkupState, ReadyState};
 pub use dom::{
     ComputedStyleHandler, CookieProvider, InlineStyleHandler, InlineStyleValueResult,
     ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler,
-    PointPlaces, SelectionHandler, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
+    PointPlaces, ResizeBox, SelectionHandler, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
 };
 pub use fetch::{DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
@@ -554,6 +555,8 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__moPump",
     "__cePump",
     "__ioUpdate",
+    "__resizeStep",
+    "__visibilityChanged",
     "__websocketOpen",
     "__websocketMessageText",
     "__websocketMessageBinary",
@@ -689,6 +692,7 @@ pub(crate) struct AgentState {
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
     pub(crate) page_storage: genet_page_storage::PageStorage,
     pub(crate) window: genet_page_storage::WindowId,
+    pub(crate) page_hidden: bool,
     pub(crate) storage_partitioning: crate::indexeddb::StoragePartitioning,
     pub(crate) file_storage: crate::indexeddb::FileStorage,
     pub(crate) partition_nonce: crate::indexeddb::PartitionNonce,
@@ -1785,8 +1789,7 @@ impl<E: ScriptEngine> Runtime<E> {
         Ok(ran)
     }
 
-    pub fn update_intersection_observations(&mut self) -> Result<usize, E::Error> {
-        let mut queued = 0usize;
+    fn document_realms(&self) -> Vec<RealmId> {
         let mut realms = vec![self.top_realm()];
         let mut next = 0;
         while next < realms.len() {
@@ -1796,7 +1799,12 @@ impl<E: ScriptEngine> Runtime<E> {
                 realms.push(realm);
             }
         }
-        for realm in realms {
+        realms
+    }
+
+    fn update_intersection_observations(&mut self) -> Result<usize, E::Error> {
+        let mut queued = 0usize;
+        for realm in self.document_realms() {
             let v = self
                 .call_task(realm, "__ioUpdate", &[])
                 .map_err(|error| self.engine_error(&error.to_string()))?;
@@ -2402,6 +2410,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.eval(include_str!("event_classes.js"))?;
 
     engine.set_function::<TraceProtocol>("__traceProtocol", 3)?;
+    window_members::install_navigator(engine, scope)?;
     engine.eval(SHELL_GLOBALS_BOOTSTRAP)?;
 
     dom::install_dom_surface(engine)?;
@@ -2435,6 +2444,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
         engine.eval(include_str!("font_loading.js"))?;
         engine.eval(include_str!("media_query_list.js"))?;
     }
+    window_members::install(engine, scope)?;
     messaging::install_messaging_surface(engine)?;
     crypto::install_crypto_surface(engine)?;
     worker::install_worker_surface(engine)?;
@@ -2776,6 +2786,7 @@ const SCROLL_BOOTSTRAP: &str = r#"
     if (a && typeof a === 'object') { return [a.left || 0, a.top || 0]; }
     return [a || 0, b || 0];
   }
+  globalThis.scroll = function(a, b) { var c = coords(a, b); __scrollTo(c[0], c[1]); };
   globalThis.scrollTo = function(a, b) { var c = coords(a, b); __scrollTo(c[0], c[1]); };
   globalThis.scrollBy = function(a, b) { var c = coords(a, b); __scrollBy(c[0], c[1]); };
   function getter(name, fn) {
@@ -2793,13 +2804,6 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   globalThis.parent = globalThis;
   globalThis.top = globalThis;
   globalThis.opener = null;
-  function Navigator() {}
-  globalThis.Navigator = Navigator;
-  globalThis.navigator = new Navigator();
-  globalThis.navigator.userAgent = 'genet';
-  globalThis.navigator.platform = '';
-  globalThis.navigator.language = 'en-US';
-
   var rectSlots = new WeakMap();
   if (globalThis.__agentTimers) globalThis.__agentTimers.rectSlots = rectSlots;
   function rectSlot(object) {
@@ -2883,11 +2887,13 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   };
   globalThis.WindowControlsOverlay = WindowControlsOverlay;
   var windowControlsOverlay = new WindowControlsOverlay();
-  Object.defineProperty(Navigator.prototype, 'windowControlsOverlay', {
-    configurable: true,
-    enumerable: true,
-    get: function() { return windowControlsOverlay; }
-  });
+  if (globalThis.Navigator) {
+    Object.defineProperty(Navigator.prototype, 'windowControlsOverlay', {
+      configurable: true,
+      enumerable: true,
+      get: function() { return windowControlsOverlay; }
+    });
+  }
 
   var rafCreate = Object.create;
   var rafApply = Reflect.apply;

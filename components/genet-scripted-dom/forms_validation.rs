@@ -1137,7 +1137,7 @@ fn compare_fractions(value: &str, bound: &str) -> Ordering {
     }
     Ordering::Equal
 }
-fn parse_month(s: &str) -> Option<f64> {
+pub(crate) fn parse_month(s: &str) -> Option<f64> {
     if !crate::forms::valid_month(s) {
         return None;
     }
@@ -1147,7 +1147,7 @@ fn parse_month(s: &str) -> Option<f64> {
     let value = (year - 1970.0) * 12.0 + f64::from(month) - 1.0;
     value.is_finite().then_some(value)
 }
-fn date_days(s: &str) -> Option<f64> {
+pub(crate) fn date_days(s: &str) -> Option<f64> {
     if !crate::forms::valid_date(s) {
         return None;
     }
@@ -1158,7 +1158,7 @@ fn date_days(s: &str) -> Option<f64> {
     let days = days_from_civil(year, month, day);
     days.is_finite().then_some(days)
 }
-fn week_monday_days(s: &str) -> Option<f64> {
+pub(crate) fn week_monday_days(s: &str) -> Option<f64> {
     if !crate::forms::valid_week(s) {
         return None;
     }
@@ -1170,7 +1170,7 @@ fn week_monday_days(s: &str) -> Option<f64> {
     let days = monday + f64::from(week - 1) * 7.0;
     days.is_finite().then_some(days)
 }
-fn parse_time_millis(s: &str) -> Option<f64> {
+pub(crate) fn parse_time_millis(s: &str) -> Option<f64> {
     if !crate::forms::valid_time(s) {
         return None;
     }
@@ -1193,12 +1193,12 @@ fn parse_time_millis(s: &str) -> Option<f64> {
 fn datetime_parts(s: &str) -> Option<(&str, &str)> {
     s.split_once('T').or_else(|| s.split_once(' '))
 }
-fn parse_datetime_millis(s: &str) -> Option<f64> {
+pub(crate) fn parse_datetime_millis(s: &str) -> Option<f64> {
     let (date, time) = datetime_parts(s)?;
     let millis = date_days(date)? * 86_400_000.0 + parse_time_millis(time)?;
     millis.is_finite().then_some(millis)
 }
-fn days_from_civil(year: f64, month: u32, day: u32) -> f64 {
+pub(crate) fn days_from_civil(year: f64, month: u32, day: u32) -> f64 {
     let y = year - if month <= 2 { 1.0 } else { 0.0 };
     let era = (y / 400.0).floor();
     let yoe = y - era * 400.0;

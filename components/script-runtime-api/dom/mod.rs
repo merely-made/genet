@@ -130,6 +130,11 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<form_controls::FormControlValidityGet>("__formControlValidityGet", 2)?;
     engine.set_function::<form_controls::QueueValidationReport>("__queueValidationReport", 2)?;
     engine.set_function::<form_controls::SetCustomValidity>("__setCustomValidity", 2)?;
+    engine.set_function::<crate::window_members::PageHidden>("__pageHidden", 0)?;
+    engine.set_function::<members::Closest>("__closest", 3)?;
+    engine.set_function::<members::TableParts>("__tableParts", 3)?;
+    engine.set_function::<members::FormControlEach>("__formControlEach", 3)?;
+    engine.set_function::<members::InputNumber>("__inputNumber", 3)?;
     engine.set_function::<form_controls::FormControlListCount>("__formControlListCount", 2)?;
     engine.set_function::<form_controls::FormControlListItem>("__formControlListItem", 3)?;
     engine.set_function::<NodeRealmState>("__nodeRealmState", 1)?;
@@ -247,6 +252,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     let html_interfaces = html_interfaces::bootstrap_script();
     engine.eval(&html_interfaces)?;
     engine.eval(DOM_BOOTSTRAP)?;
+    engine.eval(MEMBERS)?;
     engine.eval(style_sheets::BOOTSTRAP)?;
     Ok(())
 }
@@ -700,14 +706,16 @@ pub(crate) mod body_load;
 pub(crate) mod retained;
 mod attributes;
 mod custom_elements;
-mod geometry;
+pub(crate) mod geometry;
 pub use geometry::{
     ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, PointPlaces,
+    ResizeBox,
 };
 mod event_handlers;
 mod html_interfaces;
 mod html_interfaces_generated;
 pub(crate) mod markup_insertion;
+mod members;
 mod mutation_observer;
 mod plain_content;
 mod plain_moves;
@@ -730,6 +738,14 @@ use tree::*;
 use xpath_eval::*;
 
 const DOM_BOOTSTRAP: &str = include_str!("bootstrap.js");
+const MEMBERS: &str = concat!(
+    include_str!("members/kit.js"),
+    include_str!("members/nodes.js"),
+    include_str!("members/tables.js"),
+    include_str!("members/forms.js"),
+    include_str!("members/values.js"),
+    include_str!("members/end.js"),
+);
 
 struct DocumentEncodingName;
 impl<E: ScriptEngine> NativeFn<E> for DocumentEncodingName {

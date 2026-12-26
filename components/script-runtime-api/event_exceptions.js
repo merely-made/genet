@@ -9,8 +9,14 @@
       delete globalThis.__setWorkerErrorSink;
     }
   });
+  var describe = Object.getOwnPropertyDescriptor, above = Object.getPrototypeOf;
   function errorText(ex) {
-    return (ex && ex.message !== undefined) ? reportString(ex.message) : reportString(ex);
+    if (ex === null || typeof ex !== 'object' && typeof ex !== 'function') return reportString(ex);
+    var own = describe(ex, 'message');
+    for (var at = above(ex); !own && at; at = above(at)) {
+      if (describe(at, 'message')) return reportString(ex.message);
+    }
+    return own && 'value' in own ? reportString(own.value) : reportString(ex);
   }
   function scriptErrorText(ex) {
     try { return reportString(ex); } catch (ignored) { return errorText(ex); }
@@ -51,4 +57,8 @@
     };
   };
   globalThis.__agentTimers.reportException = globalThis.__reportListenerException;
+  Object.defineProperty(globalThis, 'reportError', describe({ reportError(error) {
+    if (!arguments.length) throw new TypeError('reportError needs 1 argument');
+    reportException(error, '', 'Uncaught: ');
+  } }, 'reportError'));
 })();

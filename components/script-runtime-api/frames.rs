@@ -251,6 +251,10 @@ impl FrameState {
             .or_else(|| self.detached_relations.get(&realm))
     }
 
+    fn is_live(&self, realm: RealmId) -> bool {
+        self.records.contains_key(&realm) || realm == self.top_realm()
+    }
+
     pub(crate) fn holds_context(&self, owner: NodeId) -> bool {
         self.realm_for_owner(owner).is_some()
     }
@@ -1458,6 +1462,10 @@ impl<E: ScriptEngine> NativeFn<E> for WindowRelation {
         let Some(agent) = h.borrow().agent.upgrade() else {
             return Ok(cx.make_null());
         };
+        if key == "closed" {
+            let live = agent.borrow().frames.is_live(realm);
+            return eval::<E>(cx, if live { "false" } else { "true" });
+        }
         if key == "frameElement" {
             let relation = agent
                 .borrow()
@@ -1517,12 +1525,7 @@ fn window_property<E: ScriptEngine>(
         return Ok(cx.make_null());
     }
     if key == "closed" {
-        let live = {
-            let a = agent.borrow();
-            a.frames.records.contains_key(&target)
-                || a.frames.detached_relations.contains_key(&target)
-                || target == a.frames.top_realm()
-        };
+        let live = agent.borrow().frames.is_live(target);
         return eval::<E>(cx, if live { "false" } else { "true" });
     }
     if key == "length" {

@@ -360,9 +360,10 @@
             : Node.prototype;
     }
     var node = Object.create(proto);
-    applyDOMBrand(addDOMNode, domNodes, [node]);
     node.__ref = ref;
     node.nodeType = nt;
+    if (family === 'h' && nodeShapes[local]) node = new Proxy(node, nodeShapes[local]);
+    applyDOMBrand(addDOMNode, domNodes, [node]);
     wrappers.set(ref, node);
     registerBaseReader(node, local);
     if (nt === 9) {
@@ -373,6 +374,7 @@
     return node;
   }
 
+  var nodeShapes = Object.create(null), controlResets = Object.create(null);
   var elementSubclassProto = Object.create(null);
   var htmlUnknownElementPrototype;
   function unknownElementProto(local) {
@@ -1813,8 +1815,18 @@
   var ElementListRef = typeof WeakRef === 'function' ? WeakRef : undefined;
   var elementListDeref = ElementListRef && ElementListRef.prototype.deref;
   function liveElements(scope, attribute, query) {
+    return makeHtmlCollection(liveItems(scope, attribute, query));
+  }
+  function liveNodes(scope, attribute, query) {
+    var items = liveItems(scope, attribute, query);
+    return liveNodeList({}, new WeakMap(), function(index) {
+      var now = items();
+      return index === undefined ? now.length : now[index] || null;
+    });
+  }
+  function liveItems(scope, attribute, query) {
     var version, kept;
-    return makeHtmlCollection(function() {
+    return function() {
       var ref = privateGet(formRefs, scope);
       var current = elementListVersion(ref, attribute);
       var items = kept && current === version ? applyDOMBrand(elementListDeref, kept, []) : undefined;
@@ -1825,7 +1837,7 @@
         version = current;
       }
       return items;
-    });
+    };
   }
   function getElementsByTagName(tag) {
     tag = String(tag);
@@ -3160,6 +3172,7 @@
   var nativeQueueValidationReport = globalThis.__queueValidationReport;
   var nativeControlGet = globalThis.__formControlGet;
   var nativeSetCustomValidity = globalThis.__setCustomValidity;
+  var nativeControlEach = globalThis.__formControlEach;
   var nativeControlListCount = globalThis.__formControlListCount;
   var nativeControlListItem = globalThis.__formControlListItem;
   var formToString = String;
@@ -3227,11 +3240,10 @@
     return fireAt(control, 'Event', 'invalid', { __proto__: null, cancelable: true });
   }
   function nativeControlList(control, kind) {
-    var ref = applyDOMBrand(gcWeakMapGet, formRefs, [control]), count = +nativeControlListCount(ref, kind), result = [];
-    for (var i = 0; i < count; i++) {
-      var item = wrapNode(nativeControlListItem(ref, kind, formToString(i)));
-      if (item) result.push(item);
-    }
+    var result = [], count = 0;
+    nativeControlEach(applyDOMBrand(gcWeakMapGet, formRefs, [control]), kind, function(ref) {
+      gcDefineProperty(result, count++, { __proto__: null, value: wrapNode(ref), writable: true, enumerable: true, configurable: true });
+    });
     return result;
   }
   function validateControl(control, report, kind) {
@@ -3417,7 +3429,11 @@
         try {
           if (!fireAt(this, 'Event', 'reset', { __proto__: null, bubbles: true, cancelable: true })) return;
           var controls = nativeControlList(this, 'form');
-          for (var i = 0; i < controls.length; i++) resetControl(privateElementRef(controls[i]));
+          for (var i = 0; i < controls.length; i++) {
+            var control = privateElementRef(controls[i]), reset = controlResets[__localName(control)];
+            if (reset) reset(controls[i]);
+            else resetControl(control);
+          }
         } finally { applyDOMBrand(endReset, resetting, [this]); }
       };
       return;
@@ -5423,7 +5439,7 @@
     }
     return null;
   }
-  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames, htmlAllTarget) {
+  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames, htmlAllTarget, setItem) {
     function virtualProperty(target, key) {
       if (isArrayIndex(key)) {
         var items = getItems();
@@ -5463,11 +5479,21 @@
         return Reflect.getOwnPropertyDescriptor(target, key);
       },
       set: function(target, key, value, receiver) {
-        if (isArrayIndex(key) && +key < getItems().length) return false;
+        if (isArrayIndex(key)) {
+          if (setItem) {
+            setItem(+key, value);
+            return true;
+          }
+          if (+key < getItems().length) return false;
+        }
         return Reflect.set(target, key, value, receiver);
       },
       defineProperty: function(target, key, descriptor) {
-        if (isArrayIndex(key)) return false;
+        if (isArrayIndex(key)) {
+          if (!setItem || !('value' in descriptor)) return false;
+          setItem(+key, descriptor.value);
+          return true;
+        }
         if (typeof key === 'string' && !Reflect.getOwnPropertyDescriptor(target, key)
             && findNamedItem(getItems(), key)) return false;
         return Reflect.defineProperty(target, key, descriptor);
@@ -5482,15 +5508,20 @@
     return collection === undefined ? new Proxy(htmlAllTarget, handler) : collection;
   }
   function makeHtmlCollection(getItems) {
-    var collection = makeIndexedNamedCollection(HTMLCollection.prototype, getItems,
-      function(element) { return element; }, namedMatch,
+    return makeNamedCollection(HTMLCollection.prototype, getItems);
+  }
+  function makeNamedCollection(prototype, getItems, findNamed, setItem) {
+    var collection = makeIndexedNamedCollection(prototype, getItems,
+      function(element) { return element; }, findNamed || namedMatch,
       function(element, appendName) {
         appendName(collectionId(element));
         appendName(collectionName(element));
-      });
+      }, undefined, setItem);
     privateSet(htmlCollectionItems, collection, getItems);
+    if (findNamed) privateSet(collectionFinders, collection, findNamed);
     return collection;
   }
+  var collectionFinders = new WeakMap();
 
   function collectionString(value) {
     if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol to a DOMString');
@@ -5567,11 +5598,11 @@
     });
   });
   function liveChildNodeList(node) { return liveNodeList(node, childNodeLists, node); }
-  function liveNodeList(owner, lists, node) {
+  function liveNodeList(owner, lists, node, prototype) {
     var list = privateGet(lists, owner);
     if (list) return list;
     function supported(key) { return isArrayIndex(key) && +key < liveNodeListLength(node); }
-    list = new nodeListProxy(domObjectCreate(NodeList.prototype), {
+    list = new nodeListProxy(domObjectCreate(prototype || NodeList.prototype), {
       __proto__: null,
       get: function(target, key, receiver) {
         if (isArrayIndex(key)) {
@@ -6710,6 +6741,8 @@
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
     function ownWindow() { return bodyLoadWindow; }
     for (var k = 0; k < all.length; k++) defineHandler(globalThis, all[k], ownWindow);
+    defineHandler(Document.prototype, 'readystatechange', null);
+    defineHandler(Document.prototype, 'visibilitychange', null);
     globalThis.__webIdl.secureOnly(Node.prototype, 'onpointerrawupdate');
     globalThis.__webIdl.secureOnly(globalThis, 'onpointerrawupdate');
   })();
@@ -7506,6 +7539,30 @@
       }
       throw new Error('Unknown private DOM hook operation: ' + String(op));
   };
-  installCustomElementReactions();
+  globalThis.__domKit = {
+    __proto__: null,
+    refs: formRefs, get: privateGet, set: privateSet, wrap: wrapNode, apply: applyDOMBrand,
+    attribute: globalThis.__getAttributeNS, setAttribute: setContentAttribute,
+    localName: globalThis.__localName, namespace: formNamespace,
+    elementRef: privateElementRef, ownerDocument: function(node) {
+      return node.nodeType === 9 ? node : ownerDocumentOf(node);
+    },
+    isHtmlDocument: isHtmlDocument, selectorResult: selectorResult,
+    closest: globalThis.__closest, tableParts: globalThis.__tableParts,
+    eachControl: nativeControlEach, inputNumber: globalThis.__inputNumber,
+    listVersion: elementListVersion, byTagName: queryTagNameNS, isArrayIndex: isArrayIndex,
+    liveByTagName: function(scope, name) { return liveElementsByTagNameNS(scope, XHTML_NS, name); },
+    liveItems: liveItems, liveElements: liveElements, liveNodes: liveNodes, liveNodeList: liveNodeList,
+    collection: makeHtmlCollection, namedCollection: makeNamedCollection,
+    items: function(collection) { return htmlCollectionGetter(collection)(); },
+    named: function(collection, name) {
+      return privateGet(collectionFinders, collection)(htmlCollectionGetter(collection)(), name);
+    },
+    documentCollection: defineDocumentCollection,
+    pageHidden: globalThis.__pageHidden, fire: fireAt, eventTask: globalThis.__agentTimers.eventTask,
+    shapes: nodeShapes, resets: controlResets,
+    finish: installCustomElementReactions
+  };
+  ['__closest', '__tableParts', '__formControlEach', '__inputNumber', '__pageHidden'].forEach(function(name) { delete globalThis[name]; });
   if (domRegisterHooks) domRegisterHooks(domRealmHooks);
 })();

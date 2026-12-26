@@ -41,7 +41,21 @@ pub struct PointPlaces {
     pub in_layer: [f32; 2],
 }
 
+/// The boxes of an element that a resize observer can watch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ResizeBox {
+    pub is_vertical: bool,
+    pub padding_left: f32,
+    pub padding_top: f32,
+    pub content: (f32, f32),
+    pub border: (f32, f32),
+}
+
 pub trait GeometryHandler {
+    fn resize_box(&self, _node: u64) -> Option<ResizeBox> {
+        None
+    }
+
     /// Places a point of the viewport within the box of `node`, if it has one.
     fn point_places(&self, _node: u64, _x: f32, _y: f32) -> Option<PointPlaces> {
         None
@@ -79,6 +93,40 @@ impl<E: ScriptEngine> NativeFn<E> for ContentBoxSize {
             return cx.make_string("");
         };
         cx.make_string(&format!("{width},{height}"))
+    }
+}
+
+pub(crate) struct ResizeBoxOf;
+impl<E: ScriptEngine> NativeFn<E> for ResizeBoxOf {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        let Some(node) = cx.owned_node(&value)? else {
+            return cx.make_string("");
+        };
+        let depth = node.with_dom(|dom| {
+            let above = |id| dom.parent(id).or_else(|| dom.shadow_host(id));
+            std::iter::successors(above(node.id()), |&id| above(id)).count()
+        });
+        let (geometry, ratio) = {
+            let host = node.host().borrow();
+            let ratio = host.window_metrics().map_or(1.0, |metrics| metrics.device_pixel_ratio);
+            (host.geometry.clone(), ratio)
+        };
+        let found = geometry
+            .and_then(|handler| handler.resize_box(node.raw()))
+            .unwrap_or_default();
+        let device = |size: f32| (f64::from(size) * ratio).round();
+        let (width, height) = found.content;
+        cx.make_string(&format!(
+            "{depth},{},{},{},{width},{height},{},{},{},{}",
+            u8::from(found.is_vertical),
+            found.padding_left,
+            found.padding_top,
+            found.border.0,
+            found.border.1,
+            device(width),
+            device(height),
+        ))
     }
 }
 

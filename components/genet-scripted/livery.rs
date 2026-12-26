@@ -29,7 +29,7 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, InlineStyleHandler,
     InlineStyleValueResult, IntersectionReport, IntersectionRequest, MediaQueryHandler,
-    PointPlaces, Runtime, SelectionHandler, SharedHost, WindowMetrics,
+    PointPlaces, ResizeBox, Runtime, SelectionHandler, SharedHost, WindowMetrics,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -1957,8 +1957,10 @@ fn element_metrics(host: &HostState, state: &LiveryState, node: NodeId) -> Optio
             ))
         })
         .unwrap_or((0.0, 0.0));
-    metrics.offset_left = left - origin.0;
-    metrics.offset_top = top - origin.1;
+    if body != Some(node) {
+        metrics.offset_left = left - origin.0;
+        metrics.offset_top = top - origin.1;
+    }
     metrics.offset_parent = parent.map(|parent| parent.raw());
     Some(metrics)
 }
@@ -2038,6 +2040,27 @@ impl GeometryHandler for LiveryGeometry {
             elements
         })
         .unwrap_or_default()
+    }
+
+    fn resize_box(&self, node: u64) -> Option<ResizeBox> {
+        let node = NodeId::from_raw(node);
+        self.with_layout(|host, state| {
+            let frame = state.frame.as_ref()?;
+            let (style, fragment) = (frame.styles.get(node)?, frame.fragments.get(node)?);
+            if inline_boxes(&host.dom, &frame.styles, &frame.fragments, node).is_some() {
+                return None;
+            }
+            let size = (fragment.width, fragment.height);
+            let edges = genet_livery::fragment_edges(style, fragment);
+            Some(ResizeBox {
+                is_vertical: style.writing_mode.is_vertical(),
+                padding_left: edges.padding[3],
+                padding_top: edges.padding[0],
+                content: edges.content_size(size),
+                border: size,
+            })
+        })
+        .flatten()
     }
 
     fn content_box_size(&self, node: u64) -> Option<(f32, f32)> {

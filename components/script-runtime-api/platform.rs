@@ -675,26 +675,40 @@ const PLATFORM_BOOTSTRAP: &str = r#"
       }); });
     }
   });
-  var history = {
-    pushState: function(state, title, url) {
+  var history = Object.create(History.prototype), scrollRestoration = 'auto';
+  function History() { throw new TypeError('Illegal constructor'); }
+  function ownHistory(object) { if (object !== history) throw new TypeError('Illegal invocation'); }
+  Object.defineProperties(History.prototype, Object.getOwnPropertyDescriptors({
+    pushState(state, title, url) {
+      ownHistory(this);
+      if (arguments.length < 2) throw new TypeError('pushState needs 2 arguments');
       pushHistory(serializeHistoryState(state), url == null ? '' : HistoryString(url), url == null ? 'false' : 'true');
     },
-    replaceState: function(state, title, url) {
+    replaceState(state, title, url) {
+      ownHistory(this);
+      if (arguments.length < 2) throw new TypeError('replaceState needs 2 arguments');
       replaceHistory(serializeHistoryState(state), url == null ? '' : HistoryString(url), url == null ? 'false' : 'true');
     },
-    go: function(delta) { goHistory(HistoryString((delta || 0) | 0)); },
-    back: function() { goHistory('-1'); },
-    forward: function() { goHistory('1'); },
-  };
-  Object.defineProperty(history, 'state', {
-    enumerable: true, configurable: true,
-    get: function() { return readHistoryState(readHistory()); },
+    go(delta = 0) { ownHistory(this); goHistory(HistoryString(delta | 0)); },
+    back() { ownHistory(this); goHistory('-1'); },
+    forward() { ownHistory(this); goHistory('1'); },
+    get state() { ownHistory(this); return readHistoryState(readHistory()); },
+    get length() { ownHistory(this); return HistoryNumber(lengthHistory()); },
+    get scrollRestoration() { ownHistory(this); return scrollRestoration; },
+    set scrollRestoration(value) {
+      ownHistory(this);
+      value = HistoryString(value);
+      if (value === 'auto' || value === 'manual') scrollRestoration = value;
+    }
+  }));
+  defineHistoryProperty(History.prototype, 'constructor',
+    { value: History, configurable: true, writable: true, enumerable: false });
+  defineHistoryProperty(History.prototype, Symbol.toStringTag, { value: 'History', configurable: true });
+  defineHistoryProperty(History, 'prototype', { writable: false });
+  defineHistoryProperty(globalThis, 'History', { value: History, configurable: true, writable: true });
+  defineHistoryProperty(globalThis, 'history', {
+    configurable: true, enumerable: true, get: function() { return history; }
   });
-  Object.defineProperty(history, 'length', {
-    enumerable: true, configurable: true,
-    get: function() { return HistoryNumber(lengthHistory()); },
-  });
-  globalThis.history = history;
 })();
 "#;
 

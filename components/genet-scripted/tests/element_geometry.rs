@@ -266,3 +266,27 @@ fn inline_boxes_follow_their_text_across_lines<E: ScriptEngine>() {
 }
 
 both_engines!(inline_boxes_follow_their_text_across_lines);
+
+fn an_image_keeps_its_place_when_its_container_is_moved<E: ScriptEngine>() {
+    let mut runtime = Runtime::<E>::new().expect("runtime");
+    runtime.load_dom(&StaticDocument::parse(
+        "<!DOCTYPE html><html><body><div id=c><img id=i></div></body></html>",
+    ));
+    let css = "body { margin: 0; border: solid; border-width: 0 0 0 1px } \
+               #c { border: 3px solid; margin: 7px 0 0 11px } \
+               #i { display: block; width: 10px; height: 10px; margin: 2px }";
+    let cssom = LiveryCssom::install(&mut runtime, &[css], Device::screen(300.0, 300.0));
+    cssom.frame(&mut runtime, 300, 300).expect("frame");
+    let out = run(
+        &mut runtime,
+        "var i = document.getElementById('i'), c = document.getElementById('c'); \
+         console.log([i.x, i.y, document.body.offsetTop].join()); \
+         c.style.transform = 'translate(40px, 40px)'; \
+         console.log([i.x, i.y, i.getBoundingClientRect().x].join()); \
+         i.style.display = 'none'; \
+         console.log([i.x, i.y].join());",
+    );
+    assert_eq!(out, ["17,12,0", "17,12,57", "0,0"]);
+}
+
+both_engines!(an_image_keeps_its_place_when_its_container_is_moved);

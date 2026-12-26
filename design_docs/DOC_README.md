@@ -80,6 +80,8 @@ landing notes and the Realms status history, is archived whole as
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
 - [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 in progress, 4 and 5 open; per-listener microtask checkpoint for task-dispatched events (§8); one table for all event classes (§10).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
+- [Fast changes to a page from a script](2026-12-26_script_dom_speed_plan.md): one call into the host per plain move, an index of ids and names, named elements behind the window, built; `insertAdjacentHTML`, `cloneNode` and `querySelectorAll` open.
+- [Members that scripts expect](2026-12-26_everyday_members_plan.md): `closest`, tables, form lists, numbers and dates, navigator, idle callbacks, `ResizeObserver`, history, built; dialogs, popovers, `innerText` and the rarer interfaces open.
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): headed integration (P3) open. Async timing (P1) landed with the page modules plan; XML and foreign scripts (P2) are in the XML documents plan.

@@ -88,9 +88,13 @@
     get: function () { return relation('frameElement'); }
   });
   globalThis.opener = null;
-  define(globals, 'closed', { value: false, writable: false, enumerable: true, configurable: true });
+  var discarded = false;
+  define(globals, 'closed', {
+    enumerable: true, configurable: true,
+    get: function () { return discarded || relation('closed') !== false; }
+  });
   define(globals, '__discardBrowsingContext', { value: function () {
-    define(globals, 'closed', { value: true, writable: false, enumerable: true, configurable: true });
+    discarded = true;
     delete globals.__discardBrowsingContext;
   }});
   globalThis.postMessage = __realmPostMessage;

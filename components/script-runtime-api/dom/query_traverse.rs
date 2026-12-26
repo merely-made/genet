@@ -3,7 +3,7 @@ use crate::selector::PageStates;
 use layout_dom_api::PageFocus;
 
 /// What the page has focused, when `selector` asks for it, and where its address points.
-fn states_for(selector: &str, host: &HostState) -> PageStates<NodeId> {
+pub(super) fn states_for(selector: &str, host: &HostState) -> PageStates<NodeId> {
     let asks = selector
         .as_bytes()
         .windows(6)

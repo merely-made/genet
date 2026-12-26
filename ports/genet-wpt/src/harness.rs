@@ -808,8 +808,8 @@ impl RenderSession {
             work += pending;
         }
         work += rt
-            .update_intersection_observations()
-            .map_err(|error| format!("intersection observations: {error:?}"))?;
+            .update_observations()
+            .map_err(|error| format!("observations: {error:?}"))?;
         Ok(work)
     }
 }

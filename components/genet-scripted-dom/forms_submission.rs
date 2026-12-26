@@ -138,6 +138,15 @@ impl ScriptedDom {
             ) || self.is_own_control(node)))
         .then(|| self.is_disabled(node))
     }
+    /// Whether a press or a click of the user ends at `node`: a disabled button or field.
+    pub fn refuses_clicks(&self, node: NodeId) -> bool {
+        self.is_live(node)
+            && matches!(
+                self.html_name(node),
+                Some("button" | "input" | "select" | "textarea")
+            )
+            && self.is_disabled(node)
+    }
     pub fn form_control_implicit_submit_eligible(&self, field: NodeId) -> bool {
         self.is_live(field) && self.html_name(field) == Some("input") && matches!(
                     self.input_type_for_state(field).as_str(),

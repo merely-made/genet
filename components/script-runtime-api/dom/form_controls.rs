@@ -51,6 +51,43 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
             node.with_host(|host| host.focus_to_show = Some(node.id()));
             return Ok(cx.make_null());
         }
+        if key == "edit:commit" {
+            let was_pending = node.with_host(|host| {
+                let state = host.dom.form_control_interaction_state(node.id());
+                let was_pending = state.is_some_and(|state| state.user_edit_pending);
+                host.dom.commit_form_control_user_edit(node.id());
+                was_pending
+            });
+            return match was_pending {
+                true => cx.make_string("change"),
+                false => Ok(cx.make_null()),
+            };
+        }
+        if key == "edit:composing" {
+            let agent = node.host().borrow().agent.upgrade();
+            let was_composing = agent.is_some_and(|agent| {
+                let composing = &mut agent.borrow_mut().composing;
+                composing.take_if(|id| *id == node.id()).is_some()
+            });
+            return match was_composing {
+                true => cx.make_string("compositionend"),
+                false => Ok(cx.make_null()),
+            };
+        }
+        if key == "focus:label" {
+            let target = node.with_host(|host| {
+                let scope = genet_events::focus::FocusScope::new(&host.dom, host.dom.document());
+                let target = scope.resolve(node.id());
+                if target.is_some() && target != host.focused_node {
+                    host.focus_cue.press(true);
+                }
+                target
+            });
+            return match target {
+                Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
+                None => Ok(cx.make_null()),
+            };
+        }
         if let Some(action) = key.strip_prefix("focus:") {
             let target = node.with_dom(|dom| {
                 let scope = genet_events::focus::FocusScope::new(dom, dom.document());

@@ -423,6 +423,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/mutation_observer.rs`
 - `components/script-runtime-api/tests/native_event_dispatch.rs`
 - `components/script-runtime-api/tests/parser_script_interleaving.rs`
+- `components/script-runtime-api/tests/pointer_input.rs`
 - `components/script-runtime-api/tests/realm_animation_frames.rs`
 - `components/script-runtime-api/tests/realms.rs`
 - `components/script-runtime-api/tests/request_origin.rs`

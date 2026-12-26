@@ -371,7 +371,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         if checkpoint { self.perform_microtask_checkpoint(); }
         Ok(result)
     }
-    fn private_form_host(&mut self, raw: u64, op: &str, details: &str) -> Result<bool, E::Error> {
+    pub(crate) fn private_form_host(&mut self, raw: u64, op: &str, details: &str) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, op, details, true)?.is_some_and(|value| value != "false"))
     }
     pub fn finish_host_input(&mut self) { self.perform_microtask_checkpoint(); }
@@ -382,10 +382,13 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         let details = format!("{{\"operation\":{},\"text\":{},\"inputType\":{}}}", crate::js_str(operation), crate::js_str(text), crate::js_str(input_type));
         Ok(self.private_form_host_result(raw, "hostTextRaw", &details, false)?.unwrap_or_else(|| "rejected".into()))
     }
-    pub fn dispatch_host_change(&mut self, raw: u64) -> Result<bool, E::Error> {
-        Ok(self.private_form_host_result(raw, "hostChangeRaw", "", false)?.is_some_and(|value| value != "false"))
+    /// Whether an input method is composing text in the page.
+    pub fn is_composing(&self) -> bool {
+        self.agent.borrow().composing.is_some()
     }
     pub fn dispatch_host_composition(&mut self, raw: u64, phase: &str, text: &str) -> Result<bool, E::Error> {
+        self.agent.borrow_mut().composing =
+            (phase != "compositionend").then(|| NodeId::from_raw(raw));
         let details = format!("{{\"phase\":{},\"text\":{}}}", crate::js_str(phase), crate::js_str(text));
         Ok(self.private_form_host_result(raw, "hostCompositionRaw", &details, false)?.is_some_and(|value| value != "false"))
     }

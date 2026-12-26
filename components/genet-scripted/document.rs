@@ -22,7 +22,7 @@ use script_runtime_api::{
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
 use crate::capture::DomCaptureRecorder;
 #[cfg(feature = "livery")]
-use crate::{LiveryCssom, ScriptedClick};
+use crate::LiveryCssom;
 #[cfg(feature = "livery")]
 use crate::{ScriptResourceBridge, ScriptWake};
 
@@ -599,10 +599,13 @@ impl ResourceFetcher for EmptyResourceFetcher {
 #[cfg(feature = "livery")]
 mod authoring;
 #[cfg(feature = "livery")]
+mod pointer;
+#[cfg(feature = "livery")]
+pub use pointer::ScriptedPointer;
+#[cfg(feature = "livery")]
 pub struct LiveryScriptedDocument<E: ScriptEngine> {
     rt: Box<Runtime<E>>,
-    host_edit_node: Option<NodeId>,
-    host_preedit: Option<String>,
+    pointers: pointer::PointerWork,
     bridge: ScriptResourceBridge,
     cssom: Box<LiveryCssom>,
     child_cssoms: std::rc::Rc<
@@ -1016,8 +1019,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
         let mut document = Self {
             rt: Box::new(rt),
-            host_edit_node: None,
-            host_preedit: None,
+            pointers: pointer::PointerWork::default(),
             bridge: fetcher,
             cssom: Box::new(cssom),
             child_cssoms,
@@ -1156,6 +1158,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             .borrow_mut()
             .retain(|realm, _| reachable.contains(realm));
         self.composite_child_realms(self.rt.top_realm(), &mut list);
+        self.note_arrangements();
         if let Some(canvas) = list.root_canvas_color() {
             list.fill_canvas(canvas);
         }
@@ -1303,22 +1306,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let host = self.rt.host().borrow();
         genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(node)
     }
-    fn finish_host_edit(&mut self, node: NodeId) {
-        if self.host_preedit.take().is_some() {
-            let _ = self.rt.dispatch_host_composition(node.raw(), "compositionend", "");
-        }
-        if let Some(edited) = self.host_edit_node.take() {
-            if edited == node {
-                let changed = self.with_dom(|dom| dom.form_control_interaction_state(node)
-                    .is_some_and(|state| state.user_edit_pending));
-                if changed { let _ = self.rt.dispatch_host_change(node.raw()); }
-                self.rt.host().borrow_mut().dom.commit_form_control_user_edit(node);
-            }
-        }
-    }
     fn clear_host_focus_step(&mut self) -> bool {
         if let Some(node) = self.rt.focused_node() {
-            self.finish_host_edit(node);
             let _ = self.rt.dispatch_host_focus_step(node.raw(), false);
             true
         } else { false }
@@ -1375,7 +1364,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.rt.focused_node()
             .filter(|node| self.host_focus_is_current(*node))
             .and_then(|node| self.with_dom(|dom| genet_render::text_input::selected_text(dom, node)))
-            .or_else(|| self.text_selection().map(|selection| selection.text))
+            .or_else(|| self.text_under_selection())
     }
     pub fn host_has_focus(&self) -> bool { self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)) }
     pub fn host_focused_is_textarea(&self) -> bool {
@@ -1386,7 +1375,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let result = self.rt.dispatch_host_text_edit(node.raw(), operation, text, input_type).unwrap_or_else(|_| "rejected".into());
-        if result != "rejected" { self.host_edit_node = Some(node); }
         if !self.host_focus_is_current(node) { self.clear_host_focus(); }
         self.rt.finish_host_input();
         self.drain_validation_reports();
@@ -1398,17 +1386,15 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let _ = self.rt.dispatch_host_composition(node.raw(), phase, text);
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
-        self.host_preedit = if phase == "compositionend" { None } else { Some(text.into()) };
         self.rt.finish_host_input();
         true
     }
-    pub fn host_has_preedit(&self) -> bool { self.host_preedit.is_some() }
+    pub fn host_has_preedit(&self) -> bool { self.rt.is_composing() }
     pub fn cancel_host_preedit(&mut self) -> bool {
-        if self.host_preedit.is_none() { return false; }
+        if !self.rt.is_composing() { return false; }
         if let Some(node) = self.rt.focused_node() {
             let _ = self.rt.dispatch_host_composition(node.raw(), "compositionend", "");
         }
-        self.host_preedit = None;
         self.rt.finish_host_input();
         true
     }
@@ -1472,10 +1458,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.flush_dom_capture();
         !allowed
     }
-    pub fn click_at(&mut self, x: f32, y: f32) -> bool {
-        !matches!(self.click_at_result(x, y), ScriptedClick::Miss)
-    }
-
     pub fn click_target_at(&self, x: f32, y: f32) -> Option<NodeId> {
         self.cssom.activation_target_at(&self.rt, x, y)
     }
@@ -1486,16 +1468,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
     pub fn link_asker_at(&self, x: f32, y: f32) -> Option<genet_host_api::Asker> {
         self.rt.asker_of_link_around(self.click_target_at(x, y)?)
-    }
-
-    pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {
-        if let Some(node) = self.click_target_at(x, y) {
-            let _ = self.focus_host_node(node);
-        }
-        let outcome = self.cssom.click_at_result(&mut self.rt, x, y);
-        self.drain_validation_reports();
-        self.flush_dom_capture();
-        outcome
     }
 
     pub fn links(&self) -> Vec<(String, [f32; 4])> {
@@ -1512,22 +1484,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 )
             })
             .collect()
-    }
-
-    pub fn begin_text_selection(&mut self, x: f32, y: f32) -> bool {
-        self.cssom.begin_text_selection(x, y)
-    }
-
-    pub fn extend_text_selection(&mut self, x: f32, y: f32) -> bool {
-        self.cssom.extend_text_selection(x, y)
-    }
-
-    pub fn finish_text_selection(&mut self, x: f32, y: f32) -> bool {
-        self.cssom.finish_text_selection(x, y)
-    }
-
-    pub fn cancel_text_selection(&mut self) -> bool {
-        self.cssom.cancel_text_selection()
     }
 
     pub fn text_selection(&self) -> Option<genet_livery::TextSelection<NodeId>> {
@@ -1579,6 +1535,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             },
         };
         let mut workers = self.rt.pump_workers();
+        self.send_pointer_work();
         if let Err(error) = self.rt.run_timers(64, now_ms) {
             report_runtime_task_error(&mut self.rt, "timer task", error);
         }
@@ -1609,6 +1566,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn next_wake_delay(&mut self) -> Option<f64> {
+        if self.pointers.is_due() && !self.lifecycle.frozen && !self.lifecycle.hidden {
+            return Some(0.0);
+        }
         let external_pending = self.bridge.has_pending()
             || self.rt.has_worker_work()
             || self.rt.pending_webrtc() != 0;

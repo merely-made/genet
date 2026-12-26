@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+body { height: 2000px; }
+iframe, div { position: absolute; }
+#before { left: 0; top: 0; width: 100px; height: 100px; }
+#frame { left: 200px; top: 100px; width: 300px; height: 200px; border: 5px solid; padding: 10px; }
+#input { position: absolute; left: 0; top: 200px; }
+</style>
+<div id=before></div>
+<input id=input>
+<iframe id=frame srcdoc="<!DOCTYPE html><style>* { margin: 0 } body { height: 900px }
+  #inside { width: 100px; height: 50px } #field { display: block; width: 150px; height: 20px }</style>
+  <div id=inside></div><input id=field>
+  <script>var frame_name = 'inner ';</script><script src='log.js'></script>"></iframe>
+<script>var frame_name = 'outer ';</script>
+<script src="log.js"></script>
+<script>
+var actions = [
+  ['move', 50, 50], ['move', 208, 150], ['move', 220, 130], ['move', 221, 130], ['down'], ['up'],
+  ['move', 230, 175], ['down'], ['up'],
+  ['eval', 'say(document.activeElement.id + frames[0].document.activeElement.id)'],
+  ['down'], ['move', 50, 50], ['up'], ['move', 51, 50],
+  ['move', 700, 400], ['move', 5, 205], ['down'], ['up'],
+];
+</script>

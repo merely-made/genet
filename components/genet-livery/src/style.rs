@@ -277,7 +277,7 @@ impl StyleSet {
         self.rules.iter().any(|rule| rule.tests_attribute(name))
     }
 
-    pub(crate) fn has_container_queries(&self) -> bool {
+    pub fn has_container_queries(&self) -> bool {
         self.rules.iter().any(StyleRule::has_container_query)
     }
 

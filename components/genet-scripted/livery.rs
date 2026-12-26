@@ -71,6 +71,9 @@ struct LiveryState {
     mutation_cursor: u64,
     render_cursor: u64,
     render_generation: u64,
+    /// Counts everything that can bring another element to a place: new styles, layouts and
+    /// scrolled boxes.
+    arrangements: u64,
     cached_frame: Option<((u32, u32), LiveryPaintList)>,
     external_textures: HashMap<NodeId, u64>,
     frame: Option<LiveFrame>,
@@ -127,6 +130,7 @@ struct LiveFrame {
     content_extent: (f32, f32),
     cursor: u64,
     interactions: u64,
+    restyles: u64,
 }
 
 impl LiveryState {
@@ -306,12 +310,14 @@ fn lay_out(
     }
     state.mutation_cursor = end;
     let interactions = state.interactions.generation();
+    let restyles = state.session.restyles();
+    let measures_containers = state.styles.has_container_queries();
     let laid_out = |frame: &LiveFrame| frame.cursor == end && frame.viewport == viewport;
-    if state
-        .frame
-        .as_ref()
-        .is_some_and(|frame| laid_out(frame) && frame.interactions == interactions)
+    if let Some(frame) = state.frame.as_mut().filter(|frame| laid_out(frame))
+        && (frame.interactions == interactions
+            || !measures_containers && frame.restyles == restyles)
     {
+        frame.interactions = interactions;
         return Ok(());
     }
 
@@ -343,7 +349,9 @@ fn lay_out(
     {
         frame.styles = styles;
         frame.interactions = interactions;
+        frame.restyles = restyles;
         state.cached_frame = None;
+        state.arrangements += 1;
         return Ok(());
     }
     let (styles, fragments) = {
@@ -366,6 +374,7 @@ fn lay_out(
     let content_extent = page_extent(&styles, &fragments);
     clamp_element_scroll(&host.dom, &styles, &fragments, &mut state.element_scroll);
     state.cached_frame = None;
+    state.arrangements += 1;
     state.frame = Some(LiveFrame {
         viewport,
         styles,
@@ -373,6 +382,7 @@ fn lay_out(
         content_extent,
         cursor: end,
         interactions,
+        restyles,
     });
     let (x, y) = state.scroll;
     state.scroll_page_to(x, y);
@@ -381,6 +391,7 @@ fn lay_out(
 
 fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
     state.interactions.set_focus(&host.page_focus());
+    state.interactions.set_pointer(&host.page_pointer());
     let target = host.target_node.filter(|node| host.dom.is_live(*node));
     state.interactions.set_target(target);
     follow_live_sheets(host, state);
@@ -495,6 +506,7 @@ impl LiveryCssom {
             mutation_cursor: 0,
             render_cursor: 0,
             render_generation: 0,
+            arrangements: 0,
             cached_frame: None,
             external_textures: HashMap::new(),
             frame: None,
@@ -648,6 +660,7 @@ impl LiveryCssom {
             mutation_cursor,
             render_cursor: mutation_cursor,
             render_generation: 0,
+            arrangements: 0,
             cached_frame: None,
             external_textures: HashMap::new(),
             frame: None,
@@ -827,6 +840,12 @@ impl LiveryCssom {
 
     pub fn scroll(&self) -> (f32, f32) {
         self.state.borrow().scroll
+    }
+
+    /// Differs from an earlier answer when another element may have come to some place.
+    pub fn arrangement(&self) -> (u64, (f32, f32)) {
+        let state = self.state.borrow();
+        (state.arrangements, state.scroll)
     }
 
     pub fn with_retained_frame<R>(
@@ -1062,50 +1081,6 @@ impl LiveryCssom {
                 focus.y - state.scroll.1 + focus.height * 0.5,
             ],
         ))
-    }
-
-    pub fn click_at<E: ScriptEngine>(&self, runtime: &mut Runtime<E>, x: f32, y: f32) -> bool {
-        !matches!(self.click_at_result(runtime, x, y), ScriptedClick::Miss)
-    }
-
-    pub fn click_at_result<E: ScriptEngine>(
-        &self,
-        runtime: &mut Runtime<E>,
-        x: f32,
-        y: f32,
-    ) -> ScriptedClick {
-        runtime.host().borrow_mut().pointer = Some((x, y));
-        let target = {
-            let host = runtime.host().borrow();
-            let state = self.state.borrow();
-            let Some(frame) = state.frame.as_ref() else {
-                return ScriptedClick::Miss;
-            };
-            hit_test_with_scroll(
-                &host.dom,
-                &frame.styles,
-                &frame.fragments,
-                &state.element_scroll,
-                x + state.scroll.0,
-                y + state.scroll.1,
-            )
-            .and_then(|node| pointer_event_target(&host.dom, node))
-            .or_else(|| root_at(&host.dom, frame, x, y))
-        };
-        let Some(target) = target else {
-            return ScriptedClick::Miss;
-        };
-        let position = self.fragment_rect(target).map(|[left, top, _, _]|
-            ((x - left).max(0.0).floor() as u32, (y - top).max(0.0).floor() as u32));
-        let Ok((true, Some(href))) = runtime.dispatch_pointer_activation(target.raw(), position) else {
-            return ScriptedClick::Handled;
-        };
-        if let Some(fragment) = href.strip_prefix('#') {
-            let _ = runtime.go_to_fragment(fragment);
-            ScriptedClick::Handled
-        } else {
-            ScriptedClick::Navigate(href)
-        }
     }
 }
 
@@ -1867,6 +1842,7 @@ fn show_at(
     if !shown.nested.is_empty() {
         state.element_scroll.extend(shown.nested);
         state.cached_frame = None;
+        state.arrangements += 1;
     }
     let (x, y) = state.scroll;
     state.scroll_page_to(x + shown.page.0, y + shown.page.1);
@@ -2052,6 +2028,32 @@ impl GeometryHandler for LiveryGeometry {
         .flatten()
     }
 
+    fn element_at(&self, x: f32, y: f32) -> Option<u64> {
+        self.with_layout(|host, state| {
+            let frame = state.frame.as_ref()?;
+            let (width, height) = (frame.viewport.0 as f32, frame.viewport.1 as f32);
+            if !(0.0..=width).contains(&x) || !(0.0..=height).contains(&y) {
+                return None;
+            }
+            let dom = &host.dom;
+            let mut hit = hit_test_with_scroll(
+                dom,
+                &frame.styles,
+                &frame.fragments,
+                &state.element_scroll,
+                x + state.scroll.0,
+                y + state.scroll.1,
+            );
+            while let Some(node) = hit
+                && dom.kind(node) != NodeKind::Element
+            {
+                hit = layout_dom_api::flat_parent(dom, node);
+            }
+            hit.map(NodeId::raw)
+        })
+        .flatten()
+    }
+
     fn content_box_size(&self, node: u64) -> Option<(f32, f32)> {
         let node = NodeId::from_raw(node);
         self.with_layout(|_, state| {
@@ -2168,6 +2170,7 @@ impl GeometryHandler for LiveryGeometry {
             )?;
             Some(PointPlaces {
                 in_padding_box: places.in_padding_box,
+                in_content_box: places.in_content_box,
                 in_layer: places.in_layer,
             })
         })
@@ -2215,6 +2218,7 @@ impl GeometryHandler for LiveryGeometry {
             }
             state.element_scroll.insert(node, next);
             state.cached_frame = None;
+            state.arrangements += 1;
         });
     }
 

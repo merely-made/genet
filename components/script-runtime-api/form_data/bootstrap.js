@@ -264,31 +264,39 @@
       DOM.fire(target, 'Event', 'input', { __proto__: null, bubbles: true, composed: true });
       DOM.fire(target, 'Event', 'change', { __proto__: null, bubbles: true });
     } else if (op === 'l') {
-      click(target, trusted, 0, 0, trusted ? undefined : 'script');
+      var source = trusted ? undefined : 'script';
+      DOM.focusControl(target, source);
+      click(target, trusted, source, event);
     } else if (op === 'b') {
       if (DOM.layers.used) DOM.layers.used(target, origin);
     } else if (op === 's' || op === 'r') {
       var form = DOM.owner(target);
       if (form && op === 'r') Core.call(reset, form, []);
       if (!form || op === 'r') { complete('b', target, event, trusted, origin); return; }
-      var p = Core.get(positions, event);
-      submit(form, target, false, p ? p[0] : 0, p ? p[1] : 0);
+      var p = Core.get(positions, event) || pressedAt(target, event);
+      submit(form, target, false, p[0], p[1]);
     } else if (op === 'o') {
       DOM.layers.drainDetails(DOM.nodeRef(target));
     }
   }
-  function click(target, trusted, x, y, source) {
+  function pressedAt(target, event) {
+    var record = events.find(event);
+    var places = record.MouseEvent ? events.placesOf(target, record.clientX, record.clientY) : null;
+    if (!places) return [0, 0];
+    return [max(0, floor(places[0])), max(0, floor(places[1]))];
+  }
+  function click(target, trusted, source, cause, place) {
     DOM.elementRef(target);
     if (nativeInfo(DOM.nodeRef(target), '', '') === 'disabled') return true;
-    var event = DOM.pointer(trusted);
-    Core.set(positions, event, [x, y]);
+    var event = DOM.pointer(trusted, cause);
+    if (cause === undefined) Core.set(positions, event, place || [0, 0]);
     return DOM.dispatch(target, event, source);
   }
   DOM.htmlPrototype.click = function () {
     DOM.elementRef(this);
     if (Core.get(clicking, this)) return;
     Core.set(clicking, this, true);
-    try { click(this, false, 0, 0, 'script'); } finally { Core.delete(clicking, this); }
+    try { click(this, false, 'script'); } finally { Core.delete(clicking, this); }
   };
   var spaceTarget = null;
   function key(target, details) {
@@ -304,13 +312,13 @@
     var phase = down ? (d.repeat ? 'repeat' : 'down') : (armed ? 'release' : 'up');
     var action = nativeInfo(DOM.nodeRef(target), d.key, phase);
     if (action === 'arm') spaceTarget = target;
-    else if (action === 'click') click(target, true, 0, 0);
+    else if (action === 'click') click(target, true);
     else if (action === 'implicit') {
       var form = DOM.owner(target);
       if (!form) return true;
       var choice = nativeImplicit(DOM.ref(form, 'form'));
       if (choice === 'form') submit(form, null, false, 0, 0);
-      else if (choice !== 'blocked') click(DOM.wrap(choice), true, 0, 0);
+      else if (choice !== 'blocked') click(DOM.wrap(choice), true);
     }
     return true;
   }
@@ -332,7 +340,7 @@
   Ops.blur = function () { spaceTarget = null; };
   Ops.hostClick = function(target,x,y) {
     DOM.nodeRef(target);
-    if (DOM.isElement(target)) return click(target,true,x,y,'host');
+    if (DOM.isElement(target)) return click(target, true, 'host', undefined, [x, y]);
     return DOM.dispatch(target,DOM.pointer(true),'host');
   };
   Ops.ownValue = function(value) {

@@ -201,6 +201,9 @@ impl<'a> FocusScope<'a> {
         if self.dom.is_live(id) && self.tag(id) == "label" && !self.focusable(id) {
             return self.dom.label_control(id).filter(|&c| self.focusable(c));
         }
+        self.own_focus(id)
+    }
+    fn own_focus(&self, id: NodeId) -> Option<NodeId> {
         if !self.available(id) {
             return None;
         }
@@ -211,9 +214,10 @@ impl<'a> FocusScope<'a> {
         }
         (self.intrinsic(id) || self.explicit(id).is_some()).then_some(id)
     }
+    /// What a press on `id` gives the focus to. The control of a label gets it with the click.
     pub fn pointer(&self, mut id: NodeId) -> Option<NodeId> {
         loop {
-            if let Some(found) = self.resolve(id) {
+            if let Some(found) = self.own_focus(id) {
                 return Some(found);
             }
             if id == self.root {

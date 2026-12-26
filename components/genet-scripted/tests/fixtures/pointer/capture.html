@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+body { height: 2000px; }
+div, input { position: absolute; }
+#capture { left: 0; top: 0; width: 100px; height: 100px; }
+#other { left: 200px; top: 0; width: 100px; height: 100px; }
+#gone { left: 0; top: 200px; width: 100px; height: 100px; }
+#gone_child { left: 10px; top: 10px; width: 50px; height: 50px; }
+#halt { left: 200px; top: 200px; width: 100px; height: 100px; }
+#stop { left: 400px; top: 200px; width: 100px; height: 100px; }
+#input { left: 200px; top: 320px; }
+#focusable { left: 400px; top: 0; width: 100px; height: 100px; }
+#inner { left: 10px; top: 10px; width: 50px; height: 50px; }
+#flags { left: 600px; top: 0; width: 100px; height: 100px; }
+</style>
+<div id=capture></div><div id=other></div>
+<div id=gone><div id=gone_child></div></div>
+<div id=halt></div><div id=stop></div>
+<input id=input>
+<div id=focusable tabindex=0><div id=inner></div></div>
+<div id=flags></div>
+<script src="log.js"></script>
+<script>
+document.getElementById('halt').onmousedown = function(event) { event.preventDefault(); };
+document.getElementById('stop').onpointerdown = function(event) { event.preventDefault(); };
+document.getElementById('gone').onmousedown = function() { this.remove(); };
+document.getElementById('capture').onpointerdown = function(event) {
+  this.setPointerCapture(event.pointerId);
+  say('has it: ' + this.hasPointerCapture(event.pointerId));
+};
+logged.concat(entering).forEach(function(type) {
+  document.getElementById('flags').addEventListener(type, function(event) {
+    say('  ' + [event.bubbles, event.cancelable, event.composed, event.view === window, event.which]);
+  });
+});
+var actions = [
+  ['move', 50, 50], ['down'], ['move', 250, 50], ['move', 260, 50], ['up'], ['move', 261, 50],
+  ['move', 20, 220], ['down'], ['up'], ['move', 21, 221],
+  ['move', 250, 250], ['down'], ['up'],
+  ['move', 450, 250], ['down'], ['move', 451, 250], ['up'], ['move', 452, 250],
+  ['move', 210, 325], ['down'], ['up'], ['move', 250, 250], ['down'], ['up'],
+  ['eval', 'say(document.activeElement.id)'],
+  ['move', 420, 20], ['down'], ['up'], ['eval', 'say(document.activeElement.id)'],
+  ['move', 620, 20], ['down'], ['up'], ['down', 'left', 2], ['up', 'left', 2],
+  ['down', 'right'], ['up', 'right'], ['move', 750, 300],
+];
+</script>

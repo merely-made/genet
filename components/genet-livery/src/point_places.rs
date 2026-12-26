@@ -13,6 +13,8 @@ pub struct PointPlaces {
     /// From the inner edge of the element's border, in the element's own untransformed pixels. For
     /// an element in a drawing it is the border of the outermost `svg`.
     pub in_padding_box: [f32; 2],
+    /// From the corner of the element's content, in the same pixels.
+    pub in_content_box: [f32; 2],
     /// From the corner of the nearest box that is positioned, transformed or translucent, or from
     /// the corner of the page.
     pub in_layer: [f32; 2],
@@ -34,7 +36,8 @@ where
 {
     let node = drawing_root(dom, node);
     let geometry = element_geometry(dom, styles, fragments, scroll_offsets, node)?;
-    let border = fragment_edges(styles.get(node)?, fragments.get(node)?).border;
+    let edges = fragment_edges(styles.get(node)?, fragments.get(node)?);
+    let (border, padding) = (edges.border, edges.padding);
     let (left, top, ..) = geometry.border_rect();
     let (local_x, local_y) = geometry.map_to_border_local(x, y)?;
     let start = inline_boxes(dom, styles, fragments, node)
@@ -51,10 +54,15 @@ where
         },
         None => [0.0, 0.0],
     };
+    let in_padding_box = [
+        local_x + left - start[0] - border[3],
+        local_y + top - start[1] - border[0],
+    ];
     Some(PointPlaces {
-        in_padding_box: [
-            local_x + left - start[0] - border[3],
-            local_y + top - start[1] - border[0],
+        in_padding_box,
+        in_content_box: [
+            in_padding_box[0] - padding[3],
+            in_padding_box[1] - padding[0],
         ],
         in_layer: [x - corner[0], y - corner[1]],
     })

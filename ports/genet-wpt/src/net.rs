@@ -320,7 +320,9 @@ async fn run_fetch_streaming(
         let _ = reply.send(FetchEvent::Fail(id, "Failed to fetch".to_string()));
         return;
     };
-    request.destination = destination;
+    if request.destination == netfetcher::Destination::Empty {
+        request.destination = destination;
+    }
     if req.origin.is_empty() {
         request.origin = page_origin();
     }

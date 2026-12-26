@@ -108,8 +108,10 @@ fn source_chunk_origins_survive_script_pause_reclaim_and_a_written_open_tag() {
     let source = "<script></script><p>body</p><aside>tail</aside>";
     parser.push_source(source);
     assert!(matches!(parser.resume(), ParsePause::Script(_)));
-    parser.write_at_insertion_point("<written");
-    assert!(!parser.pump_written());
+    parser.enter_script();
+    parser.write("<written");
+    assert!(matches!(parser.pump_written(), ParsePause::Done));
+    parser.leave_script();
     assert!(matches!(parser.resume(), ParsePause::Done));
     parser.end();
 
@@ -138,8 +140,10 @@ fn record_tokens(source: &str, write: Option<&str>) -> Vec<HtmlTokenRecord> {
     parser.push_source(source);
     assert!(matches!(parser.resume(), ParsePause::Script(_)));
     if let Some(write) = write {
-        parser.write_at_insertion_point(write);
-        assert!(!parser.pump_written());
+        parser.enter_script();
+        parser.write(write);
+        assert!(matches!(parser.pump_written(), ParsePause::Done));
+        parser.leave_script();
     }
     assert!(matches!(parser.resume(), ParsePause::Done));
     parser.end();

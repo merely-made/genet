@@ -742,7 +742,7 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
             let doc = host.dom.create_document();
             clone_into(&parsed, parsed.document(), &mut host.dom, doc);
             host.dom.set_document_format(doc, format);
-            markup_insertion::mark_subtree_scripts_started(host, doc);
+            markup_insertion::start_inert_scripts(host, doc);
             doc
         }) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),

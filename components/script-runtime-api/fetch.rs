@@ -3,7 +3,7 @@ use std::time::UNIX_EPOCH;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-use crate::{HostState, forbidden, request_client};
+use crate::{HostState, SharedHost, forbidden, request_client};
 
 pub use genet_host_api::ResourceRequest as FetchRequest;
 
@@ -130,12 +130,31 @@ fn read_request<E: ScriptEngine>(
     })
 }
 
+fn shared_host<C: CallCx + ?Sized>(cx: &C) -> Option<SharedHost> {
+    cx.host_data()?.downcast::<RefCell<HostState>>().ok()
+}
+
 fn local_answer<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
     if forbidden::is_method(&request.method) {
         return Some(FetchOutcome::network_error());
     }
-    let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
-    request_client::local_answer(&host, request)
+    request_client::local_answer(&shared_host(cx)?, request)
+}
+
+fn start_or_hold<C: CallCx + ?Sized>(
+    cx: &C,
+    handler: &dyn FetchHandler,
+    id: u64,
+    request: FetchRequest,
+) -> Option<FetchOutcome> {
+    if let Some(host) = shared_host(cx) {
+        let held = &mut host.borrow_mut().held_fetches;
+        if !held.is_empty() || !handler.can_start() {
+            held.push_back((id, request));
+            return None;
+        }
+    }
+    handler.start(id, request)
 }
 
 impl<E: ScriptEngine> NativeFn<E> for FetchStart {
@@ -146,7 +165,7 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
 
         let outcome = match (local_answer(cx, &request), host_handler::<E>(cx)) {
             (Some(outcome), _) => Some(outcome),
-            (None, Some(handler)) => handler.start(id, request),
+            (None, Some(handler)) => start_or_hold(cx, &*handler, id, request),
             (None, None) => Some(FetchOutcome::network_error()),
         };
         if outcome.is_none() {
@@ -188,7 +207,13 @@ impl<E: ScriptEngine> NativeFn<E> for FetchAbort {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let a0 = cx.arg(0);
         let id = cx.value_to_string(&a0)?.parse::<u64>().unwrap_or(0);
-        if let Some(handler) = host_handler::<E>(cx) {
+        let was_held = shared_host(cx).is_some_and(|host| {
+            let held = &mut host.borrow_mut().held_fetches;
+            let before = held.len();
+            held.retain(|(held, _)| *held != id);
+            held.len() < before
+        });
+        if let Some(handler) = host_handler::<E>(cx).filter(|_| !was_held) {
             handler.cancel(id);
         }
         if let Some(data) = cx.host_data() {

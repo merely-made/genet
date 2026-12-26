@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use script_engine_api::{
-    CallCx, ImportPhase, ImportToken, ModuleError, NativeErrorKind, ScriptEngine,
+    CallCx, ImportPhase, ImportToken, ModuleError, NativeErrorKind, ScriptEngine, ScriptOrigin,
 };
 
 use super::content::Content;
@@ -10,8 +10,9 @@ use super::{
     ElementEnd, FetchOptions, Goal, Held, LoadId, ModuleKey, Origin, Page, STEP_AS_TASK,
     ScriptIndex, Step, StepId, Waiter,
 };
-use crate::NodeId;
-use crate::scripts::{self, ScriptResult};
+use crate::fetch::{FetchOutcome, encode_outcome};
+use crate::scripts::{self, ScriptResult, classic};
+use crate::{NodeId, document_load};
 
 struct Failure {
     value: Held,
@@ -44,12 +45,21 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         let step = self.page.modules().take_step(id);
         self.in_task = true;
         match step {
-            Some(Step::Fetch(fetch)) => self.settle(*fetch),
+            Some(Step::Classic(fetch)) => classic::settle(self, *fetch),
+            Some(Step::Module(fetch)) => self.settle(*fetch),
             Some(Step::Root(load, script)) => self.root_found(load, script),
             Some(Step::Element(node, end)) => self.end_element(node, end),
-            None => {},
+            Some(Step::Settled(id, outcome)) => self.settle_page_fetch(id, &outcome),
+            Some(Step::Advance) | None => {},
         }
+        document_load::advance(self);
         self.in_task = false;
+    }
+
+    fn settle_page_fetch(&mut self, id: u64, outcome: &FetchOutcome) {
+        self.page.agent.borrow_mut().fetch_realms.remove(&id);
+        let outcome = encode_outcome(outcome);
+        let _ = self.hook("__fetchSettle", &[&id.to_string(), &outcome]);
     }
 
     pub(crate) fn thrown(&mut self, error: ModuleError<E::Value>) -> E::Value {
@@ -94,16 +104,20 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         E::call_from_call(self.cx, hook, hook, &args)
     }
 
+    pub(crate) fn eval_text(&mut self, source: &str) -> Option<String> {
+        let value = E::eval_from_call(self.cx, source).ok()?;
+        self.cx.value_to_string(&value).ok()
+    }
+
+    pub(crate) fn intern(&mut self, origin: Rc<Origin>) -> ScriptOrigin {
+        let mut agent = self.page.agent.borrow_mut();
+        agent.modules.origins.intern(origin)
+    }
+
     fn create(&mut self, content: Content, origin: Origin) -> ScriptIndex {
         let url = origin.base_url.to_string();
         let origin = Rc::new(origin);
-        let id = self
-            .page
-            .agent
-            .borrow_mut()
-            .modules
-            .origins
-            .intern(origin.clone());
+        let id = self.intern(origin.clone());
         let script = self.page.modules().add(origin);
         if let Err(error) = self.compile(script, content, &url, id) {
             self.page.modules().scripts[script].parse_error = Some(error);

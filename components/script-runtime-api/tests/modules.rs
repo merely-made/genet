@@ -370,7 +370,7 @@ fn elements_hear_how_their_module_went<E: ScriptEngine>() {
     let mut rt = net.open::<E>(&format!("{LISTEN}{page}"));
     assert_eq!(
         log(&mut rt),
-        "ok ran | ok load | uncaught thrown | throws load | orphan error | not-there error | waits load"
+        "ok ran | ok load | uncaught Error: thrown | throws load | orphan error | not-there error | waits load"
     );
     let page = LISTEN.to_owned() + &script("broken") + "<script type=module id=blank src></script>";
     let mut rt = net.open::<E>(&page);

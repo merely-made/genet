@@ -150,6 +150,10 @@ impl<F: ResourceFetcher> ResourceFetcher for LocalFetcherWith<F> {
             self.fallback.fetch_for_page(url, destination, page)
         }
     }
+
+    fn answers_requests(&self) -> bool {
+        self.fallback.answers_requests()
+    }
 }
 
 fn fetch_local_response(url: &str) -> Option<ResourceResponse> {

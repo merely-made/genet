@@ -503,6 +503,8 @@ fn document_write_after_parsing_implies_open<E: ScriptEngine>() {
         "false",
         "document.open replaces the document"
     );
+    assert_eq!(read(&mut rt, "document.readyState"), "interactive");
+    rt.run_event_loop(20).expect("tasks");
     assert_eq!(read(&mut rt, "document.readyState"), "complete");
     assert_eq!(read(&mut rt, "typeof document.writeln"), "function");
 }

@@ -39,6 +39,8 @@
   delete globalThis.__evComposedPath; delete globalThis.__evHasNonPassive;
   delete globalThis.__evHasListeners; delete globalThis.__evNewId; delete globalThis.__evDropObject;
   delete globalThis.__evTask;
+  var evErase = globalThis.__evErase;
+  delete globalThis.__evErase;
   var evApply = Reflect.apply, evString = String, evCreate = Object.create, evSplit = String.prototype.split;
   var evTypeError = TypeError;
   var evGet = WeakMap.prototype.get, evSet = WeakMap.prototype.set;
@@ -129,6 +131,10 @@
     if (removed === '2') {
       delete store[id];
     }
+  }
+  function eraseListeners(target, ref) {
+    evErase(ref !== undefined ? ref : keyOf(target));
+    evApply(evDelete, callbackStores, [target]);
   }
   var nodeOps = null;
   var pathObjects = null;
@@ -263,7 +269,7 @@
     return true;
   } });
   Object.defineProperty(globalThis, '__eventCore', { configurable: true, writable: true, value: {
-    add: addListener, remove: removeListener, dispatch: dispatchTo, composedPath: composedPathOf,
+    add: addListener, remove: removeListener, erase: eraseListeners, dispatch: dispatchTo, composedPath: composedPathOf,
     initializeEventState: initializeEventState,
     windowKey: function() { return windowKey().slice(1); },
     hasNonPassive: function(ref, type, windowKey) { syncHandlers(); return evNonPassive(ref, evString(type), windowKey || '') === '1'; },

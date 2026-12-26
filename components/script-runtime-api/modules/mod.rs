@@ -8,6 +8,8 @@ use script_engine_api::{
 };
 use url::Url;
 
+use crate::fetch::FetchOutcome;
+use crate::scripts::classic::ClassicFetch;
 use crate::{AgentState, NodeId, SharedHost};
 
 mod content;
@@ -20,7 +22,7 @@ mod origin;
 
 pub(crate) use delivery::{Delivery, abandon, owns_fetch};
 use fetch::ModuleFetch;
-pub(crate) use fetch::Unanswered;
+pub(crate) use fetch::{Exchange, Unanswered};
 pub(crate) use graph::Loader;
 use import_map::{ImportMap, ResolvedSpecifiers, Warnings};
 pub(crate) use imports::{install, set_import_handler};
@@ -122,16 +124,19 @@ enum Entry {
     Ready(ScriptIndex),
 }
 
-enum ElementEnd {
+pub(crate) enum ElementEnd {
     Link(ScriptIndex),
     Ready(ScriptIndex),
     Missing(String),
 }
 
-enum Step {
-    Fetch(Box<ModuleFetch>),
+pub(crate) enum Step {
+    Classic(Box<ClassicFetch>),
+    Module(Box<ModuleFetch>),
     Root(LoadId, ScriptIndex),
     Element(NodeId, ElementEnd),
+    Settled(u64, FetchOutcome),
+    Advance,
 }
 
 #[derive(Default)]
@@ -295,12 +300,14 @@ impl ModuleState {
         match step {
             Step::Root(load, _) => wants(load),
             Step::Element(node, _) => *node == element,
-            Step::Fetch(fetch) => match self.map.get(&fetch.key) {
+            Step::Classic(fetch) => fetch.node == element,
+            Step::Module(fetch) => match self.map.get(&fetch.key) {
                 Some(Entry::Fetching(waiters)) => {
                     waiters.iter().any(|waiter| wants(&waiter.load()))
                 },
                 _ => false,
             },
+            Step::Settled(..) | Step::Advance => false,
         }
     }
 
@@ -320,7 +327,6 @@ pub(crate) struct Wake {
 
 #[derive(Default)]
 pub(crate) struct AgentModules {
-    pub(crate) supported: bool,
     pub(crate) origins: Origins,
     pub(crate) wakes: Vec<Wake>,
     steps: u64,
@@ -382,7 +388,7 @@ impl Page {
         });
     }
 
-    fn queue(&self, step: Step, hook: &'static str) {
+    pub(crate) fn queue(&self, step: Step, hook: &'static str) {
         let id = self.agent.borrow_mut().modules.next_step();
         self.modules().steps.insert(id, step);
         self.wake(id, hook);

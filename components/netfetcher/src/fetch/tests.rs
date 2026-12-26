@@ -601,6 +601,40 @@ async fn cross_origin_no_cors_is_opaque() {
     assert_eq!(&res.bytes().await.unwrap()[..], b"data");
 }
 
+#[tokio::test]
+async fn a_script_of_another_site_keeps_its_status_and_headers() {
+    let mut server = mockito::Server::new_async().await;
+    let _m = server
+        .mock("GET", "/missing.js")
+        .with_status(404)
+        .with_header("content-type", "text/javascript;charset=windows-1252")
+        .with_header("referrer-policy", "same-origin")
+        .with_header("access-control-allow-origin", "*")
+        .with_body("run()")
+        .expect(2)
+        .create_async()
+        .await;
+
+    for (mode, response_type) in [
+        (crate::RequestMode::NoCors, ResponseType::Opaque),
+        (crate::RequestMode::Cors, ResponseType::Cors),
+    ] {
+        let mut req = Request::get(format!("{}/missing.js", server.url()).parse().unwrap())
+            .with_origin(origin_of("http://app.example/"))
+            .with_destination(crate::Destination::Script);
+        req.mode = mode;
+        let res = fetch(req, &FetchContext::permissive()).await;
+
+        assert_eq!((res.status, res.response_type), (404, response_type));
+        for (name, value) in [
+            ("content-type", "text/javascript;charset=windows-1252"),
+            ("referrer-policy", "same-origin"),
+        ] {
+            assert_eq!(super::util::header_val(&res.headers, name), Some(value));
+        }
+    }
+}
+
 #[test]
 fn mixed_content_active_passive_split() {
     use crate::Destination;

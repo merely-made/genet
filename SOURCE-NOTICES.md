@@ -107,6 +107,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted/lib.rs`
 - `components/genet-scripted/livery.rs`
 - `components/genet-scripted/resource_bridge.rs`
+- `components/genet-scripted/script_fetch.rs`
 - `components/genet-scripted/tests/shared_events.rs`
 - `components/genet-static-dom/lib.rs`
 - `components/genet-static-dom/shadow.rs`
@@ -310,9 +311,11 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-engine-piccolo/lib.rs`
 - `components/script-runtime-api/checkpoint.rs`
 - `components/script-runtime-api/crypto.rs`
+- `components/script-runtime-api/document_load.rs`
 - `components/script-runtime-api/dom/attributes.rs`
 - `components/script-runtime-api/dom/geometry.rs`
 - `components/script-runtime-api/dom/markup_insertion.rs`
+- `components/script-runtime-api/dom/markup_insertion/pump.rs`
 - `components/script-runtime-api/dom/mod.rs`
 - `components/script-runtime-api/dom/mutation_observer.rs`
 - `components/script-runtime-api/dom/query_traverse.rs`
@@ -323,6 +326,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/dom/xpath_eval.rs`
 - `components/script-runtime-api/dom_exception.js`
 - `components/script-runtime-api/events.rs`
+- `components/script-runtime-api/events/erase.rs`
 - `components/script-runtime-api/fetch.rs`
 - `components/script-runtime-api/font_loading.js`
 - `components/script-runtime-api/harness.rs`
@@ -349,7 +353,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/platform.rs`
 - `components/script-runtime-api/policy.rs`
 - `components/script-runtime-api/request_client.rs`
+- `components/script-runtime-api/scripts/classic.rs`
 - `components/script-runtime-api/scripts/execute.rs`
+- `components/script-runtime-api/scripts/facts.rs`
 - `components/script-runtime-api/scripts/mod.rs`
 - `components/script-runtime-api/scripts/prepare.rs`
 - `components/script-runtime-api/secure_context.rs`
@@ -382,6 +388,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/realms.rs`
 - `components/script-runtime-api/tests/request_origin.rs`
 - `components/script-runtime-api/tests/retained_task_hooks.rs`
+- `components/script-runtime-api/tests/script_elements.rs`
 - `components/script-runtime-api/tests/selection_range.rs`
 - `components/script-runtime-api/tests/selection_range/dom_strings.rs`
 - `components/script-runtime-api/tests/shadow_dom.rs`

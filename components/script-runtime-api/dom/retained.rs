@@ -140,9 +140,8 @@ pub(crate) fn classify(start: &SharedHost, id: NodeId) -> Option<TreeClass> {
     let (realm, owner) = adoption::owner_host(start, id)?;
     let retired = is_retired(start, realm);
     let mut host = owner.borrow_mut();
-    let document = LayoutDom::document(&host.dom);
     let root = host.tree_root_of(id)?;
-    Some(if root == document && !retired {
+    Some(if !retired && host.keeps_tree(root) {
         TreeClass::Rooted
     } else {
         TreeClass::Detached(root)
@@ -158,10 +157,7 @@ pub(crate) fn collect(agent: &std::rc::Rc<RefCell<crate::AgentState>>) -> usize 
         .collect();
     let mut collected = 0;
     for shared in &stores {
-        let mut host = shared.borrow_mut();
-        let HostState { dom, pins, canvas, .. } = &mut *host;
-        collected += dom.collect(pins.iter());
-        canvas.retain_nodes(|node| dom.is_live(node));
+        collected += shared.borrow_mut().collect_nodes();
     }
     agent
         .borrow_mut()

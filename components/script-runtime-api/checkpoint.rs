@@ -40,7 +40,7 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
         if let Some(error) = site.pump() {
             site.report(&format!("Job queue error: {error}"));
         }
-        start_waiting_modules(agent, site);
+        start_waiting(agent, site);
         let wakes = std::mem::take(&mut agent.borrow_mut().modules.wakes);
         if wakes.is_empty() {
             break;
@@ -66,8 +66,10 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
     agent.borrow().performing_microtask_checkpoint.set(false);
 }
 
-fn start_waiting_modules(agent: &Rc<RefCell<AgentState>>, site: &impl CheckpointSite) {
-    for realm in realms_where(site, |host| host.modules.holds_fetches()) {
+fn start_waiting(agent: &Rc<RefCell<AgentState>>, site: &impl CheckpointSite) {
+    let holds_requests =
+        |host: &crate::HostState| !host.held_fetches.is_empty() || !host.modules.held().is_empty();
+    for realm in realms_where(site, holds_requests) {
         if let Some(page) = Page::of(agent, realm) {
             page.start_waiting();
         }
@@ -224,6 +226,46 @@ impl Drop for EventTask {
         let depth = &self.0.borrow().event_task_depth;
         depth.set(depth.get().saturating_sub(1));
     }
+}
+
+pub(crate) struct RunningScript(Rc<RefCell<AgentState>>);
+
+impl RunningScript {
+    pub(crate) fn enter(agent: &Rc<RefCell<AgentState>>) -> Self {
+        let depth = &agent.borrow().listener_depth;
+        depth.set(depth.get() + 1);
+        Self(agent.clone())
+    }
+}
+
+impl Drop for RunningScript {
+    fn drop(&mut self) {
+        let depth = &self.0.borrow().listener_depth;
+        depth.set(depth.get().saturating_sub(1));
+    }
+}
+
+pub(crate) fn no_script_is_running(agent: &RefCell<AgentState>) -> bool {
+    let agent = agent.borrow();
+    agent.event_task_depth.get() > 0
+        && agent.listener_depth.get() == 0
+        && !agent.performing_microtask_checkpoint.get()
+}
+
+pub(crate) fn clean_up_after_script<'cx, E: ScriptEngine + 'cx>(
+    cx: &mut E::CallCx<'cx>,
+    agent: &Rc<RefCell<AgentState>>,
+) {
+    if no_script_is_running(agent) {
+        perform_from_call::<E>(cx, agent);
+    }
+}
+
+pub(crate) fn image_births_from_call<'cx, E: ScriptEngine + 'cx>(
+    cx: &mut E::CallCx<'cx>,
+    agent: &Rc<RefCell<AgentState>>,
+) {
+    image_births(&mut CallSite::<E> { cx, agent });
 }
 
 pub(crate) fn perform_from_call<'cx, E: ScriptEngine + 'cx>(

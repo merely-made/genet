@@ -81,6 +81,10 @@ impl ResourceFetcher for OrtetFetcher {
         }
     }
 
+    fn answers_requests(&self) -> bool {
+        true
+    }
+
     fn start_streaming_fetch(
         &self,
         request: &ResourceRequest,
@@ -212,6 +216,10 @@ impl ResourceFetcher for RemoteFetcher {
 
     fn fetch_request(&self, request: &ResourceRequest) -> Option<ResourceFetchResponse> {
         self.fetch_request_result(request).ok()
+    }
+
+    fn answers_requests(&self) -> bool {
+        true
     }
 
     fn fetch_document(

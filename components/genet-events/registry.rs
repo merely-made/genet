@@ -195,6 +195,32 @@ impl Registry {
         tokens
     }
 
+    pub fn drop_owner(&mut self, target: TargetKey, owner: Owner) {
+        let Some(list) = self.lists.remove(&target) else {
+            return;
+        };
+        let (dropped, kept): (Vec<_>, Vec<_>) =
+            list.into_iter().partition(|listener| listener.owner == owner);
+        for listener in dropped {
+            listener.removed.set(true);
+            self.uncount(&listener.event_type);
+        }
+        if !kept.is_empty() {
+            self.lists.insert(target, kept);
+        }
+    }
+
+    pub fn nodes_of(&self, owner: Owner) -> Vec<NodeId> {
+        self.lists
+            .iter()
+            .filter(|(_, list)| list.iter().any(|listener| listener.owner == owner))
+            .filter_map(|(target, _)| match target {
+                TargetKey::Node(node) => Some(*node),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn retain_nodes(&mut self, live: impl Fn(NodeId) -> bool) -> usize {
         let dead: Vec<TargetKey> = self
             .lists

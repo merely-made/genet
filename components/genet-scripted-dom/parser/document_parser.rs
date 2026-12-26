@@ -28,33 +28,14 @@ fn inserted(source: &str) -> SourceChunk {
     }
 }
 
-fn split_after_tags(source: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = source;
-    while let Some(cut) = rest.find('>') {
-        let (head, tail) = rest.split_at(cut + 1);
-        out.push(head.to_owned());
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        out.push(rest.to_owned());
-    }
-    out
-}
-
 pub struct HtmlDocumentParser<A: DomAccess> {
     parser: driver::Parser<ScriptedTreeSink<A>>,
     policy: Rc<ParserPolicy>,
     pending: RefCell<VecDeque<SourceChunk>>,
     positioned: Option<SourceBuffer>,
     primary_bytes: Cell<usize>,
-    written_chunks: Cell<usize>,
-    blocked_write: RefCell<Option<BlockedWrite>>,
-}
-
-struct BlockedWrite {
-    script: NodeId,
-    tail: VecDeque<SourceChunk>,
+    written: Cell<usize>,
+    outer_writes: RefCell<Vec<usize>>,
 }
 
 impl<A: DomAccess> HtmlDocumentParser<A> {
@@ -67,8 +48,8 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
             pending: RefCell::new(VecDeque::new()),
             positioned: None,
             primary_bytes: Cell::new(0),
-            written_chunks: Cell::new(0),
-            blocked_write: RefCell::new(None),
+            written: Cell::new(0),
+            outer_writes: RefCell::new(Vec::new()),
         }
     }
 
@@ -161,51 +142,46 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
         }
     }
 
-    pub fn write_at_insertion_point(&self, source: &str) {
+    pub fn enter_script(&self) {
+        let outer = self.written.replace(0);
+        self.outer_writes.borrow_mut().push(outer);
+        self.reclaim_input();
+    }
+
+    pub fn leave_script(&self) {
+        let outer = self.outer_writes.borrow_mut().pop().unwrap_or_default();
+        self.written.set(self.written.get() + outer);
+    }
+
+    pub fn write(&self, source: &str) {
         if source.is_empty() {
             return;
         }
-        if let Some(blocked) = self.blocked_write.borrow_mut().as_mut() {
-            blocked.tail.push_back(inserted(source));
-            return;
-        }
-        self.reclaim_input();
-        if !self.policy.upgrade_at_creation() {
-            self.push_input(inserted(source));
-            return;
-        }
-        let chunks = split_after_tags(source);
         let mut pending = self.pending.borrow_mut();
-        for chunk in chunks.iter().rev() {
-            pending.push_front(inserted(chunk));
-        }
-        self.written_chunks
-            .set(self.written_chunks.get() + chunks.len());
+        let written = self.written.get();
+        let at = if self.outer_writes.borrow().is_empty() {
+            pending.len()
+        } else {
+            written
+        };
+        pending.insert(at, inserted(source));
+        self.written.set(written + 1);
     }
 
-    pub fn pump_written(&self) -> bool {
-        if self.blocked_write.borrow().is_some() {
-            return false;
-        }
+    pub fn pump_written(&self) -> ParsePause {
         loop {
             match self.feed_input() {
                 TokenizerResult::Script(script) => {
-                    let mut tail = VecDeque::new();
-                    while let Some(chunk) = self.pop_input() {
-                        tail.push_back(chunk);
-                    }
-                    let count = self.written_chunks.replace(0);
-                    tail.extend(self.pending.borrow_mut().drain(..count));
-                    self.blocked_write
-                        .replace(Some(BlockedWrite { script, tail }));
-                    return false;
+                    let unread = self.reclaim_input();
+                    self.written.set(self.written.get() + unread);
+                    return ParsePause::Script(script);
                 },
                 TokenizerResult::Done => {
                     if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
-                        return true;
+                        return ParsePause::Created;
                     }
-                    if !self.feed_written_chunk() {
-                        return false;
+                    if self.written.get() == 0 || !self.feed_next_chunk() {
+                        return ParsePause::Done;
                     }
                 },
                 _ => continue,
@@ -213,29 +189,11 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
         }
     }
 
-    fn feed_written_chunk(&self) -> bool {
-        if self.written_chunks.get() == 0 {
-            return false;
-        }
-        let Some(chunk) = self.pending.borrow_mut().pop_front() else {
-            self.written_chunks.set(0);
-            return false;
-        };
-        self.written_chunks.set(self.written_chunks.get() - 1);
-        self.push_input(chunk);
-        true
-    }
-
     pub fn input_is_empty(&self) -> bool {
         self.positioned.as_ref().map_or_else(
             || self.parser.input_buffer.is_empty(),
             SourceBuffer::is_empty,
         ) && self.pending.borrow().is_empty()
-            && self
-                .blocked_write
-                .borrow()
-                .as_ref()
-                .is_none_or(|blocked| blocked.tail.is_empty())
     }
 
     fn feed_next_chunk(&self) -> bool {
@@ -243,52 +201,41 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
         let Some(chunk) = pending.pop_front() else {
             return false;
         };
-        if self.written_chunks.get() > 0 {
-            self.written_chunks.set(self.written_chunks.get() - 1);
-            self.push_input(chunk);
-            return true;
-        }
-        if !self.policy.upgrade_at_creation() {
-            self.push_input(chunk);
-            return true;
-        }
-        match chunk.text.find('>') {
-            Some(cut) if cut + 1 < chunk.text.len() => {
-                let (head, tail) = chunk.split_at((cut + 1) as u32);
-                pending.push_front(tail);
-                self.push_input(head);
+        let after_tag = chunk
+            .text
+            .find('>')
+            .map(|end| end + 1)
+            .filter(|&cut| self.policy.upgrade_at_creation() && cut < chunk.text.len());
+        let next = match after_tag {
+            Some(cut) => {
+                let (next, rest) = chunk.split_at(cut as u32);
+                pending.push_front(rest);
+                next
             },
-            _ => self.push_input(chunk),
-        }
+            None => {
+                self.written.set(self.written.get().saturating_sub(1));
+                chunk
+            },
+        };
+        self.push_input(next);
         true
     }
 
-    fn reclaim_input(&self) {
+    fn reclaim_input(&self) -> usize {
         let mut taken = Vec::new();
         while let Some(chunk) = self.pop_input() {
             taken.push(chunk);
         }
-        if taken.is_empty() {
-            return;
-        }
-        if self.written_chunks.get() > 0 {
-            self.written_chunks
-                .set(self.written_chunks.get() + taken.len());
-        }
+        let count = taken.len();
         let mut pending = self.pending.borrow_mut();
         for chunk in taken.into_iter().rev() {
             pending.push_front(chunk);
         }
+        count
     }
 
     pub fn resume(&self) -> ParsePause {
-        if let Some(BlockedWrite { script, tail }) = self.blocked_write.take() {
-            let mut pending = self.pending.borrow_mut();
-            for chunk in tail.into_iter().rev() {
-                pending.push_front(chunk);
-            }
-            return ParsePause::Script(script);
-        }
+        self.written.set(0);
         if self.policy.upgrade_at_creation() {
             self.reclaim_input();
         }

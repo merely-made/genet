@@ -15,12 +15,10 @@
   var steps = {
     __proto__: null,
     loadFrame: __loadFrameDocument, loadTop: __loadTopDocument,
-    completeDetachedLoad: __completeDetachedFrameLoad,
     teardown: __runFrameTeardown, navigate: __runNavigations
   };
   delete globals.__loadFrameDocument;
   delete globals.__loadTopDocument;
-  delete globals.__completeDetachedFrameLoad;
   delete globals.__runFrameTeardown;
   delete globals.__runNavigations;
   define(globals, '__queueFrameStep', { configurable: true, value: function(name) {

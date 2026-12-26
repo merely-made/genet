@@ -4,7 +4,7 @@ use url::Url;
 use crate::cookie_jar::accepts_cross_site_cookie;
 use crate::cors;
 use crate::response::{Internal, ResponseBody, ResponseType};
-use crate::{FetchContext, Request, Response};
+use crate::{Destination, FetchContext, Request, Response};
 use crate::{altsvc, hsts};
 
 use super::cache_phase::Answer;
@@ -78,6 +78,7 @@ pub(super) async fn finalize_response(
         };
     }
     let (shown_status, shown_headers, internal) = match response_type {
+        _ if request.destination == Destination::Script => (status, headers, None),
         ResponseType::Opaque => (0, Vec::new(), Some(Internal { status, headers })),
         ResponseType::Cors => {
             let shown = cors::filter_cors_response_headers(headers.clone());

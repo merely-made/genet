@@ -110,7 +110,8 @@ fn mutations_share_and_deactivate_the_existing_slot<E: ScriptEngine>() {
             hits.join(',')
         "#
         ),
-        "first,last,123",
+        "123",
+        "opening a document drops the window's listeners",
     );
 }
 

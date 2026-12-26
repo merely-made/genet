@@ -289,6 +289,10 @@ pub trait ResourceFetcher {
 
     fn fetch_request(&self, request: &ResourceRequest) -> Option<ResourceFetchResponse>;
 
+    fn answers_requests(&self) -> bool {
+        false
+    }
+
     fn start_streaming_fetch(
         &self,
         _request: &ResourceRequest,

@@ -37,6 +37,7 @@ mod autofocus;
 mod checkpoint;
 mod source_capture;
 mod crypto;
+mod document_load;
 mod dom;
 mod events;
 mod fetch;
@@ -93,7 +94,7 @@ pub use dom::{
 };
 pub use fetch::{FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
-pub use parse::{NoScriptLoader, ParseReport, ParserScriptLoader};
+pub use parse::{LoadedScript, NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
 pub use policy::early_referrer_policy;
@@ -219,6 +220,7 @@ pub struct HostState {
     pub results: Vec<TestResult>,
     pub harness_completion: Option<HarnessCompletion>,
     pub fetch: Option<std::rc::Rc<dyn FetchHandler>>,
+    pub(crate) held_fetches: VecDeque<(u64, FetchRequest)>,
     pub websocket: Option<std::rc::Rc<dyn WebSocketHandler>>,
     pub webrtc_factory: Option<Rc<dyn WebRtcFactory>>,
     pub(crate) webrtc_peers: std::collections::BTreeMap<u64, Rc<dyn WebRtcPeer>>,
@@ -266,6 +268,7 @@ pub struct HostState {
     pub markup: dom::markup_insertion::MarkupState,
     pub(crate) modules: modules::ModuleState,
     pub(crate) scripts: scripts::ScriptState,
+    pub(crate) load: document_load::DocumentLoad,
     pending_trace: Vec<PendingTraceEvent>,
 }
 
@@ -461,6 +464,26 @@ impl HostState {
         self.tree_root_of(id) == Some(doc)
     }
 
+    pub(crate) fn keeps_tree(&mut self, root: NodeId) -> bool {
+        if root == LayoutDom::document(&self.dom) {
+            return true;
+        }
+        let pending: Vec<_> = self.scripts.pending().collect();
+        pending
+            .into_iter()
+            .any(|node| self.tree_root_of(node) == Some(root))
+    }
+
+    pub(crate) fn collect_nodes(&mut self) -> usize {
+        let Self {
+            dom, pins, canvas, scripts, ..
+        } = self;
+        let collected = dom.collect(pins.iter().chain(scripts.pending()));
+        canvas.retain_nodes(|node| dom.is_live(node));
+        scripts.retain_nodes(|node| dom.is_live(node));
+        collected
+    }
+
     fn port_route(&self, id: &str) -> Option<usize> {
         self.port_routes
             .iter()
@@ -494,6 +517,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__reportTaskException",
     "__reportScriptException",
     "__scriptErrorReporter",
+    "__scriptPump",
     "__scriptPrepare",
     "__scriptExecute",
     "__queueScriptError",
@@ -1013,18 +1037,6 @@ impl<E: ScriptEngine> Runtime<E> {
         }
     }
 
-    pub(crate) fn report_script_load_failure(&mut self, node: NodeId, source: &str) {
-        let result = self.call_event_task_top("__dispatchScriptLoadError", &[&node.raw().to_string()]);
-        if let Err(error) = result {
-            self.host.borrow_mut().console.push(format!(
-                "Script load failed ({source}); error dispatch failed: {}",
-                self.engine.describe_error(&error)
-            ));
-        } else {
-            self.host.borrow_mut().console.push(format!("Script load failed: {source}"));
-        }
-    }
-
     pub(crate) fn engine_error(&mut self, message: &str) -> E::Error {
         self.engine
             .eval(&format!(
@@ -1429,10 +1441,9 @@ impl<E: ScriptEngine> Runtime<E> {
         let mut detached: Vec<(ReflectorData, ReflectorData)> = Vec::new();
         if sole_realm {
             let mut host = host_handle.borrow_mut();
-            let doc = LayoutDom::document(&host.dom);
             for &d in minted {
                 match host.tree_root_of(NodeId::from_raw(d)) {
-                    Some(root) if root == doc => connected.push(d),
+                    Some(root) if host.keeps_tree(root) => connected.push(d),
                     Some(root) => detached.push((d, root.raw() as ReflectorData)),
                     None => {},
                 }
@@ -1606,10 +1617,7 @@ impl<E: ScriptEngine> Runtime<E> {
             }
         }
         for shared in std::iter::once(&self.host).chain(children.values()) {
-            let mut host = shared.borrow_mut();
-            let HostState { dom, pins, canvas, .. } = &mut *host;
-            totals.1 += dom.collect(pins.iter());
-            canvas.retain_nodes(|node| dom.is_live(node));
+            totals.1 += shared.borrow_mut().collect_nodes();
         }
         totals.1 += dom::retained::collect(&self.agent);
         let events = self.agent.borrow().events.clone();
@@ -1697,8 +1705,7 @@ impl<E: ScriptEngine> Runtime<E> {
         loader: &dyn parse::ParserScriptLoader,
     ) -> Result<parse::ParseReport, E::Error> {
         self.reset_testharness_state();
-        let report = self.parse_document_interleaved_with(html, loader, false);
-        self.dispatch_user_agent_event("window", "load", false)?;
+        let report = self.parse_document_interleaved(html, loader);
         self.flush_host_trace_events();
         Ok(report)
     }

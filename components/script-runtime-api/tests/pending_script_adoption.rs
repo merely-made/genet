@@ -8,8 +8,9 @@ struct Loader {
 }
 impl ParserScriptLoader for Loader {
     fn load(&self, src: &str, _: Option<&str>, _: Option<&str>) -> Option<String> {
-        self.requests.borrow_mut().push(src.to_owned());
-        Some(if src.ends_with("move.js") {
+        let name = src.rsplit('/').next().unwrap_or(src);
+        self.requests.borrow_mut().push(name.to_owned());
+        Some(if name == "move.js" {
             "var child = document.getElementById('frame').contentWindow; var movedScript = document.getElementById('later'); child.document.body.appendChild(movedScript);".to_owned()
         } else {
             "window.pendingAdoptedScriptRan = true;".to_owned()
@@ -17,10 +18,7 @@ impl ParserScriptLoader for Loader {
     }
 }
 
-fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(
-    attributes: &str,
-    requests: usize,
-) {
+fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(attributes: &str) {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://parent.test/index.html").unwrap();
     let loader = Loader::default();
@@ -37,11 +35,8 @@ fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(
         if (window.pendingAdoptedScriptRan !== undefined)
             throw new Error('already-started queued script reran after returning');
     "#).unwrap();
-    assert_eq!(
-        loader.requests.borrow().len(),
-        requests,
-        "only a module's file is asked for before its script runs"
-    );
+    let requested = loader.requests.borrow().join(",");
+    assert_eq!(requested, "move.js,later.js", "both files are asked for");
 }
 
 macro_rules! backend {
@@ -49,15 +44,15 @@ macro_rules! backend {
         mod $module {
             #[test]
             fn queued_async() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("async", 1);
+                super::queued_script_is_not_executed_after_adoption::<$engine>("async");
             }
             #[test]
             fn queued_deferred() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("defer", 1);
+                super::queued_script_is_not_executed_after_adoption::<$engine>("defer");
             }
             #[test]
             fn queued_module() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("type=module", 2);
+                super::queued_script_is_not_executed_after_adoption::<$engine>("type=module");
             }
         }
     };

@@ -13,6 +13,7 @@ pub struct File {
     pub url: Option<String>,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub kind: &'static str,
 }
 
 impl File {
@@ -22,6 +23,7 @@ impl File {
             url: None,
             headers: vec![("content-type".to_owned(), mime.to_owned())],
             body: body.into(),
+            kind: "basic",
         }
     }
 
@@ -44,6 +46,11 @@ impl File {
         self
     }
 
+    pub fn kind(mut self, kind: &'static str) -> Self {
+        self.kind = kind;
+        self
+    }
+
     pub fn redirected_to(mut self, url: &str) -> Self {
         self.url = Some(url.to_owned());
         self
@@ -54,7 +61,7 @@ impl File {
             network_error: false,
             status: self.status,
             status_text: String::new(),
-            response_type: "basic".to_owned(),
+            response_type: self.kind.to_owned(),
             url: self.url.clone().unwrap_or_else(|| requested.to_owned()),
             redirected: self.url.is_some(),
             headers: self.headers.clone(),

@@ -40,7 +40,6 @@ pub(crate) struct CanvasRegistry {
     fonts: Option<FontSet>,
     pub(crate) policy: CanvasBackendPolicy,
     pub(crate) gpu: Option<Arc<dyn SurfaceFactory>>,
-    load: image_load::LoadDelay,
     placeholders: HashMap<u64, frames::Placeholder>,
     placeholder_nodes: HashMap<NodeId, u64>,
     next_placeholder: u64,

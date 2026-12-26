@@ -3,6 +3,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use genet_host_api::Destination;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest};
 
 const ORIGIN: &str = "http://web-platform.test";
@@ -178,16 +179,10 @@ impl FetchHandler for DiskFetch {
         let response_type = if t.same_origin {
             "basic"
         } else if req.mode == "no-cors" {
-            return FetchOutcome {
-                network_error: false,
-                status: 0,
-                status_text: String::new(),
-                response_type: "opaque".to_owned(),
-                url: req.url,
-                redirected: false,
-                headers: Vec::new(),
-                body,
-            };
+            if req.destination != Destination::Script {
+                (status, headers) = (0, Vec::new());
+            }
+            "opaque"
         } else {
             let allowed = match header(&headers, "Access-Control-Allow-Origin") {
                 Some("*") => req.credentials != "include",
@@ -202,7 +197,7 @@ impl FetchHandler for DiskFetch {
         FetchOutcome {
             network_error: false,
             status,
-            status_text: status_text.to_owned(),
+            status_text: if status == 0 { "" } else { status_text }.to_owned(),
             response_type: response_type.to_owned(),
             url: req.url,
             redirected: false,

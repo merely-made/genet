@@ -39,6 +39,10 @@
     return true;
   }
   function release(held) { if (held) delayLoad(-1); }
+  function isLazy(img) {
+    var value = apply(getAttr, img, ['loading']);
+    return value !== null && apply(lowerCase, value, []) === 'lazy';
+  }
   function settleDecodes(r) {
     var pending = r.decodes;
     r.decodes = [];
@@ -103,7 +107,7 @@
       queueTask(function() { if (r.token === token) { settleDecodes(r); fire(img, 'load'); } });
       return;
     }
-    var held = hold();
+    var held = !isLazy(img) && hold();
     if (url === null) {
       r.state = 'broken'; r.id = -1; r.width = r.height = 0;
       queueTask(function() {
@@ -120,10 +124,12 @@
       var policy = apply(getAttr, img, ['referrerpolicy']);
       if (policy) init.referrerPolicy = String(policy).toLowerCase();
       fetchRaw(url, init, function(o) {
-        var image = decode(o, cors);
-        if (image) apply(mapSet, available, [key, image]);
-        if (r.token !== token) { release(held); return; }
-        finish(img, r, token, image, held);
+        queueTask(function() {
+          var image = decode(o, cors);
+          if (image) apply(mapSet, available, [key, image]);
+          if (r.token !== token) { release(held); return; }
+          finish(img, r, token, image, held);
+        });
       });
     });
   }

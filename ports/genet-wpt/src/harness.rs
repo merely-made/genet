@@ -163,6 +163,8 @@ pub enum HarnessOutcome {
 pub trait ScriptSrcLoader {
     fn load_script(&self, src: &str) -> Option<String>;
 
+    fn note_source(&self, _src: &str) {}
+
     fn resource_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
         None
     }
@@ -197,9 +199,15 @@ impl<'a> DiskLoader<'a> {
 }
 
 impl ScriptSrcLoader for DiskLoader<'_> {
-    fn load_script(&self, src: &str) -> Option<String> {
+    fn note_source(&self, src: &str) {
         if is_server_handler_src(src) {
             self.server_handler.set(true);
+        }
+    }
+
+    fn load_script(&self, src: &str) -> Option<String> {
+        self.note_source(src);
+        if is_server_handler_src(src) {
             return None;
         }
         let local = disk_origin_path(src);
@@ -512,13 +520,16 @@ struct HarnessParserLoader<'a> {
 }
 
 impl ParserScriptLoader for HarnessParserLoader<'_> {
-    fn load(&self, src: &str, _charset: Option<&str>, _integrity: Option<&str>) -> Option<String> {
+    fn supplied(&self, src: &str) -> Option<String> {
+        self.inner.note_source(src);
         if is_testdriver_vendor_src(src) {
-            return Some(TESTDRIVER_VENDOR_JS.to_string());
+            Some(TESTDRIVER_VENDOR_JS.to_owned())
+        } else {
+            is_harness_src(src).then(String::new)
         }
-        if is_harness_src(src) {
-            return None;
-        }
+    }
+
+    fn load(&self, src: &str, _charset: Option<&str>, _integrity: Option<&str>) -> Option<String> {
         self.inner.load_script(src)
     }
 }
@@ -1892,12 +1903,11 @@ test(function() {
         )
         .expect("runtime");
         let render = RenderSession::new(&mut rt, StyleRoute::Livery, None).expect("render session");
-        rt.parse_document_interleaved_with(
+        rt.parse_document_interleaved(
             "<div id='box' style='width:10px;height:10px'></div>",
             &HarnessParserLoader {
                 inner: &EmptyLoader,
             },
-            false,
         );
         let node = {
             let host = rt.host().borrow();

@@ -9,16 +9,22 @@
       delete globalThis.__setWorkerErrorSink;
     }
   });
-  function reportException(ex, filename, label) {
-    var msg = (ex && ex.message !== undefined) ? reportString(ex.message) : reportString(ex);
+  function errorText(ex) {
+    return (ex && ex.message !== undefined) ? reportString(ex.message) : reportString(ex);
+  }
+  function scriptErrorText(ex) {
+    try { return reportString(ex); } catch (ignored) { return errorText(ex); }
+  }
+  function reportException(ex, filename, label, text, muted) {
+    var msg = text === undefined ? errorText(ex) : text;
     if (!reporting) {
       reporting = true;
       try {
         var ev = new Event('error', { cancelable: true });
         trustApply(trustSet, uaEventTrust, [ev, true]);
-        ev.message = msg;
-        ev.error = ex;
-        ev.filename = filename || '';
+        ev.message = muted ? 'Script error.' : msg;
+        ev.error = muted ? null : ex;
+        ev.filename = muted ? '' : filename || '';
         ev.lineno = 0;
         ev.colno = 0;
         var notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
@@ -44,10 +50,10 @@
   };
   var scriptThrew = globalThis.__scriptThrew;
   delete globalThis.__scriptThrew;
-  globalThis.__scriptErrorReporter = function(filename) {
+  globalThis.__scriptErrorReporter = function(filename, muted) {
     return function(ex) {
       scriptThrew();
-      reportException(ex, filename, 'Uncaught: ');
+      reportException(ex, filename, 'Uncaught: ', scriptErrorText(ex), muted);
     };
   };
   globalThis.__agentTimers.reportException = globalThis.__reportListenerException;

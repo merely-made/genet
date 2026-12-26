@@ -1,28 +1,62 @@
+use std::rc::Rc;
+
 use genet_host_api::Destination;
 use url::Url;
 
 use super::content::Content;
 use super::{
-    Entry, FetchOptions, ModuleKey, ModuleState, ModuleType, Page, STEP_AS_TASK, ScriptIndex, Step,
-    StepId, Waiter,
+    Credentials, Entry, FetchOptions, ModuleKey, ModuleState, ModuleType, Page, STEP_AS_TASK,
+    ScriptIndex, Step, StepId, Waiter,
 };
-use crate::fetch::{FetchOutcome, FetchRequest};
+use crate::fetch::{FetchHandler, FetchOutcome, FetchRequest};
+use crate::scripts::classic::{ClassicFetch, checked_text};
 use crate::worker::{data_url_outcome, ok_status};
 use crate::{mime, policy, request_client};
 
-pub(super) enum Progress {
+enum Progress {
     Waiting,
     Started,
     Receiving(FetchOutcome),
     Done(FetchOutcome),
 }
 
-pub(super) struct ModuleFetch {
+pub(crate) struct Exchange {
+    request: FetchRequest,
+    progress: Progress,
+}
+
+impl Exchange {
+    pub(crate) fn new(request: FetchRequest) -> Self {
+        Self {
+            request,
+            progress: Progress::Waiting,
+        }
+    }
+
+    pub(crate) fn answered(request: FetchRequest, outcome: FetchOutcome) -> Self {
+        Self {
+            request,
+            progress: Progress::Done(outcome),
+        }
+    }
+
+    pub(crate) fn request(&self) -> &FetchRequest {
+        &self.request
+    }
+
+    pub(crate) fn outcome(&self) -> Option<&FetchOutcome> {
+        match &self.progress {
+            Progress::Done(outcome) => Some(outcome),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) struct ModuleFetch {
     pub(super) key: ModuleKey,
     pub(super) options: FetchOptions,
     pub(super) integrity: String,
-    pub(super) request: FetchRequest,
-    pub(super) progress: Progress,
+    pub(super) exchange: Exchange,
 }
 
 pub(super) struct Want {
@@ -50,7 +84,7 @@ fn is_http(url: &Url) -> bool {
 
 impl ModuleFetch {
     pub(super) fn accept(self) -> Result<Accepted, String> {
-        let Progress::Done(outcome) = self.progress else {
+        let Progress::Done(outcome) = self.exchange.progress else {
             return Err("it has no response".to_owned());
         };
         if outcome.network_error {
@@ -87,34 +121,49 @@ impl ModuleFetch {
     }
 }
 
-impl ModuleState {
-    fn fetch_mut(&mut self, id: StepId) -> Option<&mut ModuleFetch> {
-        match self.steps.get_mut(&id) {
-            Some(Step::Fetch(fetch)) => Some(fetch),
+impl Step {
+    fn exchange(&self) -> Option<&Exchange> {
+        match self {
+            Self::Module(fetch) => Some(&fetch.exchange),
+            Self::Classic(fetch) => Some(&fetch.exchange),
             _ => None,
         }
     }
 
+    fn exchange_mut(&mut self) -> Option<&mut Exchange> {
+        match self {
+            Self::Module(fetch) => Some(&mut fetch.exchange),
+            Self::Classic(fetch) => Some(&mut fetch.exchange),
+            _ => None,
+        }
+    }
+}
+
+impl ModuleState {
+    fn exchange_mut(&mut self, id: StepId) -> Option<&mut Exchange> {
+        self.steps.get_mut(&id)?.exchange_mut()
+    }
+
     pub(super) fn begin_response(&mut self, id: StepId, head: FetchOutcome) {
-        if let Some(fetch) = self.fetch_mut(id) {
-            fetch.progress = Progress::Receiving(head);
+        if let Some(exchange) = self.exchange_mut(id) {
+            exchange.progress = Progress::Receiving(head);
         }
     }
 
     pub(super) fn receive(&mut self, id: StepId, bytes: &[u8]) {
-        if let Some(ModuleFetch {
+        if let Some(Exchange {
             progress: Progress::Receiving(response),
             ..
-        }) = self.fetch_mut(id)
+        }) = self.exchange_mut(id)
         {
             response.body.extend_from_slice(bytes);
         }
     }
 
     pub(super) fn end_response(&mut self, id: StepId) {
-        if let Some(fetch) = self.fetch_mut(id) {
-            let received = std::mem::replace(&mut fetch.progress, Progress::Waiting);
-            fetch.progress = match received {
+        if let Some(exchange) = self.exchange_mut(id) {
+            let received = std::mem::replace(&mut exchange.progress, Progress::Waiting);
+            exchange.progress = match received {
                 Progress::Receiving(response) => Progress::Done(response),
                 _ => Progress::Done(FetchOutcome::network_error()),
             };
@@ -122,17 +171,32 @@ impl ModuleState {
     }
 
     pub(crate) fn answer(&mut self, id: StepId, outcome: FetchOutcome) {
-        if let Some(fetch) = self.fetch_mut(id) {
-            fetch.progress = Progress::Done(outcome);
+        if let Some(exchange) = self.exchange_mut(id) {
+            exchange.progress = Progress::Done(outcome);
         }
     }
 
-    pub(crate) fn unanswered(&self, id: StepId) -> Option<Unanswered> {
-        let Some(Step::Fetch(fetch)) = self.steps.get(&id) else {
-            return None;
+    pub(crate) fn classic_fetch(&self, id: StepId) -> Option<&ClassicFetch> {
+        match self.steps.get(&id) {
+            Some(Step::Classic(fetch)) => Some(fetch),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn answer_with_checked_text(&mut self, id: StepId, text: String) {
+        let (integrity, exchange) = match self.steps.get_mut(&id) {
+            Some(Step::Classic(fetch)) => (&mut fetch.integrity, &mut fetch.exchange),
+            Some(Step::Module(fetch)) => (&mut fetch.integrity, &mut fetch.exchange),
+            _ => return,
         };
-        let request = fetch.request.clone();
-        match fetch.progress {
+        integrity.clear();
+        exchange.progress = Progress::Done(checked_text(&exchange.request.url, text));
+    }
+
+    pub(crate) fn unanswered(&self, id: StepId) -> Option<Unanswered> {
+        let exchange = self.steps.get(&id)?.exchange()?;
+        let request = exchange.request.clone();
+        match exchange.progress {
             Progress::Waiting => Some(Unanswered::NotStarted(request)),
             Progress::Started => Some(Unanswered::Started(request)),
             Progress::Receiving(_) => Some(Unanswered::Receiving(request)),
@@ -143,7 +207,10 @@ impl ModuleState {
     fn fetches(&self, wanted: impl Fn(&Progress) -> bool) -> Vec<StepId> {
         self.steps
             .iter()
-            .filter(|(_, step)| matches!(step, Step::Fetch(fetch) if wanted(&fetch.progress)))
+            .filter(|(_, step)| {
+                step.exchange()
+                    .is_some_and(|exchange| wanted(&exchange.progress))
+            })
             .map(|(&id, _)| id)
             .collect()
     }
@@ -152,8 +219,11 @@ impl ModuleState {
         self.fetches(|progress| matches!(progress, Progress::Waiting))
     }
 
-    pub(crate) fn holds_fetches(&self) -> bool {
-        !self.parser_loads && !self.waiting().is_empty()
+    pub(crate) fn held(&self) -> Vec<StepId> {
+        if self.parser_loads {
+            return Vec::new();
+        }
+        self.waiting()
     }
 
     pub(super) fn in_flight(&self) -> Vec<StepId> {
@@ -199,36 +269,51 @@ impl Page {
                 },
             }
         }
-        let request = self.request(&want);
-        let id = self.agent.borrow_mut().modules.next_step();
-        self.modules().steps.insert(
-            id,
-            Step::Fetch(Box::new(ModuleFetch {
-                key: want.key,
-                options: want.options,
-                integrity: want.integrity,
-                request: request.clone(),
-                progress: Progress::Waiting,
-            })),
-        );
-        self.send(id, request);
+        let destination = match want.key.1 {
+            ModuleType::JavaScript => Destination::Script,
+            ModuleType::Json => Destination::Json,
+            ModuleType::Text => Destination::Text,
+        };
+        let (url, options) = (want.key.0.as_str(), &want.options);
+        let request = FetchRequest {
+            destination,
+            ..self.script_request(url, "cors", options, &want.integrity, want.referrer)
+        };
+        self.begin(Step::Module(Box::new(ModuleFetch {
+            key: want.key,
+            options: want.options,
+            integrity: want.integrity,
+            exchange: Exchange::new(request),
+        })));
         None
     }
 
+    pub(crate) fn begin(&self, step: Step) {
+        let id = self.agent.borrow_mut().modules.next_step();
+        self.modules().steps.insert(id, step);
+        self.send(id);
+    }
+
     pub(crate) fn start_waiting(&self) {
-        let waiting = self.modules().waiting();
-        for id in waiting {
+        while let Some((handler, id, request)) = self.next_held_fetch() {
+            if let Some(outcome) = handler.start(id, request) {
+                self.queue(Step::Settled(id, outcome), STEP_AS_TASK);
+            }
+        }
+        let held = self.modules().held();
+        for id in held {
             if !self.can_start() {
                 return;
             }
-            let request = self
-                .modules()
-                .fetch_mut(id)
-                .map(|fetch| fetch.request.clone());
-            if let Some(request) = request {
-                self.send(id, request);
-            }
+            self.send(id);
         }
+    }
+
+    fn next_held_fetch(&self) -> Option<(Rc<dyn FetchHandler>, u64, FetchRequest)> {
+        let mut host = self.host.borrow_mut();
+        let handler = host.fetch.clone().filter(|handler| handler.can_start())?;
+        let (id, request) = host.held_fetches.pop_front()?;
+        Some((handler, id, request))
     }
 
     fn can_start(&self) -> bool {
@@ -236,81 +321,108 @@ impl Page {
         handler.is_some_and(|handler| handler.can_start())
     }
 
-    fn send(&self, id: StepId, request: FetchRequest) {
-        let progress = self.start(id, request);
-        let done = matches!(progress, Progress::Done(_));
-        if let Some(fetch) = self.modules().fetch_mut(id) {
-            fetch.progress = progress;
+    fn send(&self, id: StepId) {
+        let unanswered = self.modules().unanswered(id);
+        if let Some(Unanswered::NotStarted(request)) = unanswered {
+            let progress = self.start(id, request);
+            let mut modules = self.modules();
+            if let Some((exchange, progress)) = modules.exchange_mut(id).zip(progress) {
+                exchange.progress = progress;
+            }
         }
-        if done {
+        if self.modules().unanswered(id).is_none() {
             self.wake(id, STEP_AS_TASK);
         }
     }
 
-    fn request(&self, want: &Want) -> FetchRequest {
+    pub(crate) fn script_request(
+        &self,
+        url: &str,
+        mode: &str,
+        options: &FetchOptions,
+        integrity: &str,
+        referrer: Option<Url>,
+    ) -> FetchRequest {
         let host = self.host.borrow();
         let (origin, page) = request_client::asker(&host, self.realm);
         let plain = FetchRequest {
             origin,
-            destination: match want.key.1 {
-                ModuleType::JavaScript => Destination::Script,
-                ModuleType::Json => Destination::Json,
-                ModuleType::Text => Destination::Text,
-            },
-            ..FetchRequest::plain_get(want.key.0.as_str())
+            destination: Destination::Script,
+            ..FetchRequest::plain_get(url)
         };
-        if !is_http(&want.key.0) {
+        if !Url::parse(url).is_ok_and(|url| is_http(&url)) {
             return plain;
         }
         let policy = policy::document_policy(&host);
-        let own = &want.options.referrer_policy;
+        let credentials = match mode {
+            "no-cors" => Credentials::Include,
+            _ => options.credentials,
+        };
         FetchRequest {
-            credentials: want.options.credentials.as_str().to_owned(),
-            integrity: want.integrity.clone(),
-            referrer: match &want.referrer {
-                Some(importer) if is_http(importer) => importer.to_string(),
+            mode: mode.to_owned(),
+            credentials: credentials.as_str().to_owned(),
+            referrer: match referrer {
+                Some(importer) if is_http(&importer) => importer.into(),
                 Some(_) => String::new(),
                 None => page,
             },
-            referrer_policy: if own.is_empty() {
+            referrer_policy: if options.referrer_policy.is_empty() {
                 policy.referrer_policy
             } else {
-                own.clone()
+                options.referrer_policy.clone()
             },
+            integrity: integrity.to_owned(),
             upgrade_insecure_requests: policy.upgrade_insecure_requests,
             block_all_mixed_content: policy.block_all_mixed_content,
             ..plain
         }
     }
 
-    fn start(&self, id: StepId, request: FetchRequest) -> Progress {
+    fn start(&self, id: StepId, request: FetchRequest) -> Option<Progress> {
         if let Some(outcome) = request_client::local_answer(&self.host, &request) {
-            return Progress::Done(outcome);
+            return Some(Progress::Done(outcome));
         }
         let (handler, parser_loads) = {
             let host = self.host.borrow();
             (host.fetch.clone(), host.modules.parser_loads)
         };
         if request.url.starts_with("data:") {
-            return Progress::Done(data_url_outcome(&request.url));
+            return Some(Progress::Done(data_url_outcome(&request.url)));
         }
         let Some(handler) = handler else {
-            return if parser_loads {
-                Progress::Waiting
-            } else {
-                Progress::Done(FetchOutcome::network_error())
+            if parser_loads {
+                return None;
+            }
+            let Some(text) = self.text_from_loader(id) else {
+                return Some(Progress::Done(FetchOutcome::network_error()));
             };
+            self.modules().answer_with_checked_text(id, text);
+            return None;
         };
         if !handler.can_start() {
-            return Progress::Waiting;
+            return None;
         }
         self.agent.borrow_mut().fetch_realms.insert(id, self.realm);
-        match handler.start(id, request) {
+        Some(match handler.start(id, request) {
             Some(outcome) => {
                 self.agent.borrow_mut().fetch_realms.remove(&id);
                 Progress::Done(outcome)
             },
             None => Progress::Started,
-        }
+        })
+    }
+
+    fn text_from_loader(&self, id: StepId) -> Option<String> {
+        let loader = self.host.borrow().script_loader.clone()?;
+        let (url, charset, integrity) = {
+            let modules = self.modules();
+            let fetch = modules.classic_fetch(id)?;
+            (
+                fetch.exchange.request.url.clone(),
+                fetch.charset.clone(),
+                fetch.integrity.clone(),
+            )
+        };
+        loader.load_classic_script(&url, charset.as_deref(), Some(&integrity))
     }
 }

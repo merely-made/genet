@@ -5,7 +5,7 @@ use engine_observables_api::DomArenaStats;
 use genet_document_resources::ResolvedDocumentResources;
 #[cfg(feature = "livery")]
 use genet_document_resources::ResourceLimits;
-use genet_host_api::{Destination, PageContext, ResourceFetchResponse};
+use genet_host_api::PageContext;
 #[cfg(feature = "livery")]
 use genet_livery::{Device, NavigationFragment};
 #[cfg(feature = "livery")]
@@ -16,7 +16,7 @@ use genet_static_dom::StaticDocument;
 use script_engine_api::RealmId;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
-    CookieProvider, DecodedHtmlDocument, FetchOutcome, FetchRequest, Runtime, WebGlFactory,
+    CookieProvider, DecodedHtmlDocument, FetchRequest, LoadedScript, Runtime, WebGlFactory,
 };
 
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
@@ -397,7 +397,8 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 .map_err(|e| format!("dom capture init: {e}"))?
         };
 
-        rt.parse_document_interleaved(&decoded.source, &DocumentScriptLoader { loader });
+        let fetcher = loader.map(|(fetcher, _)| fetcher);
+        rt.parse_document_interleaved(&decoded.source, &DocumentScriptLoader { fetcher });
         rt.run_microtasks();
         if let Some(recorder) = capture.as_mut() {
             let host = rt.host().borrow();
@@ -1005,8 +1006,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             );
             child_cssom_registry.borrow_mut().insert(realm, cssom);
         });
-        let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
-        let loader = DocumentScriptLoader { loader };
+        let loader = DocumentScriptLoader {
+            fetcher: Some(&fetcher),
+        };
         if let Some(capture) = options.source_capture {
             rt.parse_document_with_source_capture(&decoded.source, &loader, capture)
                 .ok_or_else(|| "source capture does not match the mounted HTML".to_owned())?;
@@ -1948,84 +1950,20 @@ impl ScriptedEngine {
 }
 
 struct DocumentScriptLoader<'a> {
-    loader: Option<(&'a dyn ResourceFetcher, &'a str)>,
+    fetcher: Option<&'a dyn ResourceFetcher>,
 }
 
 impl script_runtime_api::ParserScriptLoader for DocumentScriptLoader<'_> {
-    fn load(&self, src: &str, charset: Option<&str>, integrity: Option<&str>) -> Option<String> {
-        fetch_external(self.loader, src, charset, integrity)
+    fn answer(
+        &self,
+        request: &FetchRequest,
+        _src: &str,
+        _charset: Option<&str>,
+    ) -> Option<LoadedScript> {
+        let response = crate::script_fetch::response(self.fetcher?, None, request);
+        let outcome = crate::ScriptResourceBridge::response_outcome(&request.url, response);
+        Some(LoadedScript::Response(outcome))
     }
-
-    fn resolve(&self, src: &str) -> String {
-        match self.loader {
-            Some((_, base)) => crate::resolve_href(base, src),
-            None => src.to_owned(),
-        }
-    }
-
-    fn load_module(&self, request: &FetchRequest) -> Option<FetchOutcome> {
-        let (fetcher, document_url) = self.loader?;
-        if let Some(response) = fetcher.fetch_request(request) {
-            return Some(crate::ScriptResourceBridge::response_outcome(
-                &request.url,
-                Some(response),
-            ));
-        }
-        let page = url::Url::parse(&crate::document_url(document_url)).ok()?;
-        let is_own = |url: &str| {
-            url::Url::parse(url).is_ok_and(|url| {
-                url.origin() == page.origin() || (url.scheme(), page.scheme()) == ("file", "file")
-            })
-        };
-        if !is_own(&request.url) {
-            return None;
-        }
-        let mut response = fetcher.fetch_for(&request.url, request.destination)?;
-        if !is_own(&response.final_url) {
-            return None;
-        }
-        response
-            .content_type
-            .get_or_insert_with(|| "text/javascript".to_owned());
-        Some(crate::ScriptResourceBridge::response_outcome(
-            &request.url,
-            Some(ResourceFetchResponse::from_local_plain_get(response)),
-        ))
-    }
-}
-
-pub(crate) fn fetch_external(
-    loader: Option<(&dyn ResourceFetcher, &str)>,
-    src: &str,
-    charset: Option<&str>,
-    integrity: Option<&str>,
-) -> Option<String> {
-    let Some((fetcher, base)) = loader else {
-        eprintln!("[pelt-scripted] skipping external <script src=\"{src}\"> (no fetcher)");
-        return None;
-    };
-    let url = crate::resolve_href(base, src);
-    let bytes = match fetcher.fetch_for(&url, Destination::Script) {
-        Some(response) => response.bytes,
-        None => {
-            eprintln!("[pelt-scripted] could not fetch script {url}");
-            return None;
-        },
-    };
-    if let Some(metadata) = integrity {
-        if !genet_sri::matches(metadata, &bytes) {
-            eprintln!("[pelt-scripted] integrity mismatch for {url}; script blocked");
-            return None;
-        }
-    }
-    Some(decode_script_bytes(&bytes, charset))
-}
-
-fn decode_script_bytes(bytes: &[u8], charset: Option<&str>) -> String {
-    let encoding = charset
-        .and_then(|label| encoding_rs::Encoding::for_label(label.trim().as_bytes()))
-        .unwrap_or(encoding_rs::UTF_8);
-    encoding.decode(bytes).0.into_owned()
 }
 
 #[cfg(test)]

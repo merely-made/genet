@@ -18,8 +18,10 @@ use script_engine_api::{
     CallCx, HostData, MAIN_REALM, NativeFn, RealmError, RealmId, ScriptEngine,
 };
 
-use crate::dom::markup_insertion::{open_stream_begin, stream_push_source};
-use crate::{HostState, SharedHost, Surface, SurfaceError};
+use crate::checkpoint::EventTask;
+use crate::dom::markup_insertion::load_source;
+use crate::modules::{Loader, Page};
+use crate::{HostState, SharedHost, Surface, SurfaceError, document_load};
 
 #[derive(Default)]
 pub(crate) struct FrameState {
@@ -31,7 +33,6 @@ pub(crate) struct FrameState {
     records: BTreeMap<RealmId, FrameRecord>,
     detached_relations: BTreeMap<RealmId, FrameRecord>,
     pending_teardown: Vec<Vec<(RealmId, Option<BrowsingContextId>)>>,
-    pending_main_load: bool,
     pending_top_load: Option<(String, bool)>,
     context_keys: BTreeMap<RealmId, ContextKey>,
     context_realms: BTreeMap<ContextKey, RealmId>,
@@ -90,7 +91,6 @@ struct FrameRecord {
     scripts: bool,
     lazy: bool,
     load_started: bool,
-    parsed: bool,
     loaded: bool,
 }
 
@@ -182,13 +182,16 @@ impl FrameState {
         self.top_realm = realm;
     }
 
-    pub(crate) fn defer_main_load(&mut self) -> bool {
-        let top = self.top_realm;
-        self.pending_main_load = self
-            .records
+    pub(crate) fn any_loading_in(&self, parent: RealmId) -> bool {
+        self.records
             .values()
-            .any(|record| record.parent == top && !record.lazy && !record.loaded);
-        self.pending_main_load
+            .any(|record| record.parent == parent && !record.lazy && !record.loaded)
+    }
+
+    pub(crate) fn mark_loaded(&mut self, realm: RealmId) -> Option<(RealmId, NodeId)> {
+        let record = self.records.get_mut(&realm)?;
+        record.loaded = true;
+        Some((record.parent, record.owner))
     }
 
     fn initialize(&mut self, url: &str) {
@@ -231,23 +234,6 @@ impl FrameState {
         self.records
             .get(&realm)
             .or_else(|| self.detached_relations.get(&realm))
-    }
-
-    fn ancestor_chain(&self, realm: RealmId) -> Vec<RealmId> {
-        let top = self.top_realm();
-        let mut chain = Vec::new();
-        let mut current = realm;
-        while current != top && !chain.contains(&current) {
-            chain.push(current);
-            let Some(parent) = self.relation_record(current).map(|record| record.parent) else {
-                break;
-            };
-            current = parent;
-        }
-        if !chain.contains(&top) {
-            chain.push(top);
-        }
-        chain
     }
 
     pub(crate) fn holds_context(&self, owner: NodeId) -> bool {
@@ -387,26 +373,11 @@ fn realm_eval<E: ScriptEngine>(
     E::eval_in_realm_from_call(cx, realm, source)
 }
 
-pub(crate) fn finish_document_load<E: ScriptEngine>(
-    cx: &mut E::CallCx<'_>,
-    host: &crate::SharedHost,
-) -> Result<(), E::Error> {
-    let Some(agent) = host.borrow().agent.upgrade() else {
-        return Ok(());
-    };
-    let realm = cx.current_realm();
-    {
-        let mut a = agent.borrow_mut();
-        if realm == a.frames.top_realm() && a.frames.defer_main_load() {
-            return Ok(());
-        }
-    }
-    host.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
-    dispatch_user_agent_event_in_realm::<E>(cx, realm, "document", "readystatechange", false)?;
-    dispatch_user_agent_event_in_realm::<E>(cx, realm, "window", "load", false)
+pub(crate) fn owner_expression(owner: NodeId) -> String {
+    format!("__frameElementById({})", crate::js_str(&owner.raw().to_string()))
 }
 
-fn dispatch_user_agent_event_in_realm<E: ScriptEngine>(
+pub(crate) fn dispatch_user_agent_event_in_realm<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     realm: RealmId,
     target_expression: &str,
@@ -435,23 +406,6 @@ fn queue_frame_step<E: ScriptEngine>(
     };
     let step = cx.make_string(step)?;
     invoke::<E>(cx, hook, &[step]).map(drop)
-}
-
-fn schedule_detached_frame_completion<E: ScriptEngine>(
-    cx: &mut E::CallCx<'_>,
-    agent: &Rc<RefCell<crate::AgentState>>,
-    ancestors: &[RealmId],
-) -> Result<(), E::Error> {
-    let top = agent.borrow().frames.top_realm();
-    let completion_realm = {
-        let a = agent.borrow();
-        ancestors
-            .iter()
-            .copied()
-            .find(|ancestor| *ancestor == top || a.frames.records.contains_key(ancestor))
-            .unwrap_or(top)
-    };
-    queue_frame_step::<E>(cx, agent, completion_realm, "completeDetachedLoad")
 }
 
 fn view<E: ScriptEngine>(cx: &mut E::CallCx<'_>, target: RealmId) -> Result<E::Value, E::Error> {
@@ -787,6 +741,7 @@ impl<E: ScriptEngine> NativeFn<E> for DiscardFrame {
         if !agent.borrow_mut().frames.detach_subtree(realm) {
             return Ok(cx.undefined());
         }
+        document_load::reconsider(&agent, container);
         queue_frame_step::<E>(cx, &agent, container, "teardown")?;
         Ok(cx.undefined())
     }
@@ -1307,7 +1262,6 @@ fn open_document_realm<E: ScriptEngine>(
                             scripts,
                             lazy,
                             load_started: initial_blank,
-                            parsed: initial_blank,
                             loaded: initial_blank,
                         },
                     );
@@ -1393,33 +1347,6 @@ fn open_document_realm<E: ScriptEngine>(
     result
 }
 
-fn fill_document<E: ScriptEngine>(
-    cx: &mut E::CallCx<'_>,
-    host: &SharedHost,
-    source: &str,
-    scripts: bool,
-) -> Result<(), E::Error> {
-    if scripts {
-        {
-            let host = &mut host.borrow_mut();
-            open_stream_begin(host);
-            stream_push_source(host, source);
-        }
-        return eval::<E>(cx, "__finishLoadedMarkup();").map(drop);
-    }
-    {
-        let dom = &mut host.borrow_mut().dom;
-        let root = dom.document();
-        let parsed = ScriptedDom::from_document_source(source, dom.document_format(root));
-        let children: Vec<_> = dom.dom_children(root).collect();
-        for child in children {
-            dom.remove_child(child);
-        }
-        crate::dom::clone_into(&parsed, parsed.document(), dom, root);
-    }
-    eval::<E>(cx, "__rebindDocument();__refreshNamedProperties();").map(drop)
-}
-
 struct LoadFrameDocument;
 impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1448,127 +1375,21 @@ impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
         let Some((parent, owner, source, scripts)) = facts else {
             return Ok(cx.undefined());
         };
-        let completion_ancestors = agent.borrow().frames.ancestor_chain(parent);
         let parent_host = agent.borrow().hosts.get(&parent).cloned();
         let connected = parent_host.is_some_and(|host| host.borrow_mut().is_connected_node(owner));
-        let filled = match source.filter(|source| connected && !source.is_empty()) {
-            Some(source) => fill_document::<E>(cx, &h, &source, scripts),
-            None => Ok(()),
-        };
-        let still_live = {
-            let mut a = agent.borrow_mut();
-            if let Some(record) = a.frames.records.get_mut(&realm) {
-                record.parsed = true;
-                record.loaded = !connected;
-                true
-            } else {
-                false
-            }
-        };
-        if still_live {
-            complete_frame_load_chain::<E>(cx, &agent, if connected { realm } else { parent })?;
-        } else {
-            schedule_detached_frame_completion::<E>(cx, &agent, &completion_ancestors)?;
-        }
-        filled.map(|()| cx.undefined())
-    }
-}
-
-fn complete_frame_load_chain<E: ScriptEngine>(
-    cx: &mut E::CallCx<'_>,
-    agent: &Rc<RefCell<crate::AgentState>>,
-    mut completing: RealmId,
-) -> Result<(), E::Error> {
-    let top_realm = agent.borrow().frames.top_realm();
-    loop {
-        if completing == top_realm {
-            let main_host = {
-                let mut a = agent.borrow_mut();
-                let waiting = a
-                    .frames
-                    .records
-                    .values()
-                    .any(|record| record.parent == top_realm && !record.lazy && !record.loaded);
-                if a.frames.pending_main_load && !waiting {
-                    a.frames.pending_main_load = false;
-                    a.hosts
-                        .get(&top_realm)
-                        .cloned()
-                        .filter(|host| !host.borrow_mut().canvas.defer_load_for_images())
-                } else {
-                    None
-                }
+        let _task = EventTask::enter(&agent);
+        if connected {
+            let page = Page {
+                agent: agent.clone(),
+                host: h,
+                realm,
             };
-            if let Some(main_host) = main_host {
-                main_host.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
-                dispatch_user_agent_event_in_realm::<E>(
-                    cx,
-                    top_realm,
-                    "document",
-                    "readystatechange",
-                    false,
-                )?;
-                dispatch_user_agent_event_in_realm::<E>(cx, top_realm, "window", "load", false)?;
-            }
-            break;
+            let source = source.unwrap_or_default();
+            load_source(&mut Loader::<E>::new(cx, page), &source, scripts);
+        } else {
+            agent.borrow_mut().frames.mark_loaded(realm);
+            document_load::finish::<E>(cx, &agent, parent);
         }
-        let ready = {
-            let mut a = agent.borrow_mut();
-            let waiting = a
-                .frames
-                .records
-                .values()
-                .any(|record| record.parent == completing && !record.lazy && !record.loaded);
-            a.frames.records.get_mut(&completing).and_then(|record| {
-                if !record.parsed || record.loaded || waiting {
-                    return None;
-                }
-                record.loaded = true;
-                Some((record.parent, record.owner))
-            })
-        };
-        let Some((parent, owner)) = ready else { break };
-        let completion_ancestors = agent.borrow().frames.ancestor_chain(parent);
-        dispatch_user_agent_event_in_realm::<E>(cx, completing, "window", "load", false)?;
-        let still_live = agent.borrow().frames.records.contains_key(&completing);
-        if !still_live {
-            schedule_detached_frame_completion::<E>(cx, agent, &completion_ancestors)?;
-            return Ok(());
-        }
-        let owner_target = realm_eval::<E>(
-            cx,
-            parent,
-            &format!(
-                "__frameElementById({})",
-                crate::js_str(&owner.raw().to_string())
-            ),
-        )?;
-        crate::dom::adoption::dispatch_user_agent_event_from_call::<E>(
-            cx,
-            parent,
-            owner_target,
-            "load",
-            false,
-        )?;
-        if (parent != top_realm && !agent.borrow().frames.records.contains_key(&parent))
-            || !agent.borrow().frames.records.contains_key(&completing)
-        {
-            schedule_detached_frame_completion::<E>(cx, agent, &completion_ancestors)?;
-            return Ok(());
-        }
-        completing = parent;
-    }
-    Ok(())
-}
-
-struct CompleteDetachedFrameLoad;
-impl<E: ScriptEngine> NativeFn<E> for CompleteDetachedFrameLoad {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let Some(agent) = host::<E>(cx).and_then(|h| h.borrow().agent.upgrade()) else {
-            return Ok(cx.undefined());
-        };
-        let realm = cx.current_realm();
-        complete_frame_load_chain::<E>(cx, &agent, realm)?;
         Ok(cx.undefined())
     }
 }
@@ -1588,19 +1409,18 @@ impl<E: ScriptEngine> NativeFn<E> for LoadTopDocument {
             return Ok(cx.undefined());
         }
         let pending = agent.borrow_mut().frames.pending_top_load.take();
-        if let Some((source, scripts)) = pending.filter(|(source, _)| !source.is_empty()) {
-            fill_document::<E>(cx, &h, &source, scripts)?;
-        }
-        let images = h.borrow_mut().canvas.defer_load_for_images();
-        if agent.borrow_mut().frames.defer_main_load() || images {
-            return Ok(cx.undefined());
-        }
-        h.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
-        dispatch_user_agent_event_in_realm::<E>(cx, realm, "document", "readystatechange", false)?;
-        dispatch_user_agent_event_in_realm::<E>(cx, realm, "window", "load", false)?;
+        let (source, scripts) = pending.unwrap_or_default();
+        let page = Page {
+            agent: agent.clone(),
+            host: h,
+            realm,
+        };
+        let _task = EventTask::enter(&agent);
+        load_source(&mut Loader::<E>::new(cx, page), &source, scripts);
         Ok(cx.undefined())
     }
 }
+
 struct WindowRelation;
 impl<E: ScriptEngine> NativeFn<E> for WindowRelation {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1626,14 +1446,7 @@ impl<E: ScriptEngine> NativeFn<E> for WindowRelation {
             if !agent.borrow().frames.same_origin(realm, parent) {
                 return Ok(cx.make_null());
             }
-            return realm_eval::<E>(
-                cx,
-                parent,
-                &format!(
-                    "__frameElementById({})",
-                    crate::js_str(&owner.raw().to_string())
-                ),
-            );
+            return realm_eval::<E>(cx, parent, &owner_expression(owner));
         }
         let relation = agent
             .borrow()
@@ -2470,7 +2283,12 @@ fn perform_navigation<E: ScriptEngine>(
     }
     match opened {
         Ok(_) => Ok(()),
-        Err(error) => Err(cx.error(&error.to_string())),
+        Err(error) => {
+            if let Some((parent, _)) = container {
+                document_load::reconsider(agent, parent);
+            }
+            Err(cx.error(&error.to_string()))
+        },
     }
 }
 
@@ -2535,7 +2353,6 @@ pub(crate) fn install_frame_surface<E: ScriptEngine>(
 ) -> Result<(), SurfaceError<E::Error>> {
     surface.set_function::<FrameWindow>("__frameWindow", 1)?;
     surface.set_function::<LoadFrameDocument>("__loadFrameDocument", 0)?;
-    surface.set_function::<CompleteDetachedFrameLoad>("__completeDetachedFrameLoad", 0)?;
     surface.set_function::<LoadTopDocument>("__loadTopDocument", 0)?;
     surface.set_function::<DiscardFrame>("__discardFrame", 1)?;
     surface.set_function::<RunFrameTeardown>("__runFrameTeardown", 0)?;

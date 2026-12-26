@@ -217,6 +217,7 @@
 
   var XHTML_NS = "http://www.w3.org/1999/xhtml";
   var SVG_NS = "http://www.w3.org/2000/svg";
+  var XLINK_NS = "http://www.w3.org/1999/xlink";
 
   function asciiLower(s) {
     return String(s).replace(/[A-Z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
@@ -259,6 +260,13 @@
   var bodyLoadWindow = globalThis;
   var nativeBodyLoadLocalName = globalThis.__localName;
   var nativeReadContentAttribute = globalThis.__getAttributeNS;
+  var scriptPrepare = globalThis.__scriptPrepare;
+  var scriptsToPrepare = globalThis.__scriptsToPrepare;
+  var scriptForcesAsync = globalThis.__scriptForcesAsync;
+  delete globalThis.__scriptsToPrepare;
+  delete globalThis.__scriptForcesAsync;
+  var listenerNodes = globalThis.__evListenerNodes;
+  delete globalThis.__evListenerNodes;
   delete globalThis.__bodyLoadState;
   if (globalThis.window === globalThis) {
     globalThis.__domBindDocumentPlatform = function(platform, hostname) {
@@ -272,6 +280,7 @@
       platform.readReadyState = function() { return nativeReadReadyState(); };
       platform.bodyLoadState = function(mode, ref) { return nativeBodyLoadState(docRef, mode, ref); };
       platform.drainHandlerChanges = drainHandlerChanges;
+      platform.eraseWindowListeners = function() { eraseListeners(bodyLoadWindow); };
       privateSet(documentPlatforms, document, platform);
     };
   }
@@ -1220,9 +1229,12 @@
     resizeCanvas(element, name);
     if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(element, name);
     frameSourceChanged(element, name, oldValue, newValue);
-    if (name === 'src' && oldValue === null && element.localName === 'script') {
-      prepareScriptsAfterInsertion(element, null);
-    }
+    scriptSourceChanged(element, '', name);
+  }
+  function scriptSourceChanged(element, ns, name) {
+    var isSource = name === 'src' && !ns ||
+      name === 'href' && (!ns || ns === XLINK_NS) && element.namespaceURI === SVG_NS;
+    if (isSource && element.localName === 'script') prepareScriptsAfterInsertion(element, null);
   }
   Element.prototype.getAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))); };
   Object.defineProperty(Element.prototype, 'innerHTML', {
@@ -1320,6 +1332,7 @@
     var newValue = String(value);
     moSetAttributeNS(this.__ref, nsArg(ns), qname, newValue);
     if (qname === 'style') inlineStyleStates.delete(this);
+    scriptSourceChanged(this, ns, local);
   };
   Element.prototype.getAttributeNS = function(ns, local) {
     return __getAttributeNS(this.__ref, nsArg(ns), String(local));
@@ -2581,7 +2594,9 @@
     if (old) ownerDocuments.set(old, doc);
     if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
     if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
+    scriptAttributeAdded(elementRef, formNamespace(ref), nativeBodyLoadLocalName(ref));
     moAfterMutation(elementRef);
+    scriptSourceChanged(el, formNamespace(ref), nativeBodyLoadLocalName(ref));
     return old;
   }
   Element.prototype.setAttributeNode = function(attr) { return setAttrNode(this, attr); };
@@ -3924,6 +3939,36 @@
       });
       return;
     }
+    if (name === 'HTMLScriptElement') {
+      gcDefineProperty(proto, 'async', { configurable: true, enumerable: true,
+        get: function() {
+          var ref = formInterfaceRef(this, 'script');
+          return scriptForcesAsync(ref, '') !== '' || nativeReadContentAttribute(ref, '', 'async') !== null;
+        },
+        set: function(value) {
+          scriptForcesAsync(formInterfaceRef(this, 'script'), 'end');
+          if (value) setContentAttribute(this, 'async', '');
+          else this.removeAttributeNS(null, 'async');
+        }
+      });
+      gcDefineProperty(proto, 'text', { configurable: true, enumerable: true,
+        get: function() {
+          formInterfaceRef(this, 'script');
+          var text = '', kids = rawChildNodes(this);
+          for (var i = 0; i < kids.length; i++) {
+            if (kids[i].nodeType === 3 || kids[i].nodeType === 4) text += kids[i].data;
+          }
+          return text;
+        },
+        set: function(value) { formInterfaceRef(this, 'script'); this.textContent = String(value); }
+      });
+      proto.constructor.supports = function(type) {
+        if (!arguments.length) throw new TypeError('A script type is required');
+        type = String(type);
+        return type === 'classic' || type === 'module' || type === 'importmap';
+      };
+      return;
+    }
     if (name !== 'HTMLCanvasElement') return;
     proto.getContext = function(contextType, options = undefined) {
       if (!(this instanceof HTMLCanvasElement)) throw new TypeError('Illegal invocation');
@@ -4448,6 +4493,7 @@
   function moSetAttribute(e, n, v, content) {
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
     if (namespace === null) handlerAttributeMutated(n);
+    scriptAttributeAdded(e, namespace, n);
     moAfterMutation(e);
     return namespace;
   }
@@ -4459,7 +4505,11 @@
   function moSetAttributeNS(e, ns, q, v) {
     __setAttributeNS(e, ns, q, v);
     if (!ns) handlerAttributeMutated(q);
+    scriptAttributeAdded(e, ns, q);
     moAfterMutation(e);
+  }
+  function scriptAttributeAdded(ref, ns, name) {
+    if (name === 'async' && !ns) scriptForcesAsync(ref, 'end');
   }
   function moRemoveAttributeNS(e, ns, l) {
     __removeAttributeNS(e, ns, l);
@@ -4692,6 +4742,8 @@
     moSetTextContent(node.__ref, current.slice(0, offset) + data + current.slice(offset + count));
     if (domAgentDispatch) domAgentDispatch('rangeData', node, offset, count, data.length);
     else rangeDataLocal(node, offset, count, data.length);
+    var parent = node.parentNode;
+    if (parent && parent.localName === 'script') prepareScriptsAfterInsertion(parent, null);
   }
   function rangeDataLocal(node, offset, count, added) {
     var live = boundariesAt(node);
@@ -7066,10 +7118,16 @@
     var ref = privateGet(formRefs, node), platform = ref && handlerPlatform(ref);
     if (platform && platform.drainHandlerChanges !== drainHandlerChanges) platform.drainHandlerChanges();
   }
-  function clearContentHandlers(doc) {
+  function eraseListeners(target, ref) {
+    eventCore.erase(target, ref);
+    privateDelete(handlerSlots, target);
+  }
+  function eraseDocumentListeners(doc) {
+    drainHandlerChanges();
+    var nodes = moNodesById(listenerNodes(doc.__ref));
+    for (var i = 0; i < nodes.length; i++) eraseListeners(nodes[i], nodes[i].__ref);
     var platform = privateGet(documentPlatforms, doc);
-    var slots = platform && privateGet(handlerSlots, platform.view);
-    for (var type in slots) if (slots[type].element) setHandler(platform.view, type, null);
+    if (platform) platform.eraseWindowListeners();
   }
 
   (function() {
@@ -7606,25 +7664,6 @@
     }
   };
 
-  var indirectEval = eval;
-  function runStagedScripts() {
-    var guard = 0;
-    var previous = __currentScript();
-    try {
-      for (;;) {
-        var source = __nextPreparedScript();
-        if (source === null || source === undefined) return;
-        if (++guard > 10000) return;
-        if (source) {
-          try { indirectEval(source); } catch (e) { reportScriptError(e); }
-        }
-        __prepareScriptEnd(previous);
-        __refreshNamedProperties();
-      }
-    } finally {
-      __prepareScriptEnd(previous);
-    }
-  }
   function prepareScriptsAfterInsertion(parent, roots) {
     if (domAgentDispatch && parent && parent.__ref !== undefined) {
       return domAgentDispatch('prepareScripts', parent.__ref, parent, roots);
@@ -7632,36 +7671,34 @@
     return prepareScriptsAfterInsertionLocal(parent, roots);
   }
   function prepareScriptsAfterInsertionLocal(parent, roots) {
-    if (typeof __stageScripts !== 'function') return;
-    var staged = 0;
-    if (parent && parent.__ref !== undefined) staged += Number(__stageScripts(parent.__ref, '1'));
-    if (roots) {
-      for (var i = 0; i < roots.length; i++) {
-        if (roots[i] && roots[i].__ref !== undefined) staged += Number(__stageScripts(roots[i].__ref, '0'));
-      }
+    var found = '';
+    function look(node, withDescendants) {
+      var ids = node && node.__ref !== undefined ? scriptsToPrepare(node.__ref, withDescendants) : '';
+      if (ids) found += found ? ',' + ids : ids;
     }
-    if (staged > 0) runStagedScripts();
+    look(parent, '');
+    for (var i = 0; roots && i < roots.length; i++) look(roots[i], '1');
+    if (!found) return;
+    var ids = applyDOMBrand(formSplit, found, [',']);
+    for (var j = 0; j < ids.length; j++) scriptPrepare(ids[j], '');
   }
-  function pumpOpenStream(doc) {
-    if (typeof __docPumpStream !== 'function') return;
-    var guard = 0;
-    var previous = __currentScript();
-    try {
-      for (;;) {
-        var source = __docPumpStream(doc);
-        drainHandlerChanges();
-        if (source === null || source === undefined) return;
-        if (++guard > 10000) return;
-        if (source) {
-          try { indirectEval(source); } catch (e) { reportScriptError(e); }
-        }
-      }
-    } finally {
-      __prepareScriptEnd(previous);
-    }
+  function refuseMarkup() {
+    throw new DOMException('A custom element is being created', 'InvalidStateError');
   }
-  function reportScriptError(e) {
-    try { console.error(String(e && e.stack ? e.stack : e)); } catch (ignored) {}
+  function openMarkupStream(doc) {
+    eraseDocumentListeners(doc);
+    __docOpen(doc.__ref);
+    __rebindDocument();
+    __refreshNamedProperties();
+  }
+  function writeMarkup(doc, text) {
+    var answer = __docMayWrite(doc.__ref);
+    if (answer === 'refused') refuseMarkup();
+    if (answer === '') return;
+    if (answer === 'open') openMarkupStream(doc);
+    __docWrite(text, doc.__ref);
+    __rebindDocument();
+    __refreshNamedProperties();
   }
   function requireMarkupStream(doc) {
     if (!isHtmlDocument(doc)) {
@@ -7669,62 +7706,34 @@
     }
   }
   Document.prototype.open = function() {
-    if (arguments.length >= 2) {
+    if (arguments.length >= 3) {
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
     }
     requireMarkupStream(this);
-    drainHandlerChanges();
-    __docOpen(this.__ref);
-    clearContentHandlers(this);
-    __rebindDocument();
-    __refreshNamedProperties();
+    var answer = __docMayOpen(this.__ref);
+    if (answer === 'refused') refuseMarkup();
+    if (answer !== '') openMarkupStream(this);
     return this;
   };
   Document.prototype.close = function() {
     requireMarkupStream(this);
-    closeMarkupStream(this);
+    if (__docMayOpen(this.__ref) === 'refused') refuseMarkup();
+    __docClose(this.__ref);
+    __rebindDocument();
+    __refreshNamedProperties();
   };
-  function writeMarkupStream(doc, text) {
-    writeAndUpgrade(text, doc.__ref);
-    pumpOpenStream(doc.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
-  }
-  function closeMarkupStream(doc) {
-    pumpOpenStream(doc.__ref);
-    __docClose(doc.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
-  }
-  globalThis.__finishLoadedMarkup = function() {
-    clearContentHandlers(document);
-    __rebindDocument();
-    __refreshNamedProperties();
-    closeMarkupStream(document);
-  };
-  function writeAndUpgrade(text, ref) {
-    drainHandlerChanges();
-    var created = __docWrite(text, ref);
-    if (created === 'o') clearContentHandlers(wrapNode(ref));
-    drainHandlerChanges();
-    while (created === 'c') {
-      __ceUpgradeParsed(String(__docWriteCreated()));
-      created = __docWriteContinue();
-      drainHandlerChanges();
-    }
-  }
   Document.prototype.write = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
     requireMarkupStream(this);
-    writeMarkupStream(this, text);
+    writeMarkup(this, text);
   };
   Document.prototype.writeln = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
     requireMarkupStream(this);
-    writeMarkupStream(this, text + '\n');
+    writeMarkup(this, text + '\n');
   };
   Object.defineProperty(Document.prototype, 'currentScript', {
     configurable: true,

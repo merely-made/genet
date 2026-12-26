@@ -13,6 +13,7 @@ use crate::dom::adoption::{current_host, owner_host, resolve_owner};
 use crate::{AgentState, Runtime};
 
 mod activation;
+mod erase;
 mod rebind;
 mod listener;
 
@@ -545,5 +546,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<EvNewId>("__evNewId", 0)?;
     engine.set_function::<EvDropObject>("__evDropObject", 1)?;
     engine.set_function::<EvTask>("__evTask", 1)?;
+    engine.set_function::<erase::EraseListeners>("__evErase", 1)?;
+    engine.set_function::<erase::ListenerNodes>("__evListenerNodes", 1)?;
     Ok(())
 }

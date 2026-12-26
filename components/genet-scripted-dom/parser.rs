@@ -481,16 +481,28 @@ impl<A: DomAccess> DocumentParser<A> {
         }
     }
 
-    pub fn write_at_insertion_point(&self, source: &str) {
+    pub fn enter_script(&self) {
         if let Self::Html(parser) = self {
-            parser.write_at_insertion_point(source);
+            parser.enter_script();
         }
     }
 
-    pub fn pump_written(&self) -> bool {
+    pub fn leave_script(&self) {
+        if let Self::Html(parser) = self {
+            parser.leave_script();
+        }
+    }
+
+    pub fn write(&self, source: &str) {
+        if let Self::Html(parser) = self {
+            parser.write(source);
+        }
+    }
+
+    pub fn pump_written(&self) -> ParsePause {
         match self {
             Self::Html(parser) => parser.pump_written(),
-            Self::Xml(_) => false,
+            Self::Xml(_) => ParsePause::Done,
         }
     }
 
@@ -610,7 +622,9 @@ mod tests {
         let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><script>w</script><span id=after></span></body>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
-        parser.write_at_insertion_point("<b id=written></b>");
+        parser.enter_script();
+        parser.write("<b id=written></b>");
+        parser.leave_script();
         assert!(matches!(parser.resume(), ParsePause::Done));
         parser.end();
         let dom = dom.borrow();
@@ -626,6 +640,70 @@ mod tests {
         let b = order.iter().position(|n| n == "b").expect("written <b>");
         let span = order.iter().position(|n| n == "span").expect("<span>");
         assert!(b < span, "document.write must insert before later source");
+    }
+
+    fn ids(dom: &ScriptedDom) -> String {
+        let id = (Namespace::from(""), LocalName::from("id"));
+        let mut found = Vec::new();
+        let mut stack = vec![dom.document()];
+        while let Some(node) = stack.pop() {
+            found.extend(dom.attribute(node, &id.0, &id.1).map(str::to_owned));
+            let children: Vec<NodeId> = dom.dom_children(node).collect();
+            stack.extend(children.into_iter().rev());
+        }
+        found.join(" ")
+    }
+
+    #[test]
+    fn each_script_writes_right_behind_itself() {
+        for upgrade_at_creation in [false, true] {
+            let dom = Rc::new(RefCell::new(ScriptedDom::new()));
+            let policy = Rc::new(ParserPolicy::new());
+            policy.set_upgrade_at_creation(upgrade_at_creation);
+            let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+            parser.push_source("<body><script>outer</script><i id=source></i>");
+            assert!(matches!(parser.resume(), ParsePause::Script(_)));
+
+            parser.enter_script();
+            parser.write("<i id=a></i><script>inner</script><i id=b></i>");
+            assert!(matches!(parser.pump_written(), ParsePause::Script(_)));
+            assert_eq!(ids(&dom.borrow()), "a");
+
+            parser.enter_script();
+            parser.write("<i id=c></i>");
+            assert!(matches!(parser.pump_written(), ParsePause::Done));
+            assert_eq!(ids(&dom.borrow()), "a c");
+            parser.write("<i id=d></i><script>waits</script><i id=e></i>");
+            assert!(matches!(parser.pump_written(), ParsePause::Script(_)));
+            parser.write("<i id=f></i>");
+            parser.leave_script();
+
+            parser.write("<i id=g></i>");
+            parser.leave_script();
+            assert_eq!(ids(&dom.borrow()), "a c d");
+
+            parser.enter_script();
+            parser.write("<i id=h></i>");
+            assert!(matches!(parser.pump_written(), ParsePause::Done));
+            parser.leave_script();
+            assert!(matches!(parser.resume(), ParsePause::Done));
+            parser.end();
+            assert_eq!(ids(&dom.borrow()), "a c d h e f b g source");
+        }
+    }
+
+    #[test]
+    fn text_written_from_outside_goes_to_the_end() {
+        let dom = Rc::new(RefCell::new(ScriptedDom::new()));
+        let policy = Rc::new(ParserPolicy::new());
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+        parser.write("<body><script>waits</script><i id=a></i>");
+        assert!(matches!(parser.resume(), ParsePause::Script(_)));
+        parser.write("<i id=b></i>");
+        parser.write("<i id=c></i>");
+        assert!(matches!(parser.resume(), ParsePause::Done));
+        parser.end();
+        assert_eq!(ids(&dom.borrow()), "a b c");
     }
 
     #[test]
@@ -670,7 +748,7 @@ mod tests {
             let host = find_local(&dom, "div").expect("host");
             dom.attach_shadow_unchecked(host, ShadowRootInit::default(), false);
         }
-        parser.write_at_insertion_point(
+        parser.write(
             "<template id=ordinary shadowrootmode=open><span></span></template></div></body>",
         );
         while !matches!(parser.resume(), ParsePause::Done) {}

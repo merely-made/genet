@@ -12,9 +12,8 @@ use crate::checkpoint::EventTask;
 use crate::{AgentState, Surface, SurfaceError};
 
 pub(crate) fn set_import_handler<E: ScriptEngine>(engine: &mut E, agent: &Rc<RefCell<AgentState>>) {
-    let page = Rc::downgrade(agent);
-    let supported = engine.set_import_handler(Some(Rc::new(move |call| answer(&page, &call))));
-    agent.borrow_mut().modules.supported = supported;
+    let agent = Rc::downgrade(agent);
+    engine.set_import_handler(Some(Rc::new(move |call| answer(&agent, &call))));
 }
 
 fn answer<V>(agent: &Weak<RefCell<AgentState>>, call: &ImportCall) -> ImportAnswer<V> {

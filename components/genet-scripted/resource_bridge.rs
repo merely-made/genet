@@ -493,7 +493,9 @@ impl ScriptResourceBridge {
     }
 
     fn outcome(&self, request: &FetchRequest) -> FetchOutcome {
-        Self::response_outcome(&request.url, ResourceFetcher::fetch_request(self, request))
+        let (fetcher, page) = (self.state.fetcher.as_ref(), self.page.as_deref());
+        let response = crate::script_fetch::response(fetcher, page, &self.placed(request));
+        Self::response_outcome(&request.url, response)
     }
 
     pub(crate) fn response_outcome(
@@ -602,6 +604,10 @@ impl ResourceFetcher for ScriptResourceBridge {
         self.state.fetcher.fetch_request(&self.placed(request))
     }
 
+    fn answers_requests(&self) -> bool {
+        self.state.fetcher.answers_requests()
+    }
+
     fn fetch_document(
         &self,
         request: &FetchRequest,
@@ -657,8 +663,10 @@ impl FetchHandler for ScriptResourceBridge {
             outcome: None,
         };
         let fetcher = Arc::clone(&self.state.fetcher);
+        let page = self.page.clone();
         self.state.queue.submit(Some(id), move |slot| {
-            let response = fetcher.fetch_request(&request);
+            let page = page.as_deref();
+            let response = crate::script_fetch::response(fetcher.as_ref(), page, &request);
             drop(slot);
             answer.give(Self::response_outcome(&request.url, response));
         });
@@ -789,7 +797,14 @@ impl ScriptResourceLoader for ScriptResourceBridge {
         if self.state.closed.load(Ordering::Acquire) {
             return None;
         }
-        crate::document::fetch_external(Some((self, url)), url, charset, integrity)
+        let bytes = self.state.fetcher.fetch(url)?;
+        if !genet_sri::matches(integrity.unwrap_or_default(), &bytes) {
+            return None;
+        }
+        let encoding = charset
+            .and_then(|label| encoding_rs::Encoding::for_label(label.trim().as_bytes()))
+            .unwrap_or(encoding_rs::UTF_8);
+        Some(encoding.decode(&bytes).0.into_owned())
     }
 
     fn start(

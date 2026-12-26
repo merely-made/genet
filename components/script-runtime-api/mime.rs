@@ -50,7 +50,7 @@ pub(crate) fn essence(value: &str) -> Option<String> {
     (is_token(kind) && is_token(subtype)).then(|| format!("{kind}/{subtype}").to_ascii_lowercase())
 }
 
-fn split_list(value: &str) -> Vec<&str> {
+fn split_at(value: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut start, mut quoted, mut escaped) = (0, false, false);
     for (index, c) in value.char_indices() {
@@ -58,7 +58,7 @@ fn split_list(value: &str) -> Vec<&str> {
             _ if escaped => escaped = false,
             '\\' if quoted => escaped = true,
             '"' => quoted = !quoted,
-            ',' if !quoted => {
+            _ if c == separator && !quoted => {
                 parts.push(&value[start..index]);
                 start = index + 1;
             },
@@ -69,13 +69,74 @@ fn split_list(value: &str) -> Vec<&str> {
     parts
 }
 
-pub(crate) fn of_response(headers: &[(String, String)]) -> Option<String> {
+fn values<'a>(
+    headers: &'a [(String, String)],
+    wanted: &'a str,
+) -> impl DoubleEndedIterator<Item = &'a str> {
     headers
         .iter()
-        .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
-        .flat_map(|(_, value)| split_list(value))
+        .filter(move |(name, _)| name.eq_ignore_ascii_case(wanted))
+        .flat_map(|(_, value)| split_at(value, ','))
+}
+
+pub(crate) fn of_response(headers: &[(String, String)]) -> Option<String> {
+    values(headers, "content-type")
         .filter_map(essence)
         .rfind(|essence| essence != "*/*")
+}
+
+fn charset(value: &str) -> Option<String> {
+    split_at(value, ';').into_iter().skip(1).find_map(|part| {
+        let (name, value) = part.trim_matches(is_space).split_once('=')?;
+        let value = match value.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+            None => value.trim_end_matches(is_space),
+        };
+        (name.eq_ignore_ascii_case("charset") && !value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+pub(crate) fn charset_of_response(headers: &[(String, String)]) -> Option<String> {
+    let (mut of_essence, mut kept, mut last) = (String::new(), None, None);
+    for value in values(headers, "content-type") {
+        let Some(essence) = essence(value).filter(|essence| essence != "*/*") else {
+            continue;
+        };
+        let own = charset(value);
+        if essence == of_essence {
+            last = own.or_else(|| kept.clone());
+        } else {
+            kept.clone_from(&own);
+            last = own;
+            of_essence = essence;
+        }
+    }
+    last
+}
+
+pub(crate) fn refuses_as_script(headers: &[(String, String)]) -> Option<String> {
+    let essence = of_response(headers);
+    let is_known_not_to_be = essence.as_deref().is_some_and(|essence| {
+        essence == "text/csv"
+            || ["audio/", "image/", "video/"]
+                .iter()
+                .any(|kind| essence.starts_with(kind))
+    });
+    let is_strict = values(headers, "x-content-type-options")
+        .next()
+        .is_some_and(|value| {
+            value
+                .trim_matches(is_space)
+                .eq_ignore_ascii_case("nosniff")
+        });
+    let is_script = essence.as_deref().is_some_and(is_javascript);
+    if !is_known_not_to_be && (is_script || !is_strict) {
+        return None;
+    }
+    Some(match essence {
+        Some(essence) => format!("its MIME type is {essence}"),
+        None => "it has no MIME type and must not be guessed".to_owned(),
+    })
 }
 
 pub(crate) fn of_local_file(url: &Url) -> Option<String> {
@@ -116,6 +177,51 @@ mod tests {
             response(&["text/javascript, text/html;x=\",text/css\", nonsense"]).as_deref(),
             Some("text/html")
         );
+    }
+
+    #[test]
+    fn the_charset_goes_with_the_last_usable_content_type() {
+        let of = |values: &[&str]| {
+            let headers: Vec<_> = values
+                .iter()
+                .map(|value| ("Content-Type".to_owned(), (*value).to_owned()))
+                .collect();
+            charset_of_response(&headers)
+        };
+        assert_eq!(of(&["text/javascript"]), None);
+        assert_eq!(
+            of(&["text/plain;charset=gbk", "text/javascript"]).as_deref(),
+            None
+        );
+        assert_eq!(
+            of(&["text/javascript;charset=gbk;x=y, text/javascript"]).as_deref(),
+            Some("gbk")
+        );
+        assert_eq!(
+            of(&["a/b; x=\";charset=gbk\"; Charset=\"windows-1251\""]).as_deref(),
+            Some("windows-1251")
+        );
+    }
+
+    #[test]
+    fn responses_that_must_not_run_as_scripts() {
+        let refuses = |headers: &[(&str, &str)]| {
+            let headers: Vec<_> = headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            refuses_as_script(&headers).is_some()
+        };
+        assert!(!refuses(&[]));
+        assert!(!refuses(&[("content-type", "text/html")]));
+        assert!(refuses(&[("content-type", "text/csv")]));
+        assert!(refuses(&[("content-type", "Image/PNG")]));
+        let strict = ("X-Content-Type-Options", "NoSniff, x");
+        assert!(refuses(&[strict]));
+        assert!(refuses(&[strict, ("content-type", "text/html")]));
+        assert!(!refuses(&[strict, ("content-type", "text/javascript;a=b")]));
+        let loose = ("x-content-type-options", "x, nosniff");
+        assert!(!refuses(&[loose, ("content-type", "text/html")]));
     }
 
     #[test]

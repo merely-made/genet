@@ -68,12 +68,7 @@ impl<E: ScriptEngine> Runtime<E> {
     pub(crate) fn pending_module_fetches(&self, realm: RealmId) -> usize {
         Page::of(&self.agent, realm).map_or(0, |page| {
             let modules = page.modules();
-            let held = if modules.parser_loads {
-                0
-            } else {
-                modules.waiting().len()
-            };
-            held + modules.in_flight().len()
+            modules.held().len() + modules.in_flight().len()
         })
     }
 
@@ -81,6 +76,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let Some(page) = Page::of(&self.agent, realm) else {
             return;
         };
+        page.host.borrow_mut().held_fetches.clear();
         let open = {
             let modules = page.modules();
             [modules.in_flight(), modules.waiting()].concat()

@@ -658,11 +658,16 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
     let mut destination = destination.borrow_mut();
     source.document_base_url();
     destination.document_base_url();
-    let started: Vec<_> = ids
-        .iter()
-        .copied()
-        .filter(|&id| super::markup_insertion::script_started(&source, id))
-        .collect();
+    let (started, in_turn): (Vec<_>, Vec<_>) = (
+        ids.iter()
+            .copied()
+            .filter(|&id| super::markup_insertion::script_started(&source, id))
+            .collect(),
+        ids.iter()
+            .copied()
+            .filter(|id| source.scripts.in_turn.remove(id))
+            .collect(),
+    );
     source
         .dom
         .transfer_detached_subtree_preserving_mutations_to(&mut destination.dom, node)
@@ -674,9 +679,8 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
             destination.pins.pin(id);
         }
     }
-    for id in started {
-        super::markup_insertion::mark_script_started(&mut destination, id);
-    }
+    destination.markup.already_started.extend(started);
+    destination.scripts.in_turn.extend(in_turn);
     cx.make_string("transfer")
 }
 

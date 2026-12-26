@@ -9,6 +9,7 @@ mod host;
 #[cfg(feature = "livery")]
 mod livery;
 mod resource_bridge;
+mod script_fetch;
 
 #[cfg(feature = "livery")]
 pub use document::{LiveryScriptedDocument, ScriptedValidationNotice};

@@ -130,10 +130,11 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             let entry = (style, content.clone());
             let previous = previous_generated.remove(key);
             if kept(&key.0) {
-                if previous != Some(&entry) {
-                    return None;
+                match previous {
+                    Some(previous) if *previous == entry => continue,
+                    Some(previous) if self.keeps_generated(previous, &entry) => {},
+                    _ => return None,
                 }
-                continue;
             }
             generated.push((*key, Some(entry)));
         }
@@ -212,10 +213,14 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             }
             let style = cascade.measured_style((key.0, Some(key.1)), style, &mut measuring);
             let entry = (style, content.clone());
-            if previous_generated.remove(key) != Some(&entry) {
-                reached.insert(key.0);
-                generated.push((*key, Some(entry)));
+            let previous = previous_generated.remove(key);
+            if previous == Some(&entry) {
+                continue;
             }
+            if !previous.is_some_and(|previous| self.keeps_generated(previous, &entry)) {
+                reached.insert(key.0);
+            }
+            generated.push((*key, Some(entry)));
         }
         for (key, _) in previous_generated {
             if cascade.values.contains_key(&key.0) {
@@ -253,6 +258,14 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
     }
 
+    fn keeps_generated(
+        &self,
+        previous: &(ComputedValues, String),
+        current: &(ComputedValues, String),
+    ) -> bool {
+        repaints::keeps_generated(previous, current, !self.first_letter.is_empty())
+    }
+
     fn classify(&self, id: Id, old: &ComputedValues, new: &Entry) -> Option<Change> {
         if self.custom.get(&id) != new.custom.as_ref()
             || self.inline_diagnostics.get(&id) != new.inline_diagnostics.as_ref()
@@ -269,8 +282,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if current == old {
             return Some(Change::None);
         }
-        let mut normalized = old.clone();
-        normalized.background_color = current.background_color.clone();
+        let has_first_letters = !self.first_letter.is_empty();
+        let mut normalized = repaints::repainted(old, current, has_first_letters);
         if normalized == *current {
             return Some(Change::Paint);
         }

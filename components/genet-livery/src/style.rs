@@ -17,6 +17,7 @@ mod lengths;
 pub(crate) use lengths::whole_line_width;
 mod named_rules;
 mod own_display;
+mod repaints;
 mod resolved_grid;
 mod resolved_values;
 mod settle;
@@ -846,34 +847,19 @@ where
 
     /// Whether boxes laid out with `previous` are also right for these styles.
     pub fn keeps_layout(&self, previous: &Self) -> bool {
-        use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
+        use livery::values::{Transform, TransformStyle, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
             matches!(transform, Transform::Functions(functions)
                 if !functions.is_empty() && functions.iter().all(|function| !function.is_3d()))
         };
-        let keeps_boxes =
-            |visibility: Visibility| matches!(visibility, Visibility::Visible | Visibility::Hidden);
-        let repaints = |style: &mut ComputedValues, current: &ComputedValues| {
-            style.text_decoration_line = current.text_decoration_line;
-            style.text_decoration_thickness = current.text_decoration_thickness;
-            style.text_decoration_style = current.text_decoration_style;
-            style.text_decoration_color = current.text_decoration_color.clone();
-            style.text_underline_offset = current.text_underline_offset;
-            if self.first_letter.is_empty() {
-                style.color = current.color.clone();
-            }
-        };
+        let has_first_letters = !self.first_letter.is_empty();
         let keeps_generated_text = self.markers == previous.markers
             && self.generated.len() == previous.generated.len()
-            && self.generated.iter().all(|(place, (current, text))| {
-                previous.generated.get(place).is_some_and(|(style, said)| {
-                    text == said
-                        && (style == current || {
-                            let mut normalized = style.clone();
-                            repaints(&mut normalized, current);
-                            normalized == *current
-                        })
+            && self.generated.iter().all(|(place, current)| {
+                let previous = previous.generated.get(place);
+                previous.is_some_and(|previous| {
+                    repaints::keeps_generated(previous, current, has_first_letters)
                 })
             });
         self.values.len() == previous.values.len()
@@ -889,21 +875,7 @@ where
                 if current == previous {
                     return true;
                 }
-                let mut normalized = previous.clone();
-                repaints(&mut normalized, current);
-                normalized.background_color = current.background_color.clone();
-                normalized.opacity = current.opacity;
-                normalized.accent_color = current.accent_color.clone();
-                normalized.outline_color = current.outline_color.clone();
-                normalized.outline_style = current.outline_style;
-                normalized.outline_width = current.outline_width;
-                normalized.outline_offset = current.outline_offset;
-                if self.first_letter.is_empty()
-                    && keeps_boxes(current.visibility)
-                    && keeps_boxes(previous.visibility)
-                {
-                    normalized.visibility = current.visibility;
-                }
+                let mut normalized = repaints::repainted(previous, current, has_first_letters);
                 if normalized == *current {
                     return true;
                 }

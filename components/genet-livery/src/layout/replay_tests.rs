@@ -7,6 +7,7 @@ use super::*;
 use crate::{IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
 
 mod grids;
+mod repaints;
 mod splices;
 mod timing;
 mod window_overflow;

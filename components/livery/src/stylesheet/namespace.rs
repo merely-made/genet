@@ -59,9 +59,9 @@ pub(super) fn declared(rules: &[CssRule]) -> Namespaces {
     namespaces
 }
 
-/// Whether a rule may only stand before others.
-pub(super) fn only_namespaces(rules: &[CssRule]) -> bool {
+/// Whether the namespaces of a sheet may still change.
+pub(super) fn only_imports_and_namespaces(rules: &[CssRule]) -> bool {
     rules
         .iter()
-        .all(|rule| matches!(rule, CssRule::Namespace(_)))
+        .all(|rule| matches!(rule, CssRule::Import(_) | CssRule::Namespace(_)))
 }

@@ -1,4 +1,6 @@
-use super::{ContainerQuery, FontFaceRule, Keyframes, LayerName, NamespaceRule, StyleRule};
+use super::{
+    ContainerQuery, FontFaceRule, ImportRule, Keyframes, LayerName, NamespaceRule, StyleRule,
+};
 use crate::media::MediaQueryList;
 use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
@@ -7,6 +9,7 @@ use crate::values::CounterStyleRule;
 pub enum CssRule {
     Style(StyleBlock),
     NestedDeclarations(StyleRule),
+    Import(ImportRule),
     FontFace(FontFaceRule),
     Media(MediaRule),
     Container(ContainerRule),
@@ -27,6 +30,7 @@ impl CssRule {
             Self::Supports(rule) => &rule.children,
             Self::LayerBlock(rule) => &rule.children,
             Self::NestedDeclarations(_)
+            | Self::Import(_)
             | Self::FontFace(_)
             | Self::LayerStatement(_)
             | Self::Keyframes(_)
@@ -43,6 +47,7 @@ impl CssRule {
             Self::Supports(rule) => Some(&mut rule.children),
             Self::LayerBlock(rule) => Some(&mut rule.children),
             Self::NestedDeclarations(_)
+            | Self::Import(_)
             | Self::FontFace(_)
             | Self::LayerStatement(_)
             | Self::Keyframes(_)

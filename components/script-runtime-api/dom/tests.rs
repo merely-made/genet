@@ -2203,8 +2203,24 @@ fn imported_stylesheet_cssom_relationships<E: ScriptEngine>() {
         ) -> Option<crate::StyleSheetImportRule> {
             (key == "parent" && index == 0).then(|| crate::StyleSheetImportRule {
                 href: "child.css".to_owned(),
-                media: Some("screen".to_owned()),
+                media: "screen".to_owned(),
+                layer_name: Some("base".to_owned()),
+                supports_text: None,
                 child_sheet_key: Some("child".to_owned()),
+            })
+        }
+
+        fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<crate::StyleSheetRule> {
+            (key == "parent" && path == [0]).then(|| crate::StyleSheetRule {
+                kind: crate::StyleSheetRuleKind::Import,
+                css_text: String::new(),
+                selector_text: None,
+                style_text: None,
+                condition_text: None,
+                conditions: Vec::new(),
+                name: None,
+                key_text: None,
+                child_count: 0,
             })
         }
 
@@ -2227,12 +2243,13 @@ fn imported_stylesheet_cssom_relationships<E: ScriptEngine>() {
          console.log(rule.href + '|' + rule.media.mediaText + '|' +\
            String(rule.parentStyleSheet === parent) + '|' +\
            String(child.ownerNode === null) + '|' +\
-           String(child.ownerRule === rule) + '|' + child.cssRules.length);",
+           String(child.ownerRule === rule) + '|' + child.cssRules.length);\
+         console.log(rule.layerName + '|' + rule.supportsText);",
     )
     .expect("import CSSOM script");
     assert_eq!(
         rt.host().borrow().console,
-        vec!["1|2|true|true", "child.css|screen|true|true|true|1"],
+        vec!["1|2|true|true", "child.css|screen|true|true|true|1", "base|null"],
     );
 }
 

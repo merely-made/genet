@@ -7,6 +7,10 @@ pub(crate) struct StylesheetRoute(pub(crate) Option<Box<dyn ScriptResourceLoader
 
 impl ResourceFetcher for StylesheetRoute {
     fn fetch(&self, url: &str) -> Option<Vec<u8>> {
+        if url.starts_with("data:") {
+            let address = data_url::DataUrl::process(url).ok()?;
+            return address.decode_to_vec().ok().map(|(bytes, _)| bytes);
+        }
         let route = self.0.as_ref()?;
         let path = url
             .split(['#', '?'])

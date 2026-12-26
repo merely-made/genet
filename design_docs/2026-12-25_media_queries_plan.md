@@ -28,7 +28,7 @@ neighbours alone. An empty list matches everything.
 **Conditions live beside the sheet, not in its text.** An imported sheet used to have its text
 wrapped in `@media`. Its rules then sat one level too deep for `cssRules`, and its own `@import` and
 `@namespace` rules were no longer at the top. Each author sheet now has one condition of its own.
-`StyleSet` chains the conditions of the sheets around it (`genet-livery/src/style/sheet_media.rs`)
+`StyleSet` chains the conditions of the sheets around it (`genet-livery/src/style/imports.rs`)
 and Livery tests them all before any rule.
 
 **One condition, two views.** `sheet.cssRules[0].media` and `sheet.cssRules[0].styleSheet.media`
@@ -67,8 +67,6 @@ size and its scale.
 
 - `style()` and `scroll-state()` container queries stay unknown.
 - `<source media>` in `picture` and the `media` of `meta name=theme-color` aren't read.
-- `layer()` and `supports()` on `@import` are still refused with a diagnostic. They belong to the
-  [single cascade plan](2026-12-24_single_cascade_plan.md).
 - `@import url("a.css" cross-origin(anonymous))` keeps its rule, with `integrity()` and
   `referrer-policy()` in the order CSS gives, but the sheet isn't loaded. The options change how a
   sheet is asked for and which answers count, and Genet's fetcher takes only an address and a

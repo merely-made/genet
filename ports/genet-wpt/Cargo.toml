@@ -48,6 +48,7 @@ genet-bole = { path = "../../components/script-engine-boa", features = ["wasm"] 
 genet-vano = { path = "../../components/script-engine-nova", features = ["wasm"] }
 genet-wasm = { path = "../../components/genet-wasm" }
 url = { workspace = true }
+data-url = { workspace = true }
 
 netfetcher = { path = "../../components/netfetcher", optional = true }
 tokio = { version = "1", features = ["rt", "macros"], optional = true }

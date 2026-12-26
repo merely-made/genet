@@ -1,7 +1,6 @@
-use genet_document_resources::ResolvedImportRule;
 use livery::media::MediaQueryList;
 
-use super::{AuthorStylesheet, StyleSet};
+use super::StyleSet;
 
 impl StyleSet {
     pub fn cssom_media(&self, sheet: usize) -> Option<String> {
@@ -9,73 +8,29 @@ impl StyleSet {
         Some(author.condition.to_string())
     }
 
+    /// Gives a sheet or a rule other media queries. Those of an imported sheet stand in the rule
+    /// that imports it.
     pub fn set_cssom_media(&mut self, sheet: usize, path: &[usize], text: &str) -> bool {
-        let Some(author) = self.authors.get_mut(sheet) else {
+        let place = match path {
+            [] => self
+                .import_place(sheet)
+                .map(|(importer, item)| (importer, vec![item])),
+            path => Some((sheet, path.to_vec())),
+        };
+        let Some(author) = self.authors.get_mut(place.as_ref().map_or(sheet, |place| place.0))
+        else {
             return false;
         };
-        let condition = MediaQueryList::parse(text);
-        match path {
-            [] => author.condition = condition,
-            [index] if *index < author.imports.len() => {
-                let import = &mut author.imports[*index];
-                import.media = Some(condition.to_string());
-                let child = import.child_sheet_id;
-                let mut authors = self.authors.iter_mut();
-                if let Some(child) = authors.find(|author| Some(author.sheet_id) == child) {
-                    child.condition = condition;
-                }
+        let is_set = match &place {
+            Some((_, path)) => author.stylesheet.set_media_text(path, text),
+            None => {
+                author.condition = MediaQueryList::parse(text);
+                true
             },
-            _ => {
-                let set = self
-                    .cssom_group(sheet, path)
-                    .is_ok_and(|(target, _, path)| target.set_media_text(&path, text));
-                if !set {
-                    return false;
-                }
-            },
+        };
+        if is_set {
+            self.rebuild();
         }
-        self.rebuild();
-        true
-    }
-
-    pub(super) fn imported_sheet(&self, import: &ResolvedImportRule) -> Option<&AuthorStylesheet> {
-        let child = import.child_sheet_id?;
-        self.authors.iter().find(|sheet| sheet.sheet_id == child)
-    }
-
-    pub(super) fn import_media(&self, import: &ResolvedImportRule) -> Option<String> {
-        self.imported_sheet(import)
-            .map(|sheet| sheet.condition.to_string())
-            .or_else(|| import.media.clone())
-    }
-
-    pub(super) fn apply_sheet_media(&mut self) {
-        let media = self
-            .authors
-            .iter()
-            .map(|author| self.media_around(author))
-            .collect::<Vec<_>>();
-        for (author, media) in self.authors.iter_mut().zip(media) {
-            author.stylesheet.set_document_media(media);
-        }
-    }
-
-    fn media_around(&self, author: &AuthorStylesheet) -> Vec<MediaQueryList> {
-        let mut media = Vec::new();
-        let mut around = Some(author);
-        for _ in 0..self.authors.len() {
-            let Some(author) = around else {
-                break;
-            };
-            if !author.condition.queries().is_empty() {
-                media.push(author.condition.clone());
-            }
-            around = author.import_parent.and_then(|parent| {
-                let mut authors = self.authors.iter();
-                authors.find(|author| author.sheet_id == parent.sheet_id)
-            });
-        }
-        media.reverse();
-        media
+        is_set
     }
 }

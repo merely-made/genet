@@ -81,11 +81,13 @@ pub struct AuthorStylesheet {
     content_type: Option<String>,
     media: Option<String>,
     condition: MediaQueryList,
-    imports: Vec<ResolvedImportRule>,
+    resolved_imports: Vec<ResolvedImportRule>,
     import_parent: Option<StylesheetImportParent>,
     cssom_key: String,
     authored_text: String,
     stylesheet: Stylesheet,
+    /// Whether its rules count. An imported sheet needs the rule that imports it.
+    in_use: bool,
 }
 
 impl AuthorStylesheet {
@@ -104,12 +106,13 @@ impl AuthorStylesheet {
                 .as_deref()
                 .map(MediaQueryList::parse)
                 .unwrap_or_default(),
-            imports: sheet.imports.clone(),
+            resolved_imports: sheet.imports.clone(),
             import_parent: sheet.import_parent,
             cssom_key,
             authored_text: sheet.text.clone(),
             stylesheet: Stylesheet::parse(&sheet.text, Origin::Author)
                 .with_document_media(sheet.media.as_deref()),
+            in_use: true,
         }
     }
 
@@ -146,7 +149,7 @@ impl AuthorStylesheet {
 
     fn refresh_resource_graph(&mut self, source: &ResolvedStylesheet, cssom_key: String) {
         self.sheet_id = source.sheet_id;
-        self.imports = source.imports.clone();
+        self.resolved_imports = source.imports.clone();
         self.import_parent = source.import_parent;
         self.cssom_key = cssom_key;
     }
@@ -167,7 +170,10 @@ impl AuthorStylesheet {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CssomImportRule {
     pub href: String,
-    pub media: Option<String>,
+    pub media: String,
+    /// The layer that takes the sheet, empty for one without a name.
+    pub layer_name: Option<String>,
+    pub supports_text: Option<String>,
     pub child_sheet_key: Option<String>,
 }
 
@@ -418,7 +424,7 @@ impl StyleSet {
     }
 
     fn rebuild(&mut self) {
-        self.apply_sheet_media();
+        self.follow_imports();
         self.rules.clear();
         self.rule_sheets.clear();
         self.diagnostics.clear();
@@ -430,7 +436,8 @@ impl StyleSet {
         named.add_keyframes(None, self.ua.keyframes(), None);
         named.add_counter_styles(None, self.ua.counter_styles());
         let mut source_order = 0_u64;
-        for (index, author) in self.authors.iter().enumerate() {
+        let sheets = self.authors.iter().enumerate();
+        for (index, author) in sheets.filter(|(_, sheet)| sheet.in_use) {
             self.diagnostics.extend_from_slice(author.diagnostics());
             self.rules.extend(author.reindexed_rules(source_order));
             self.rule_sheets.resize(self.rules.len(), Some(index));
@@ -485,53 +492,13 @@ impl StyleSet {
     }
 
     pub fn cssom_rule_count(&self, sheet: usize) -> Option<usize> {
-        self.authors
-            .get(sheet)
-            .map(|sheet| sheet.imports.len().saturating_add(sheet.items().len()))
+        self.authors.get(sheet).map(|sheet| sheet.items().len())
     }
 
     pub fn cssom_rule(&self, sheet: usize, path: &[usize]) -> Option<CssomRule> {
         let (first, rest) = path.split_first()?;
-        let parent = self.authors.get(sheet)?;
-        if *first < parent.imports.len() {
-            return rest.is_empty().then(|| {
-                let import = &parent.imports[*first];
-                let media = self.import_media(import);
-                CssomRule::import(
-                    &import.authored_url,
-                    &import.request_options,
-                    media.as_deref(),
-                )
-            });
-        }
-        parent
-            .items()
-            .get(first.saturating_sub(parent.imports.len()))?
-            .cssom_rule_at(rest)
-    }
-
-    pub fn cssom_import_rule(&self, sheet: usize, index: usize) -> Option<CssomImportRule> {
-        let parent = self.authors.get(sheet)?;
-        let import = parent.imports.get(index)?;
-        Some(CssomImportRule {
-            href: import.authored_url.clone(),
-            media: self.import_media(import),
-            child_sheet_key: self
-                .imported_sheet(import)
-                .map(|sheet| sheet.cssom_key.clone()),
-        })
-    }
-
-    pub fn cssom_import_owner(&self, sheet: usize) -> Option<CssomImportOwner> {
-        let parent = self.authors.get(sheet)?.import_parent?;
-        let parent_sheet = self
-            .authors
-            .iter()
-            .find(|sheet| sheet.sheet_id == parent.sheet_id)?;
-        Some(CssomImportOwner {
-            parent_sheet_key: parent_sheet.cssom_key.clone(),
-            import_index: parent.import_index,
-        })
+        let items = self.authors.get(sheet)?.items();
+        items.get(*first)?.cssom_rule_at(rest)
     }
 
     pub fn generation(&self) -> u64 {
@@ -583,41 +550,18 @@ impl StyleSet {
         rule: &str,
         index: usize,
     ) -> Result<usize, RuleMutationError> {
-        let (target, import_count, group) = self.cssom_group(sheet, group)?;
-        let local = index.checked_sub(import_count).ok_or_else(|| {
-            RuleMutationError::Syntax(
-                "inserting before a retained @import rule is not supported".to_owned(),
-            )
-        })?;
-        target.insert_rule_in(&group, rule, local)?;
-        self.rebuild();
-        Ok(index)
-    }
-
-    fn cssom_group(
-        &mut self,
-        sheet: usize,
-        path: &[usize],
-    ) -> Result<(&mut Stylesheet, usize, Vec<usize>), RuleMutationError> {
         let target = self
             .authors
             .get_mut(sheet)
             .ok_or(RuleMutationError::IndexSize)?;
-        let import_count = target.imports.len();
-        let Some((first, rest)) = path.split_first() else {
-            return Ok((&mut target.stylesheet, import_count, Vec::new()));
-        };
-        let first = first
-            .checked_sub(import_count)
-            .ok_or(RuleMutationError::IndexSize)?;
-        let group = std::iter::once(first).chain(rest.iter().copied()).collect();
-        Ok((&mut target.stylesheet, 0, group))
+        let inserted = target.insert_rule_in(group, rule, index)?;
+        self.rebuild();
+        Ok(inserted)
     }
 
     pub fn set_cssom_selector_text(&mut self, sheet: usize, path: &[usize], text: &str) -> bool {
-        let changed = self
-            .cssom_group(sheet, path)
-            .is_ok_and(|(target, _, path)| target.set_selector_text(&path, text));
+        let target = self.authors.get_mut(sheet);
+        let changed = target.is_some_and(|target| target.set_selector_text(path, text));
         if changed {
             self.rebuild();
         }
@@ -630,9 +574,8 @@ impl StyleSet {
         path: &[usize],
         text: &str,
     ) -> bool {
-        let changed = self
-            .cssom_group(sheet, path)
-            .is_ok_and(|(target, _, path)| target.set_declaration_text(&path, text));
+        let target = self.authors.get_mut(sheet);
+        let changed = target.is_some_and(|target| target.set_declaration_text(path, text));
         if changed {
             self.rebuild();
         }
@@ -659,13 +602,11 @@ impl StyleSet {
         group: &[usize],
         index: usize,
     ) -> Result<(), RuleMutationError> {
-        let (target, import_count, group) = self.cssom_group(sheet, group)?;
-        let local = index.checked_sub(import_count).ok_or_else(|| {
-            RuleMutationError::Syntax(
-                "deleting a retained @import rule is not supported".to_owned(),
-            )
-        })?;
-        target.delete_rule_in(&group, local)?;
+        let target = self
+            .authors
+            .get_mut(sheet)
+            .ok_or(RuleMutationError::IndexSize)?;
+        target.delete_rule_in(group, index)?;
         self.rebuild();
         Ok(())
     }
@@ -680,6 +621,7 @@ impl StyleSet {
 }
 
 mod author_sheets;
+mod imports;
 mod sheet_media;
 pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
 mod explanation;

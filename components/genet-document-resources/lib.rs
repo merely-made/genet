@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 pub use genet_host_api::{Destination, ResourceFetcher, ResourceResponse};
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 
-mod request_options;
+mod imports;
 mod stylesheet_owner;
 mod stylesheet_urls;
+use imports::{ImportTrail, StylesheetOrder, expand_stylesheet};
 use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
 use stylesheet_urls::stylesheet_urls;
 
@@ -27,9 +28,6 @@ pub enum StylesheetOwner {
 pub struct ResolvedImportRule {
     pub authored_url: String,
     pub resolved_url: String,
-    /// `cross-origin()`, `integrity()` and `referrer-policy()` as written beside the address.
-    pub request_options: String,
-    pub media: Option<String>,
     pub child_sheet_id: Option<u64>,
 }
 
@@ -1031,217 +1029,6 @@ fn collect_stylesheets<D>(
     }
 }
 
-#[derive(Debug)]
-struct ImportRule {
-    authored_url: String,
-    request_options: String,
-    media: Option<String>,
-    unsupported_condition: Option<String>,
-}
-
-#[derive(Debug)]
-struct ImportScan {
-    imports: Vec<ImportRule>,
-    remaining: String,
-    out_of_order: bool,
-}
-
-#[derive(Default)]
-struct ImportTrail {
-    active: Vec<String>,
-    depth: usize,
-}
-
-#[derive(Default)]
-struct StylesheetOrder {
-    document_order: u64,
-    next_sheet_id: u64,
-}
-
-impl StylesheetOrder {
-    fn allocate_sheet_id(&mut self) -> u64 {
-        let id = self.next_sheet_id;
-        self.next_sheet_id = self.next_sheet_id.saturating_add(1);
-        id
-    }
-}
-
-fn expand_stylesheet(
-    mut sheet: ResolvedStylesheet,
-    fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
-    trail: &mut ImportTrail,
-    limits: ResourceLimits,
-    order: &mut StylesheetOrder,
-    result: &mut ResolvedDocumentResources,
-) {
-    let source_url = sheet.source_url.clone();
-    let pushed_current = source_url.as_ref().is_some_and(|source| {
-        !trail
-            .active
-            .iter()
-            .any(|active_source| active_source == source)
-    });
-    if pushed_current {
-        trail
-            .active
-            .push(source_url.clone().expect("checked source URL"));
-    }
-
-    let scan = scan_leading_imports(&sheet.text);
-    sheet.text = scan.remaining;
-    sheet.imports = scan
-        .imports
-        .iter()
-        .map(|import| ResolvedImportRule {
-            authored_url: import.authored_url.clone(),
-            resolved_url: resolve_url(source_url.as_deref(), &import.authored_url),
-            request_options: import.request_options.clone(),
-            media: import.media.clone(),
-            child_sheet_id: None,
-        })
-        .collect();
-    if scan.out_of_order {
-        result
-            .diagnostics
-            .push(ResourceDiagnostic::ImportRuleOutOfOrder {
-                source_url: source_url.clone(),
-            });
-    }
-    for (import_index, import) in scan.imports.into_iter().enumerate() {
-        let options = Some(import.request_options).filter(|options| !options.is_empty());
-        if let Some(condition) = import.unsupported_condition.or(options) {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleUnsupportedCondition {
-                    source_url: source_url.clone(),
-                    authored_url: import.authored_url,
-                    condition,
-                });
-            continue;
-        }
-        let resolved_url = resolve_url(source_url.as_deref(), &import.authored_url);
-        if trail.depth >= limits.max_import_depth {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleDepthLimit {
-                    source_url: source_url.clone(),
-                    resolved_url,
-                    max_depth: limits.max_import_depth,
-                });
-            continue;
-        }
-        let response = match fetch.as_deref_mut() {
-            Some(fetcher) => cached
-                .entry(resolved_url.clone())
-                .or_insert_with(|| fetcher(&resolved_url, Destination::Style))
-                .clone(),
-            None => {
-                result
-                    .diagnostics
-                    .push(ResourceDiagnostic::ImportRuleUnavailable {
-                        source_url: source_url.clone(),
-                        authored_url: import.authored_url,
-                        resolved_url,
-                    });
-                continue;
-            },
-        };
-        let Some(response) = response else {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleUnavailable {
-                    source_url: source_url.clone(),
-                    authored_url: import.authored_url,
-                    resolved_url,
-                });
-            continue;
-        };
-        if !is_css_response(response.content_type.as_deref()) {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleUnsupportedContentType {
-                    source_url: source_url.clone(),
-                    authored_url: import.authored_url,
-                    resolved_url,
-                    content_type: response.content_type.clone().unwrap_or_default(),
-                });
-            continue;
-        }
-        if response.bytes.len() > limits.max_stylesheet_bytes {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleBodyLimit {
-                    source_url: source_url.clone(),
-                    authored_url: import.authored_url,
-                    resolved_url,
-                    max_bytes: limits.max_stylesheet_bytes,
-                });
-            continue;
-        }
-        if trail
-            .active
-            .iter()
-            .any(|active_source| active_source == &response.final_url)
-        {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleCycle {
-                    source_url: source_url.clone(),
-                    resolved_url,
-                });
-            continue;
-        }
-        let text = match String::from_utf8(response.bytes.clone()) {
-            Ok(text) => text,
-            Err(_) => {
-                result
-                    .diagnostics
-                    .push(ResourceDiagnostic::ImportRuleInvalidUtf8 {
-                        source_url: source_url.clone(),
-                        authored_url: import.authored_url,
-                        resolved_url,
-                    });
-                continue;
-            },
-        };
-        let child_sheet_id = order.allocate_sheet_id();
-        sheet.imports[import_index].child_sheet_id = Some(child_sheet_id);
-        trail.depth = trail.depth.saturating_add(1);
-        expand_stylesheet(
-            ResolvedStylesheet {
-                sheet_id: child_sheet_id,
-                owner: StylesheetOwner::Imported,
-                owner_node: sheet.owner_node,
-                source_url: Some(response.final_url.clone()),
-                requested_url: Some(resolved_url),
-                content_type: response.content_type.clone(),
-                media: import.media.clone(),
-                imports: Vec::new(),
-                import_parent: Some(StylesheetImportParent {
-                    sheet_id: sheet.sheet_id,
-                    import_index,
-                }),
-                text,
-                document_order: 0,
-            },
-            fetch,
-            cached,
-            trail,
-            limits,
-            order,
-            result,
-        );
-        trail.depth = trail.depth.saturating_sub(1);
-    }
-    sheet.document_order = order.document_order;
-    order.document_order = order.document_order.saturating_add(1);
-    result.stylesheets.push(sheet);
-    if pushed_current {
-        trail.active.pop();
-    }
-}
-
 fn is_css_response(content_type: Option<&str>) -> bool {
     content_type.is_none_or(|content_type| {
         content_type
@@ -1250,216 +1037,6 @@ fn is_css_response(content_type: Option<&str>) -> bool {
             .trim()
             .eq_ignore_ascii_case("text/css")
     })
-}
-
-fn scan_leading_imports(input: &str) -> ImportScan {
-    let mut cursor = 0;
-    let mut imports = Vec::new();
-    skip_css_trivia(input, &mut cursor);
-    if let Some(end) = leading_charset_end(input, cursor) {
-        cursor = end + 1;
-    }
-    loop {
-        skip_css_trivia(input, &mut cursor);
-        let Some(after_keyword) = after_import_keyword(input, cursor) else {
-            break;
-        };
-        let Some(end) = find_import_terminator(input, after_keyword) else {
-            break;
-        };
-        let prelude = input[after_keyword..end].trim();
-        let Some(import) = parse_import_rule(prelude) else {
-            break;
-        };
-        imports.push(import);
-        cursor = end + 1;
-    }
-    let remaining = input[cursor..].to_owned();
-    let out_of_order = contains_import_keyword(&remaining);
-    ImportScan {
-        imports,
-        remaining,
-        out_of_order,
-    }
-}
-
-fn skip_css_trivia(input: &str, cursor: &mut usize) {
-    loop {
-        while input[*cursor..]
-            .chars()
-            .next()
-            .is_some_and(char::is_whitespace)
-        {
-            *cursor += input[*cursor..]
-                .chars()
-                .next()
-                .expect("checked char")
-                .len_utf8();
-        }
-        if let Some(mark) = ["<!--", "-->"]
-            .iter()
-            .find(|mark| input[*cursor..].starts_with(**mark))
-        {
-            *cursor += mark.len();
-            continue;
-        }
-        if !input[*cursor..].starts_with("/*") {
-            return;
-        }
-        let Some(end) = input[*cursor + 2..].find("*/") else {
-            *cursor = input.len();
-            return;
-        };
-        *cursor += end + 4;
-    }
-}
-
-fn leading_charset_end(input: &str, cursor: usize) -> Option<usize> {
-    let keyword = input.get(cursor..)?.get(..8)?;
-    if !keyword.eq_ignore_ascii_case("@charset") {
-        return None;
-    }
-    find_import_terminator(input, cursor + 8)
-}
-
-fn after_import_keyword(input: &str, cursor: usize) -> Option<usize> {
-    let rest = input.get(cursor..)?;
-    let keyword = rest.get(..7)?;
-    if !keyword.eq_ignore_ascii_case("@import") {
-        return None;
-    }
-    let after = cursor + 7;
-    input
-        .get(after..)
-        .and_then(|rest| rest.chars().next())
-        .filter(|character| {
-            character.is_whitespace() || matches!(character, '\'' | '"' | 'u' | 'U')
-        })?;
-    Some(after)
-}
-
-fn find_import_terminator(input: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut parentheses = 0_u32;
-    for (offset, character) in input[start..].char_indices() {
-        if let Some(open_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == open_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match character {
-            '\'' | '"' => quote = Some(character),
-            '(' => parentheses = parentheses.saturating_add(1),
-            ')' => parentheses = parentheses.saturating_sub(1),
-            ';' if parentheses == 0 => return Some(start + offset),
-            _ => {},
-        }
-    }
-    None
-}
-
-fn parse_import_rule(prelude: &str) -> Option<ImportRule> {
-    let mut request_options = String::new();
-    let (authored_url, rest) = if let Some(after_url) = prelude
-        .get(..3)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("url"))
-        .and_then(|_| prelude.get(3..))
-    {
-        let after_url = after_url.trim_start();
-        let body = after_url.strip_prefix('(')?.trim_start();
-        let quote = body
-            .chars()
-            .next()
-            .filter(|mark| matches!(mark, '\'' | '"'));
-        let (address, after_address) = match quote {
-            Some(quote) => {
-                let (address, after_address) = body[quote.len_utf8()..].split_once(quote)?;
-                let (options, rest) = request_options::read_to_bracket(after_address)?;
-                request_options = options;
-                (address, rest)
-            },
-            None => body.split_once(')')?,
-        };
-        (address.trim().to_owned(), after_address)
-    } else {
-        let quote = prelude
-            .chars()
-            .next()
-            .filter(|quote| matches!(quote, '\'' | '"'))?;
-        let after_quote = &prelude[quote.len_utf8()..];
-        let close = after_quote.find(quote)?;
-        (
-            after_quote[..close].to_owned(),
-            &after_quote[close + quote.len_utf8()..],
-        )
-    };
-    if authored_url.is_empty() {
-        return None;
-    }
-    let condition = rest.trim();
-    let unsupported_condition = condition
-        .split_ascii_whitespace()
-        .next()
-        .filter(|token| {
-            token.eq_ignore_ascii_case("layer")
-                || token.starts_with("layer(")
-                || token.eq_ignore_ascii_case("supports")
-                || token.starts_with("supports(")
-        })
-        .map(str::to_owned);
-    Some(ImportRule {
-        authored_url,
-        request_options,
-        media: unsupported_condition
-            .is_none()
-            .then(|| condition.to_owned())
-            .filter(|media| !media.is_empty()),
-        unsupported_condition,
-    })
-}
-
-fn contains_import_keyword(input: &str) -> bool {
-    let mut cursor = 0;
-    let mut quote = None;
-    let mut escaped = false;
-    let mut block_depth = 0_u32;
-    while cursor < input.len() {
-        if quote.is_none() && input[cursor..].starts_with("/*") {
-            let Some(end) = input[cursor + 2..].find("*/") else {
-                return false;
-            };
-            cursor += end + 4;
-            continue;
-        }
-        let character = input[cursor..].chars().next().expect("checked cursor");
-        if let Some(open_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == open_quote {
-                quote = None;
-            }
-        } else {
-            match character {
-                '\'' | '"' => quote = Some(character),
-                '{' => block_depth = block_depth.saturating_add(1),
-                '}' => block_depth = block_depth.saturating_sub(1),
-                '@' if block_depth == 0 && after_import_keyword(input, cursor).is_some() => {
-                    return true;
-                },
-                _ => {},
-            }
-        }
-        cursor += character.len_utf8();
-    }
-    false
 }
 
 fn collect_document_resources<D>(
@@ -2009,42 +1586,7 @@ mod tests {
     }
 
     #[test]
-    fn an_import_address_ends_before_its_condition() {
-        for (prelude, address, media) in [
-            (
-                "url(a.css) (max-width: 1px)",
-                "a.css",
-                Some("(max-width: 1px)"),
-            ),
-            ("url( \"a)b.css\" ) screen", "a)b.css", Some("screen")),
-            ("url('a.css')", "a.css", None),
-            ("\"a.css\" not (width)", "a.css", Some("not (width)")),
-        ] {
-            let rule = parse_import_rule(prelude).expect(prelude);
-            assert_eq!(rule.authored_url, address);
-            assert_eq!(rule.media.as_deref(), media);
-        }
-        for refused in [
-            "url(\"a.css\" x)",
-            "url(\"a.css\" x(y))",
-            "url(\"a.css\" cross-origin(anonymous) cross-origin(anonymous))",
-            "url(\"a.css\" cross-origin(everyone))",
-            "url(\"a.css\" cross-origin(anonymous)",
-        ] {
-            assert!(parse_import_rule(refused).is_none(), "{refused}");
-        }
-    }
-
-    #[test]
     fn an_import_with_request_options_is_kept_and_not_loaded() {
-        let prelude = "url(\"a.css\" Referrer-Policy(Origin) integrity('sha384-a\"b') \
-                       cross-origin(anonymous) ) print";
-        let rule = parse_import_rule(prelude).expect("read the rule");
-        assert_eq!(rule.authored_url, "a.css");
-        assert_eq!(rule.media.as_deref(), Some("print"));
-        let options = r#"cross-origin(anonymous) integrity("sha384-a\"b") referrer-policy(origin)"#;
-        assert_eq!(rule.request_options, options);
-
         let dom = StaticDocument::parse(
             r#"<style>@import url("a.css" cross-origin(anonymous)); p { color: red }</style>"#,
         );
@@ -2052,10 +1594,11 @@ mod tests {
         let staged = StagedResourceResolution::new(dom, address, ResourceLimits::default());
         let resources = staged.finish().expect("nothing to ask for");
         let import = &resources.stylesheets[0].imports[0];
-        assert_eq!(import.request_options, "cross-origin(anonymous)");
+        assert_eq!(import.authored_url, "a.css");
         assert!(matches!(
             resources.diagnostics.as_slice(),
-            [ResourceDiagnostic::ImportRuleUnsupportedCondition { .. }]
+            [ResourceDiagnostic::ImportRuleUnsupportedCondition { condition, .. }]
+                if condition == "cross-origin(anonymous)"
         ));
     }
 
@@ -2141,7 +1684,6 @@ mod tests {
             })
         );
         assert_eq!(outer.imports.len(), 1);
-        assert_eq!(outer.imports[0].media.as_deref(), Some("screen"));
         assert_eq!(outer.imports[0].child_sheet_id, Some(inner.sheet_id));
         assert_eq!(
             inner.import_parent,

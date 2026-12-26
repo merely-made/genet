@@ -1949,6 +1949,8 @@ impl StyleSheetHandler for LiveryStyleSheets {
             .map(|rule| StyleSheetImportRule {
                 href: rule.href,
                 media: rule.media,
+                layer_name: rule.layer_name,
+                supports_text: rule.supports_text,
                 child_sheet_key: rule.child_sheet_key,
             })
     }

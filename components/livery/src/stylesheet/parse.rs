@@ -1,5 +1,5 @@
 use super::{
-    ContainerRule, CssRule, LayerBlockRule, LayerName, LayerStatementRule, MediaRule,
+    ContainerRule, CssRule, ImportRule, LayerBlockRule, LayerName, LayerStatementRule, MediaRule,
     RuleMutationError, StyleBlock, StyleRule, StylesheetDiagnostic, SupportsRule,
     container::ContainerQuery,
     font_face::FontFaceRule,
@@ -41,6 +41,7 @@ impl Context<'_> {
 pub(super) enum Head {
     /// Nothing, or statements that only name layers.
     Layers,
+    Imports,
     Namespaces,
     Over,
 }
@@ -49,16 +50,26 @@ impl Head {
     fn after(self, rule: &CssRule) -> Self {
         match (self, rule) {
             (Self::Layers, CssRule::LayerStatement(_)) => Self::Layers,
-            (Self::Layers | Self::Namespaces, CssRule::Namespace(_)) => Self::Namespaces,
+            (Self::Layers | Self::Imports, CssRule::Import(_)) => Self::Imports,
+            (Self::Over, _) => Self::Over,
+            (_, CssRule::Namespace(_)) => Self::Namespaces,
             _ => Self::Over,
         }
+    }
+
+    pub(super) fn admits_imports(self) -> bool {
+        matches!(self, Self::Layers | Self::Imports)
     }
 
     /// Whether the rules of a sheet may stand in this order.
     pub(super) fn admits(rules: &[CssRule]) -> bool {
         let mut head = Self::Layers;
         rules.iter().all(|rule| {
-            let is_late = head == Self::Over && matches!(rule, CssRule::Namespace(_));
+            let is_late = match rule {
+                CssRule::Import(_) => !head.admits_imports(),
+                CssRule::Namespace(_) => head == Self::Over,
+                _ => false,
+            };
             head = head.after(rule);
             !is_late
         })
@@ -71,6 +82,8 @@ pub(super) struct RuleParser<'a> {
     pub namespaces: Namespaces,
     pub head: Head,
     pub diagnostics: Vec<StylesheetDiagnostic>,
+    /// How many imports the text has had so far.
+    pub imports: usize,
 }
 
 enum AtRule<'a> {
@@ -114,6 +127,17 @@ impl AtRule<'_> {
 }
 
 impl RuleParser<'_> {
+    pub(super) fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            source: None,
+            namespaces: Namespaces::default(),
+            head: Head::Layers,
+            diagnostics: Vec::new(),
+            imports: 0,
+        }
+    }
+
     pub(super) fn rules(
         &mut self,
         input: &str,
@@ -137,16 +161,18 @@ impl RuleParser<'_> {
                 "expected exactly one rule".to_owned(),
             ));
         };
-        let namespace = match item {
+        let (namespace, import) = match item {
             BlockItem::Statement(source) => match AtRuleName::split(source) {
-                (Some(AtRuleName::Namespace), rest) => Some(rest),
-                _ => None,
+                (Some(AtRuleName::Namespace), rest) => (Some(rest), None),
+                (Some(AtRuleName::Import), rest) => (None, ImportRule::parse(rest)),
+                _ => (None, None),
             },
-            _ => None,
+            _ => (None, None),
         };
         let misplaced = match item {
-            _ if namespace.is_some() => context.depth > 0,
-            BlockItem::Statement(source) => context.depth > 0 && is_import_statement(source),
+            BlockItem::Statement(_) => {
+                context.depth > 0 && (namespace.is_some() || import.is_some())
+            },
             BlockItem::Rule { prelude, .. } => {
                 context.parent.is_some()
                     && prelude.starts_with('@')
@@ -160,6 +186,9 @@ impl RuleParser<'_> {
         if namespace.and_then(NamespaceRule::parse).is_some() && self.head == Head::Over {
             return Err(RuleMutationError::InvalidState);
         }
+        if let Some(import) = import {
+            return Ok(CssRule::Import(import));
+        }
         self.rule(item, context).ok_or_else(|| {
             RuleMutationError::Syntax(self.diagnostics.first().map_or_else(
                 || "expected a rule".to_owned(),
@@ -168,12 +197,16 @@ impl RuleParser<'_> {
         })
     }
 
-    fn rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
-        let rule = self.any_rule(item, context)?;
+    pub(super) fn rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
+        let rule = self.any_rule(item, context);
         if context.depth == 0 {
-            self.head = self.head.after(&rule);
+            self.head = match &rule {
+                Some(rule) => self.head.after(rule),
+                None if is_known_and_unsupported(item) => Head::Over,
+                None => self.head,
+            };
         }
-        Some(rule)
+        rule
     }
 
     fn any_rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
@@ -181,6 +214,17 @@ impl RuleParser<'_> {
             BlockItem::Declarations(source) => self.nested_declarations(source, context),
             BlockItem::Statement(source) => match AtRuleName::split(source) {
                 (Some(AtRuleName::Charset), _) if context.depth == 0 => None,
+                (Some(AtRuleName::Import), rest) if context.depth == 0 => {
+                    let Some(mut rule) = ImportRule::parse(rest) else {
+                        return self.report(source, "malformed import");
+                    };
+                    if !self.head.admits_imports() {
+                        return self.report(source, "@import has to come before all other rules");
+                    }
+                    rule.number = Some(self.imports);
+                    self.imports += 1;
+                    Some(CssRule::Import(rule))
+                },
                 (Some(AtRuleName::Layer), names) if context.parent.is_none() => {
                     match LayerName::parse_list(names) {
                         Some(names) => Some(CssRule::LayerStatement(LayerStatementRule { names })),
@@ -336,7 +380,8 @@ pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList, namespaces
             CssRule::Container(rule) => rebind(&mut rule.children, parent, namespaces),
             CssRule::Supports(rule) => rebind(&mut rule.children, parent, namespaces),
             CssRule::LayerBlock(rule) => rebind(&mut rule.children, parent, namespaces),
-            CssRule::FontFace(_)
+            CssRule::Import(_)
+            | CssRule::FontFace(_)
             | CssRule::LayerStatement(_)
             | CssRule::Keyframes(_)
             | CssRule::CounterStyle(_)
@@ -345,6 +390,11 @@ pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList, namespaces
     }
 }
 
-fn is_import_statement(source: &str) -> bool {
-    matches!(AtRuleName::split(source), (Some(AtRuleName::Import), rest) if !rest.is_empty())
+/// Whether the item is an at-rule of the standard that is left out here.
+fn is_known_and_unsupported(item: BlockItem<'_>) -> bool {
+    let BlockItem::Rule { prelude, .. } = item else {
+        return false;
+    };
+    let name = AtRuleName::split(prelude).0;
+    name.is_some_and(|name| name.has_a_block() && !name.is_supported())
 }

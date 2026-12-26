@@ -1,9 +1,12 @@
 use std::collections::HashMap;
 
-use genet_document_resources::ResolvedDocumentResources;
+use genet_document_resources::{
+    Destination, ResourceLimits, ResourceResponse, StylesheetOwner, resolve_responses_with_limits,
+};
 use genet_livery::{Device, InteractionStates, StylePlane, StyleSet, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use livery::stylesheet::RuleMutationError;
 
 type Id = <StaticDocument as LayoutDom>::NodeId;
 
@@ -33,37 +36,145 @@ fn value(styles: &StylePlane<Id>, element: Id, property: &str) -> String {
     value.unwrap_or_default()
 }
 
-/// The pages are random, the values are Chromium's.
-#[test]
-fn random_pages_cascade_as_in_chromium() {
-    let lines: Vec<_> = include_str!("fixtures/cascade_pages.txt").lines().collect();
-    let device = Device::screen(800.0, 600.0);
-    let mut wrong = Vec::new();
-    for page in lines.chunks(2) {
-        let [html, expected] = page else {
-            panic!("a page without values");
-        };
+fn data_address(url: &str, _: Destination) -> Option<ResourceResponse> {
+    let encoded = url.strip_prefix("data:text/css,")?;
+    let mut parts = encoded.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        bytes.push(u8::from_str_radix(&part[..2], 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    Some(ResourceResponse::new(url, bytes).with_content_type("text/css"))
+}
+
+struct Page {
+    dom: StaticDocument,
+    styles: StyleSet,
+    elements: HashMap<String, Id>,
+}
+
+impl Page {
+    fn open(html: &str) -> Self {
         let dom = StaticDocument::parse(html);
-        let elements = named_elements(&dom);
-        let resources = ResolvedDocumentResources::discover(&dom, None);
-        let sheets = StyleSet::page_resources(&resources.stylesheets);
-        let styles = resolve_styles(&dom, &sheets, &device, &InteractionStates::default());
+        let limits = ResourceLimits::default();
+        let resources = resolve_responses_with_limits(&dom, None, &mut data_address, limits);
+        Self {
+            styles: StyleSet::page_resources(&resources.stylesheets),
+            elements: named_elements(&dom),
+            dom,
+        }
+    }
+
+    /// Adds every value that isn't the expected one to `wrong`.
+    fn compare(&self, expected: &str, page: &str, wrong: &mut Vec<String>) {
+        let device = Device::screen(800.0, 600.0);
+        let states = InteractionStates::default();
+        let styles = resolve_styles(&self.dom, &self.styles, &device, &states);
         for expected in expected.split(" | ") {
             let mut parts = expected.splitn(3, ' ');
             let (id, property) = (parts.next().unwrap(), parts.next().unwrap());
             let expected = parts.next().unwrap_or_default();
-            let got = value(&styles, elements[id], property);
+            let got = value(&styles, self.elements[id], property);
             if got != expected {
                 wrong.push(format!(
-                    "{id} {property}: {got}, Chromium {expected}\n    {html}"
+                    "{id} {property}: {got}, Chromium {expected}\n    {page}"
                 ));
             }
         }
     }
+
+    /// A place is the `id` of a `<style>`, the imports from there, `@` and the way to a rule.
+    fn find(&self, place: &str) -> Option<(usize, Vec<usize>)> {
+        let (sheet, path) = place.split_once('@').unwrap_or((place, ""));
+        let mut imports = sheet.split('/');
+        let owner = self.dom.opaque_id(self.elements[imports.next()?]);
+        let sheet = self.styles.author_sheets().iter().position(|sheet| {
+            sheet.owner_node() == Some(owner) && sheet.owner() != StylesheetOwner::Imported
+        });
+        let sheet = imports.try_fold(sheet?, |sheet, import| {
+            let import = import.parse().unwrap();
+            let import = self.styles.cssom_import_rule(sheet, import)?;
+            self.styles
+                .author_index_by_cssom_key(&import.child_sheet_key?)
+        });
+        let steps = path.split('.').filter(|step| !step.is_empty());
+        Some((sheet?, steps.map(|step| step.parse().unwrap()).collect()))
+    }
+
+    fn edit(&mut self, place: &str, action: &str, index: usize, text: &str) -> &'static str {
+        let Some((sheet, path)) = self.find(place) else {
+            return "nothing there";
+        };
+        let styles = &mut self.styles;
+        let result = match action {
+            "delete" => styles.delete_cssom_rule(sheet, &path, index),
+            "insert" => styles
+                .insert_cssom_rule(sheet, &path, text, index)
+                .map(drop),
+            _ => {
+                match action {
+                    "media" | "sheet-media" => styles.set_cssom_media(sheet, &path, text),
+                    "select" => styles.set_cssom_selector_text(sheet, &path, text),
+                    "style" => styles.set_cssom_declaration_text(sheet, &path, text),
+                    _ => panic!("{action}"),
+                };
+                Ok(())
+            },
+        };
+        match result {
+            Ok(()) => "ok",
+            Err(RuleMutationError::IndexSize) => "IndexSizeError",
+            Err(RuleMutationError::Syntax(_)) => "SyntaxError",
+            Err(RuleMutationError::Hierarchy) => "HierarchyRequestError",
+            Err(RuleMutationError::InvalidState) => "InvalidStateError",
+        }
+    }
+}
+
+fn assert_none(wrong: &[String]) {
     assert!(
         wrong.is_empty(),
         "{} differ\n{}",
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+/// The pages are random, the values are Chromium's.
+#[test]
+fn random_pages_cascade_as_in_chromium() {
+    let lines: Vec<_> = include_str!("fixtures/cascade_pages.txt").lines().collect();
+    let mut wrong = Vec::new();
+    for page in lines.chunks(2) {
+        let [html, expected] = page else {
+            panic!("a page without values");
+        };
+        Page::open(html).compare(expected, html, &mut wrong);
+    }
+    assert_none(&wrong);
+}
+
+/// The pages import sheets, and scripts have edited them.
+#[test]
+fn edited_sheets_cascade_as_in_chromium() {
+    let lines: Vec<_> = include_str!("fixtures/sheet_edits.txt").lines().collect();
+    let mut wrong = Vec::new();
+    for page in lines.chunks(3) {
+        let [html, edits, expected] = page else {
+            panic!("a page without edits or values");
+        };
+        let mut page = Page::open(html);
+        let whole = format!("{html}\n    {edits}");
+        for step in edits.split(" || ").filter(|step| !step.is_empty()) {
+            let mut parts = step.splitn(5, ' ');
+            let mut part = || parts.next().unwrap();
+            let (place, action, index, outcome, text) = (part(), part(), part(), part(), part());
+            let got = page.edit(place, action, index.parse().unwrap(), text);
+            if got != outcome {
+                wrong.push(format!("{step}: {got}, Chromium {outcome}\n    {whole}"));
+            }
+        }
+        page.compare(expected, &whole, &mut wrong);
+    }
+    assert_none(&wrong);
 }

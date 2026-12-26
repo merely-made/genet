@@ -3,7 +3,7 @@ use crate::cascade::{Origin, cascade_with_custom};
 use crate::css_source::{BlockItem, BlockScope, RuleRanges, block_items};
 use crate::custom::CustomProperties;
 use crate::media::{Device, MediaQueryList};
-use crate::selector::{Element, Namespaces, SelectorList};
+use crate::selector::{Element, SelectorList};
 use crate::values::CounterStyleRule;
 
 mod conditional;
@@ -11,10 +11,12 @@ mod conditions;
 mod container;
 mod cssom;
 mod font_face;
+mod import;
 mod keyframes;
 mod layers;
 mod namespace;
 mod parse;
+mod request_options;
 mod rules;
 mod style_rule;
 
@@ -27,10 +29,11 @@ pub(crate) use font_face::{is_font_format, is_font_technology};
 pub use font_face::{
     FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
 };
+pub use import::{ImportLayer, ImportRule, leading_imports};
 pub use keyframes::{Keyframe, Keyframes};
 pub use layers::{DeclaredLayer, LayerName, LayerTree};
 pub use namespace::NamespaceRule;
-use namespace::{declared, only_namespaces};
+use namespace::{declared, only_imports_and_namespaces};
 use parse::{Context, Head, RuleParser, rebind};
 pub use rules::{
     ContainerRule, CssRule, LayerBlockRule, LayerStatementRule, MediaRule, StyleBlock,
@@ -108,7 +111,13 @@ impl Stylesheet {
         self
     }
 
-    pub fn set_document_media(&mut self, media: Vec<MediaQueryList>) {
+    /// The media queries around the sheet, the outermost first.
+    pub fn document_media(&self) -> &[MediaQueryList] {
+        &self.document_media
+    }
+
+    pub fn set_document_media(&mut self, mut media: Vec<MediaQueryList>) {
+        media.retain(|media| !media.queries().is_empty());
         if self.document_media != media {
             self.document_media = media;
             self.reindex();
@@ -118,11 +127,8 @@ impl Stylesheet {
     pub fn parse_with_offset(input: &str, origin: Origin, source_order: u64) -> Self {
         let source = crate::css_comments::strip_comments(input);
         let mut parser = RuleParser {
-            origin,
             source: Some(&source),
-            namespaces: Namespaces::default(),
-            head: Head::Layers,
-            diagnostics: Vec::new(),
+            ..RuleParser::new(origin)
         };
         let items = parser.rules(&source.clean, BlockScope::Sheet, Context::SHEET);
         let mut sheet = Self {
@@ -165,7 +171,7 @@ impl Stylesheet {
     ) -> Result<usize, RuleMutationError> {
         let origin = self.origin;
         let namespaces = declared(&self.items);
-        let head = if only_namespaces(&self.items) {
+        let head = if only_imports_and_namespaces(&self.items) {
             Head::Namespaces
         } else {
             Head::Over
@@ -175,11 +181,9 @@ impl Stylesheet {
             return Err(RuleMutationError::IndexSize);
         }
         let mut parser = RuleParser {
-            origin,
-            source: None,
             namespaces,
             head,
-            diagnostics: Vec::new(),
+            ..RuleParser::new(origin)
         };
         let context = Context {
             parent: parent.as_ref(),
@@ -205,7 +209,7 @@ impl Stylesheet {
         if index >= rules.len() {
             return Err(RuleMutationError::IndexSize);
         }
-        if matches!(rules[index], CssRule::Namespace(_)) && !only_namespaces(rules) {
+        if matches!(rules[index], CssRule::Namespace(_)) && !only_imports_and_namespaces(rules) {
             return Err(RuleMutationError::InvalidState);
         }
         rules.remove(index);
@@ -258,10 +262,12 @@ impl Stylesheet {
     }
 
     pub fn set_media_text(&mut self, path: &[usize], text: &str) -> bool {
-        let Some((CssRule::Media(rule), _)) = self.rule_mut(path) else {
-            return false;
+        let query = match self.rule_mut(path) {
+            Some((CssRule::Media(rule), _)) => &mut rule.query,
+            Some((CssRule::Import(rule), _)) => &mut rule.media,
+            _ => return false,
         };
-        rule.query = MediaQueryList::parse(&crate::css_comments::without_comments(text));
+        *query = MediaQueryList::parse(&crate::css_comments::without_comments(text));
         self.reindex();
         true
     }
@@ -319,6 +325,12 @@ impl Stylesheet {
                     self.index_rules(&block.children, place);
                 },
                 CssRule::NestedDeclarations(rule) => self.index_rule(rule, place),
+                CssRule::Import(rule) => {
+                    if let Some(layer) = rule.layer().filter(|_| rule.is_supported()) {
+                        let place = place.under(RuleCondition::Media(rule.media().clone()));
+                        self.declare_layer(layer.name().cloned(), &place);
+                    }
+                },
                 CssRule::Media(rule) => {
                     let inner = place.under(RuleCondition::Media(rule.query.clone()));
                     self.index_rules(&rule.children, &inner);
@@ -407,6 +419,16 @@ impl Stylesheet {
 
     pub fn rules(&self) -> &[StyleRule] {
         &self.rules
+    }
+
+    /// The import rules with their places among the items.
+    pub fn imports(&self) -> impl Iterator<Item = (usize, &ImportRule)> {
+        self.items.iter().enumerate().filter_map(|(item, rule)| {
+            let CssRule::Import(import) = rule else {
+                return None;
+            };
+            Some((item, import))
+        })
     }
 
     pub fn diagnostics(&self) -> &[StylesheetDiagnostic] {

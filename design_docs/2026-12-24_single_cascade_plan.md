@@ -4,9 +4,9 @@
 the CSS folders changed, and a resized window restyles about three times faster
 ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-24_single_cascade_plan_receipts.md)).
 Phase 2 (`@supports`) built. Phase 4 (`all`, `revert`, `revert-layer`, `revert-rule`) built.
-Phase 5 (cascade layers): `@layer` and the order of shadow trees built, `@import` with `layer`
-and `supports()` is written and lands next. Phases 3 and 6 are open: the cascade over rules
-instead of copied declarations, and `@scope`.
+Phase 5 (cascade layers, the order of shadow trees, `@import` with `layer` and `supports()`)
+built. Phases 3 and 6 are open: the cascade over rules instead of copied declarations, and
+`@scope`.
 
 Turnstone's own interface is a Genet document. Laying out one of its panes from nothing spent
 21% of the time on styles, and 90% of that on the cascade itself (a profile taken on an M4 iMac,
@@ -135,8 +135,12 @@ all of this.
 A layer statement may stand before `@import` and `@namespace` rules, but not between two of them.
 Inserting a rule that would break this order throws a `HierarchyRequestError`.
 
-An imported sheet keeps its media condition as data (`style/sheet_media.rs`). Its layer and its
-`supports()` come the same way.
+An `@import` is a rule of its sheet like any other (`livery/src/stylesheet/import.rs`), with its
+address, layer, `supports()` and media queries. The loader reads the same rules
+(`leading_imports`), and doesn't ask for a sheet whose `supports()` fails. `StyleSet` leads each
+rule to the sheet that was loaded for it (`style/imports.rs`): the layers of that sheet stand
+where the rule stands, inside the layer that the rule names. A sheet whose rule a script has
+deleted is out of use.
 
 ### Scope (phase 6)
 
@@ -174,11 +178,9 @@ animations.
 
 ### Phase 5: layers
 
-Taken (2026-12-26): written in the standards thread, and tested against Chrome 159 with random
-pages. `@layer` in both forms, the order of trees and the two layer rules for scripts are built.
-`@import` with `layer` and `supports()` is next. The same thread lands what else scripts see of
-style sheets (`disabled`, edits of keyframes and counter styles) and `display: inline-flex` with
-the baselines of flex and grid items.
+Built in the standards thread and tested against Chrome 159 with random pages. The same thread
+lands what else scripts see of style sheets (`disabled`, edits of keyframes and counter styles)
+and `display: inline-flex` with the baselines of flex and grid items.
 
 **Done when:** both forms of `@layer` and `@import` with `layer`, `layer()`, `supports()` and
 media work, nested imports included; scripts see `CSSLayerBlockRule`, `CSSLayerStatementRule` and
@@ -200,6 +202,8 @@ engine) and `@namespace`.
 - Chrome 159 takes `@layer initial;`. The standard forbids the CSS-wide words as names, so Genet
   drops the rule.
 - `nameList` gives the same frozen list each time, as Web IDL asks. Chrome makes a new one.
+- An `@import` whose `supports()` names something unknown keeps its rule, and its sheet isn't asked
+  for. Chrome drops the rule.
 - `@keyframes`, `@font-face`, `@counter-style` and container names still belong to the whole
   document. The standard keeps those of a shadow tree inside it.
 
@@ -240,6 +244,15 @@ engine) and `@namespace`.
   that set to see which changes reach an element's children, so a later rewrite has to keep it.
 
 ## Progress
+
+- **2026-12-26.** Phase 5, second half: `livery/src/stylesheet/{import,request_options}.rs`,
+  `genet-document-resources/imports.rs`, `genet-livery/src/style/imports.rs`, and for scripts
+  `layerName` and `supportsText` of `CSSImportRule`. 962 random pages with imported sheets, layers
+  and edits by scripts have the values of Chrome 159.
+  WPT's `layer-import`, `import-conditions`, `layer-statement-before-import` and
+  `layer-rules-cssom` need the `load` event of a `<style>`, which Genet never fires. With a stand-in
+  for the event all 66 of their checks pass. `layer-import-parsing` and `supports-import-parsing`
+  pass as they are.
 
 - **2026-12-26.** Phase 5, first half: `livery/src/stylesheet/{layers,conditions,conditional}.rs`,
   `genet-livery/src/style/{layers,scopes}.rs`, and for scripts `CSSLayerBlockRule` and

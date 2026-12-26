@@ -227,6 +227,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<StyleSheetImportHref>("__styleSheetImportHref", 2)?;
     engine.set_function::<StyleSheetImportMedia>("__styleSheetImportMedia", 2)?;
     engine.set_function::<StyleSheetImportChildKey>("__styleSheetImportChildKey", 2)?;
+    engine.set_function::<StyleSheetImportLayer>("__styleSheetImportLayer", 2)?;
+    engine.set_function::<StyleSheetImportSupports>("__styleSheetImportSupports", 2)?;
     engine.set_function::<StyleSheetOwnerImportParentKey>("__styleSheetOwnerImportParentKey", 1)?;
     engine.set_function::<StyleSheetOwnerImportIndex>("__styleSheetOwnerImportIndex", 1)?;
     engine.set_function::<InsertRule>("__insertRule", 4)?;
@@ -581,7 +583,10 @@ pub enum StyleSheetRulePart {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StyleSheetImportRule {
     pub href: String,
-    pub media: Option<String>,
+    pub media: String,
+    /// The layer that takes the sheet, empty for one without a name.
+    pub layer_name: Option<String>,
+    pub supports_text: Option<String>,
     pub child_sheet_key: Option<String>,
 }
 
@@ -695,30 +700,8 @@ pub trait StyleSheetHandler {
         None
     }
 
-    fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<StyleSheetRule> {
-        let [index] = path else {
-            return None;
-        };
-        self.import_rule_by_key(key, *index).map(|import| {
-            let media = import.media.filter(|media| !media.trim().is_empty());
-            let escaped_href = import.href.replace('"', "\\\"");
-            StyleSheetRule {
-                kind: StyleSheetRuleKind::Import,
-                css_text: format!(
-                    "@import url(\"{escaped_href}\"){};",
-                    media
-                        .as_deref()
-                        .map_or_else(String::new, |media| format!(" {media}"))
-                ),
-                selector_text: None,
-                style_text: None,
-                condition_text: media,
-                conditions: Vec::new(),
-                name: None,
-                key_text: None,
-                child_count: 0,
-            }
-        })
+    fn rule_by_key(&self, _key: &str, _path: &[usize]) -> Option<StyleSheetRule> {
+        None
     }
 }
 
@@ -970,7 +953,7 @@ struct StyleSheetImportMedia;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportMedia {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         match import_rule_arg::<E>(cx) {
-            Some(rule) => cx.make_string(rule.media.as_deref().unwrap_or("")),
+            Some(rule) => cx.make_string(&rule.media),
             None => Ok(cx.make_null()),
         }
     }
@@ -979,10 +962,24 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportMedia {
 struct StyleSheetImportChildKey;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportChildKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        match import_rule_arg::<E>(cx).and_then(|rule| rule.child_sheet_key) {
-            Some(key) => cx.make_string(&key),
-            None => Ok(cx.make_null()),
-        }
+        let key = import_rule_arg::<E>(cx).and_then(|rule| rule.child_sheet_key);
+        optional_rule_string::<E>(cx, key)
+    }
+}
+
+struct StyleSheetImportLayer;
+impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportLayer {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let name = import_rule_arg::<E>(cx).and_then(|rule| rule.layer_name);
+        optional_rule_string::<E>(cx, name)
+    }
+}
+
+struct StyleSheetImportSupports;
+impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportSupports {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let text = import_rule_arg::<E>(cx).and_then(|rule| rule.supports_text);
+        optional_rule_string::<E>(cx, text)
     }
 }
 

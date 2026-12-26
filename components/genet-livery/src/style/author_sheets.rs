@@ -29,7 +29,7 @@ impl StyleSet {
                 requested_url: sheet.requested_url.clone(),
                 content_type: sheet.content_type.clone(),
                 media: sheet.media.clone(),
-                imports: sheet.imports.clone(),
+                imports: sheet.resolved_imports.clone(),
                 import_parent: sheet.import_parent,
                 text: sheet.authored_text.clone(),
                 document_order: sheet.document_order,

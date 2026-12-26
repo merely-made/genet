@@ -2,7 +2,6 @@ use std::{error::Error, fmt};
 
 use super::{CssRule, LayerName, StyleRule};
 use crate::cascade::DeclarationBlock;
-use crate::media::MediaQueryList;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CssomRuleKind {
@@ -50,28 +49,6 @@ impl CssomRule {
             children,
         }
     }
-
-    pub fn import(href: &str, request_options: &str, media: Option<&str>) -> Self {
-        let escaped_href = href.replace('"', "\\\"");
-        let media = media
-            .filter(|media| !media.trim().is_empty())
-            .map(|media| MediaQueryList::parse(media).to_string());
-        let suffix = media
-            .as_ref()
-            .map_or_else(String::new, |media| format!(" {media}"));
-        let options = match request_options {
-            "" => String::new(),
-            options => format!(" {options}"),
-        };
-        Self {
-            condition_text: media,
-            ..Self::new(
-                CssomRuleKind::Import,
-                format!("@import url(\"{escaped_href}\"{options}){suffix};"),
-                Vec::new(),
-            )
-        }
-    }
 }
 
 impl CssRule {
@@ -98,6 +75,7 @@ impl CssRule {
                 }
             },
             Self::NestedDeclarations(rule) => nested_declarations(rule),
+            Self::Import(rule) => rule.cssom_rule(),
             Self::FontFace(rule) => rule.cssom_rule(),
             Self::Namespace(rule) => rule.cssom_rule(),
             Self::Media(rule) => {

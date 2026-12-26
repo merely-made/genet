@@ -13,30 +13,25 @@ const REFERRER_POLICY: [&str; 8] = [
 ];
 
 /// Reads what may follow the quoted address in `url()`, up to the closing bracket. Gives the
-/// options in their written order and what comes after the bracket.
-pub(crate) fn read_to_bracket(input: &str) -> Option<(String, &str)> {
-    let mut parser = Parser::new(input);
+/// options in their written order.
+pub(super) fn read(input: &mut Parser<'_>) -> Option<String> {
     let mut written: [Option<String>; 3] = Default::default();
-    loop {
-        match parser.next().ok()?.clone() {
-            Token::CloseParenthesis => break,
-            Token::Function(name) => {
-                let place = match &*name.to_ascii_lowercase() {
-                    "cross-origin" => 0,
-                    "integrity" => 1,
-                    "referrer-policy" => 2,
-                    _ => return None,
-                };
-                let option = parser.parse_nested_block(|block| option_text(place, block));
-                if written[place].replace(option.ok()?).is_some() {
-                    return None;
-                }
-            },
+    while !input.is_exhausted() {
+        let Ok(Token::Function(name)) = input.next().cloned() else {
+            return None;
+        };
+        let place = match &*name.to_ascii_lowercase() {
+            "cross-origin" => 0,
+            "integrity" => 1,
+            "referrer-policy" => 2,
             _ => return None,
+        };
+        let option = input.parse_nested_block(|block| option_text(place, block));
+        if written[place].replace(option.ok()?).is_some() {
+            return None;
         }
     }
-    let options: Vec<_> = written.into_iter().flatten().collect();
-    Some((options.join(" "), &input[parser.position().byte_index()..]))
+    Some(written.into_iter().flatten().collect::<Vec<_>>().join(" "))
 }
 
 fn option_text(place: usize, block: &mut Parser<'_>) -> Result<String, ParseError<()>> {

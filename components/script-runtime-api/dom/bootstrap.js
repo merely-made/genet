@@ -1964,16 +1964,22 @@
   Object.defineProperty(CSSNamespaceRule.prototype, 'prefix', { configurable: true, enumerable: true, get: function() {
     var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
-  function CSSImportRule(sheetKey, index) { CSSRuleBase.call(this, sheetKey, [index], null); this.__index = index; }
+  function CSSImportRule(sheetKey, path) { CSSRuleBase.call(this, sheetKey, path, null); }
   CSSImportRule.prototype = Object.create(CSSRuleBase.prototype); CSSImportRule.prototype.constructor = CSSImportRule;
   Object.defineProperty(CSSImportRule.prototype, 'href', { configurable: true, get: function() {
-    var href = __styleSheetImportHref(this.__sheetKey, String(this.__index)); return href === null ? '' : String(href);
+    var href = __styleSheetImportHref(this.__sheetKey, cssomPath(this.__path)); return href === null ? '' : String(href);
   }});
   defineMedia(CSSImportRule, function(rule) {
-    var media = __styleSheetImportMedia(rule.__sheetKey, String(rule.__index)); return media === null ? '' : String(media);
-  }, function(rule, text) { __setRuleMediaText(rule.__sheetKey, String(rule.__index), text); });
+    var media = __styleSheetImportMedia(rule.__sheetKey, cssomPath(rule.__path)); return media === null ? '' : String(media);
+  }, function(rule, text) { __setRuleMediaText(rule.__sheetKey, cssomPath(rule.__path), text); });
   Object.defineProperty(CSSImportRule.prototype, 'styleSheet', { configurable: true, get: function() {
-    var child = __styleSheetImportChildKey(this.__sheetKey, String(this.__index)); return child === null ? null : cssomSheet(String(child));
+    var child = __styleSheetImportChildKey(this.__sheetKey, cssomPath(this.__path)); return child === null ? null : cssomSheet(String(child));
+  }});
+  Object.defineProperty(CSSImportRule.prototype, 'layerName', { configurable: true, enumerable: true, get: function() {
+    var name = __styleSheetImportLayer(this.__sheetKey, cssomPath(this.__path)); return name === null ? null : String(name);
+  }});
+  Object.defineProperty(CSSImportRule.prototype, 'supportsText', { configurable: true, enumerable: true, get: function() {
+    var text = __styleSheetImportSupports(this.__sheetKey, cssomPath(this.__path)); return text === null ? null : String(text);
   }});
   function CSSStyleSheet(sheetKey) {
     if (!(this instanceof CSSStyleSheet) || sheetKey === undefined) throw new TypeError('Illegal constructor');
@@ -1987,7 +1993,7 @@
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerNode', { configurable: true, get: function() { return wrapNode(__styleSheetOwnerNode(this.__sheetKey)); }});
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerRule', { configurable: true, get: function() {
     var parent = __styleSheetOwnerImportParentKey(this.__sheetKey); if (parent === null) return null;
-    var index = Number(__styleSheetOwnerImportIndex(this.__sheetKey)); return index < 0 ? null : cssomImportRule(String(parent), index);
+    var index = Number(__styleSheetOwnerImportIndex(this.__sheetKey)); return index < 0 ? null : cssomRule(String(parent), [index], null);
   }});
   defineMedia(CSSStyleSheet, function(sheet) { return String(__styleSheetMedia(sheet.__sheetKey)); },
     function(sheet, text) { __setRuleMediaText(sheet.__sheetKey, '', text); });
@@ -2009,7 +2015,7 @@
     cssomMutationResult(__deleteRule(sheetKey, String(index), cssomPath(group)));
     shiftCssomRules(sheetKey, group, index, -1);
   }
-  var cssomSheetCache = {}; var cssomRuleCache = {}; var cssomImportCache = {};
+  var cssomSheetCache = {}; var cssomRuleCache = {};
   function shiftCssomRules(sheetKey, group, index, delta) {
     var prefix = sheetKey + '\u0000', depth = group.length, moved = [];
     for (var key in cssomRuleCache) {
@@ -2029,17 +2035,14 @@
     moved.forEach(function(rule) { cssomRuleCache[prefix + cssomPath(rule.__path)] = rule; });
   }
   function cssomSheet(sheetKey) { sheetKey = String(sheetKey); if (!cssomSheetCache[sheetKey]) cssomSheetCache[sheetKey] = new CSSStyleSheet(sheetKey); return cssomSheetCache[sheetKey]; }
-  function cssomImportRule(sheetKey, index) {
-    var key = String(sheetKey) + '\u0000' + String(index); if (!cssomImportCache[key]) cssomImportCache[key] = new CSSImportRule(String(sheetKey), index); return cssomImportCache[key];
-  }
   function cssomRule(sheetKey, path, parentRule) {
     var encoded = cssomPath(path), kind = __styleSheetRuleKind(String(sheetKey), encoded);
     if (kind === null) return null; kind = String(kind);
-    if (kind === 'import') return path.length === 1 ? cssomImportRule(sheetKey, path[0]) : null;
     var cacheKey = String(sheetKey) + '\u0000' + encoded, rule = cssomRuleCache[cacheKey];
     if (rule && rule.__kind === kind) return rule;
     if (kind === 'style') rule = new CSSStyleRule(sheetKey, path, parentRule);
     else if (kind === 'nested-declarations') rule = new CSSNestedDeclarations(sheetKey, path, parentRule);
+    else if (kind === 'import') rule = new CSSImportRule(sheetKey, path);
     else if (kind === 'font-face') rule = new CSSFontFaceRule(sheetKey, path, parentRule);
     else if (kind === 'media') rule = new CSSMediaRule(sheetKey, path, parentRule);
     else if (kind === 'container') rule = new CSSContainerRule(sheetKey, path, parentRule);

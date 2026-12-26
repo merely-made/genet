@@ -1,0 +1,66 @@
+@import "a.css"	@import url("a.css"); <>
+@import "a.css";	@import url("a.css"); <>
+@import url(a.css);	@import url("a.css"); <>
+@import url( "a.css" );	@import url("a.css"); <>
+@import url('a\62 .css');	@import url("ab.css"); <>
+@IMPORT "a.css";	@import url("a.css"); <>
+@import"a.css";	@import url("a.css"); <>
+@import/**/"a.css";	@import url("a.css"); <>
+@import url(a.css)screen;	@import url("a.css") screen; <media screen>
+@import url("a.css") screen, print;	@import url("a.css") screen, print; <media screen, print>
+@import url("a.css") layer;	@import url("a.css") layer; <layer>
+@import url("a.css") layer(a.b);	@import url("a.css") layer(a.b); <layer a.b>
+@import url("a.css") layer( a );	@import url("a.css") layer(a); <layer a>
+@import url("a.css") layer() ;	@import url("a.css") layer(); <media layer()>
+@import url("a.css") layer(a, b);	@import url("a.css") layer(a, b); <media layer(a, b)>
+@import url("a.css") LAYER(a);	@import url("a.css") layer(a); <layer a>
+@import url("a.css") layer(a) layer(b);	@import url("a.css") layer(a) layer(b); <media layer(b); layer a>
+@import url("a.css") layer (a);	@import url("a.css") layer (a); <media (a); layer>
+@import url("a.css") layer(initial);	@import url("a.css") layer(initial); <media layer(initial)>
+@import url("a.css") supports(display:grid);	@import url("a.css") supports(display:grid); <supports display:grid>
+@import url("a.css") supports(  display :  grid  );	@import url("a.css") supports(display :  grid); <supports display :  grid>
+@import url("a.css") supports((display:grid) and (color:red)) screen;	@import url("a.css") supports((display:grid) and (color:red)) screen; <media screen; supports (display:grid) and (color:red)>
+@import url("a.css") supports(selector(a > b));	@import url("a.css") supports(selector(a > b)); <supports selector(a > b)>
+@import url("a.css") supports(foo: bar);	@import url("a.css") supports(foo: bar); <supports foo: bar>
+@import url("a.css") supports();	@import url("a.css") supports(); <media supports()>
+@import url("a.css") supports(color: green !important);	@import url("a.css") supports(color: green !important); <supports color: green !important>
+@import url("a.css") supports(not (display:grid));	@import url("a.css") supports(not (display:grid)); <supports not (display:grid)>
+@import url("a.css") supports(unknown());	@import url("a.css") supports(unknown()); <supports unknown()>
+@import url("a.css") supports(a b);	@import url("a.css") supports(a b); <media supports(a b)>
+@import url("a.css") layer(a) supports(display:grid) (min-width: 1px);	@import url("a.css") layer(a) supports(display:grid) (min-width: 1px); <media (min-width: 1px); layer a; supports display:grid>
+@import url("a.css") supports(display:grid) layer(a);	@import url("a.css") supports(display:grid) layer(a); <media layer(a); supports display:grid>
+@import url("a.css") screen layer(a);	@import url("a.css") not all; <media not all>
+@import url("a.css") foo bar;	@import url("a.css") not all; <media not all>
+@import url("a.css") {}	
+@import "a.css" { } p {}	p { }
+@import;	
+@import a.css;	
+@import "";	@import url(""); <>
+@import url();	@import url(""); <>
+@import url("a.css") ,;	@import url("a.css") not all, not all; <media not all, not all>
+@import foo("a.css");	
+@import src("a.css");	
+@import url("a.css" crossorigin(anonymous));	
+@import url(a b.css);	
+@charset "utf-8"; @import "a.css";	@import url("a.css"); <>
+@layer a; @import "a.css";	@layer a; | @import url("a.css"); <>
+@layer a; @import "a.css"; @layer b; @import "b.css"; p {} @import "c.css";	@layer a; | @import url("a.css"); <> | @layer b; | p { }
+@layer a {} @import "a.css";	@layer a { }
+@layer; @import "a.css";	@import url("a.css"); <>
+@foo; @import "a.css";	@import url("a.css"); <>
+@foo {} @import "a.css";	@import url("a.css"); <>
+1 {} @import "a.css";	@import url("a.css"); <>
+p {} @import "a.css";	p { }
+@media; @import "a.css";	@import url("a.css"); <>
+@media {} @import "a.css";	@media { }
+@supports foo {} @import "a.css";	@import url("a.css"); <>
+; @import "a.css";	
+} @import "a.css";	
+<!-- @import "a.css"; -->	@import url("a.css"); <>
+@import "a.css"; @charset "utf-8"; @import "b.css";	@import url("a.css"); <> | @import url("b.css"); <>
+@import url("a\"b.css");	@import url("a\"b.css"); <>
+@import "é .css";	@import url("é .css"); <>
+@import "a.css" layer(a) supports(display:grid) not all and (monochrome);	@import url("a.css") layer(a) supports(display:grid) not all and (monochrome); <media not all and (monochrome); layer a; supports display:grid>
+@import "a.css" /* c */ screen /* d */;	@import url("a.css") screen; <media screen>
+@import "a.css" supports(font-tech(color-COLRv1));	@import url("a.css") supports(font-tech(color-COLRv1)); <supports font-tech(color-COLRv1)>
+@import "a.css" layer(A.B-c\31);	@import url("a.css") layer(A.B-c1); <layer A.B-c1>

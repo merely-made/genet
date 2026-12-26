@@ -262,6 +262,18 @@ impl Interpolate for ContainIntrinsicSize {
     }
 }
 
+impl Interpolate for TextDecorationInset {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (Self::Ends { start, end }, Self::Ends { start: s, end: e }) = (self, to) else {
+            return None;
+        };
+        Some(Self::Ends {
+            start: start.between(s, progress)?,
+            end: end.between(e, progress)?,
+        })
+    }
+}
+
 impl Interpolate for TextIndent {
     fn between(&self, to: &Self, progress: f64) -> Option<Self> {
         ((self.hanging, self.each_line) == (to.hanging, to.each_line)).then_some(())?;

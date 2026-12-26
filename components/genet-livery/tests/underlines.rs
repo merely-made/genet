@@ -108,3 +108,45 @@ fn vertical_text_has_its_line_on_the_side_its_language_expects() {
     assert_eq!(top(" lang=ja", over), left);
     assert_eq!(top("", over), right);
 }
+
+#[test]
+fn an_inset_moves_the_ends_of_a_line() {
+    let ends = |tag: &str, text: &str, css: &str| {
+        let drawn = lines(tag, text, css);
+        let ends = drawn.iter().map(|line| [line[0], line[1]]);
+        ends.collect::<Vec<_>>()
+    };
+    let narrow = "width: 60px; text-decoration-inset: 5px -10px";
+    let clone = "width: 60px; text-decoration-inset: 5px; box-decoration-break: clone";
+    let rtl = "direction: rtl; width: 100px; text-decoration-inset: 5px -10px";
+    for (text, css, expected) in [
+        ("ÉÉ", "text-decoration-inset: 0", vec![[0.0, 40.0]]),
+        ("ÉÉ", "text-decoration-inset: 5px", vec![[5.0, 35.0]]),
+        (
+            "ÉÉ",
+            "text-decoration-inset: -0.5em 1em",
+            vec![[-10.0, 20.0]],
+        ),
+        (
+            "ÉÉ",
+            "text-decoration-inset: 50px -60px",
+            vec![[50.0, 100.0]],
+        ),
+        ("ÉÉ", "text-decoration-inset: 20px", vec![]),
+        ("ÉÉ", "text-decoration-inset: auto", vec![[2.0, 38.0]]),
+        (
+            "ÉÉ ÉÉÉ ÉÉ",
+            narrow,
+            vec![[5.0, 40.0], [0.0, 60.0], [0.0, 50.0]],
+        ),
+        ("ÉÉ ÉÉÉ", clone, vec![[5.0, 35.0], [5.0, 55.0]]),
+        ("ÉÉ", rtl, vec![[50.0, 95.0]]),
+    ] {
+        assert_eq!(ends("", text, css), expected, "{text} {css}");
+    }
+    let inner = "É<b style='text-decoration-skip-ink: all'>É</b><i>É</i>";
+    let css = "text-decoration-inset: 25px -5px";
+    assert_eq!(ends("", inner, css), [[25.0, 40.0], [40.0, 65.0]]);
+    let boxes = "ÉÉ<u style='text-decoration: underline red; text-decoration-inset: 5px'>ÉÉ</u>";
+    assert_eq!(ends("", boxes, "text-decoration: none"), [[45.0, 75.0]]);
+}

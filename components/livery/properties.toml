@@ -2416,6 +2416,16 @@ animation = "discrete"
 source = "css_text_decor_4"
 
 [[property]]
+name = "text-decoration-inset"
+value_type = "text-decoration-inset"
+inherited = false
+initial = "0"
+grammar = "<length>{1,2} | auto"
+seed_values = ["0", "px", "px px", "auto"]
+animation = "by-computed-value"
+source = "css_text_decor_4"
+
+[[property]]
 name = "text-decoration-skip-ink"
 value_type = "text-decoration-skip-ink"
 inherited = true

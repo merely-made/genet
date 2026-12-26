@@ -194,3 +194,25 @@ fn the_shorthand_leaves_out_what_it_starts_with() {
     );
     assert_eq!(of(["underline", "inherit", "wavy", "red"]), None);
 }
+
+#[test]
+fn an_inset_is_one_or_two_lengths_or_auto() {
+    for (value, expected) in [
+        ("0", Some("0px")),
+        ("0px 0", Some("0px")),
+        ("AUTO", Some("auto")),
+        ("-1ch -1ch", Some("-1ch")),
+        ("1px 2px", Some("1px 2px")),
+        ("none", None),
+        ("auto 1px", None),
+        ("1px 2px 3px", None),
+        ("10%", None),
+        ("", None),
+    ] {
+        assert_eq!(
+            text("text-decoration-inset", value).as_deref(),
+            expected,
+            "{value}"
+        );
+    }
+}

@@ -167,6 +167,63 @@ impl fmt::Display for TextUnderlinePosition {
     }
 }
 
+/// How far the lines of a box stay inside its ends, or reach beyond them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextDecorationInset {
+    Auto,
+    Ends { start: Length, end: Length },
+}
+
+impl TextDecorationInset {
+    pub const ZERO: Self = Self::Ends {
+        start: Length::ZERO,
+        end: Length::ZERO,
+    };
+}
+
+impl FromStr for TextDecorationInset {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        if input.trim().eq_ignore_ascii_case("auto") {
+            return Ok(Self::Auto);
+        }
+        let (start, end) = match *split_top_level(input) {
+            [both] => (both, both),
+            [start, end] => (start, end),
+            _ => return Err(ParseError::expected("auto or one or two lengths")),
+        };
+        Ok(Self::Ends {
+            start: start.parse()?,
+            end: end.parse()?,
+        })
+    }
+}
+
+impl fmt::Display for TextDecorationInset {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Auto => formatter.write_str("auto"),
+            Self::Ends { start, end } if start == end => start.fmt(formatter),
+            Self::Ends { start, end } => write!(formatter, "{start} {end}"),
+        }
+    }
+}
+
+impl ResolveViewport for TextDecorationInset {
+    const RESOLVES_RELATIVE: bool = true;
+
+    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
+        match self {
+            Self::Auto => Self::Auto,
+            Self::Ends { start, end } => Self::Ends {
+                start: start.resolve_relative(environment),
+                end: end.resolve_relative(environment),
+            },
+        }
+    }
+}
+
 impl ResolveViewport for TextDecorationSkipInk {}
 impl ResolveViewport for TextUnderlinePosition {}
 impl ResolveViewport for TextDecorationStyle {}

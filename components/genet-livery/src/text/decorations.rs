@@ -3,13 +3,15 @@ use std::{cell::RefCell, rc::Rc};
 use buckram::PseudoElement;
 use kurbo::Affine;
 use layout_dom_api::{element_language, language_matches};
-use livery::values::{Float, TextDecorationLine, Visibility};
+use livery::values::{
+    BoxDecorationBreak, Float, Length, TextDecorationInset, TextDecorationLine, Visibility,
+};
 
 mod pen;
 
 use super::outlines::{Ink, Letters};
 use super::*;
-use crate::paint::{affine, is_blockified_item};
+use crate::paint::{affine, is_blockified_item, used_font_size};
 use pen::{DrawnLines, Pen};
 
 /// Whose colour and visibility a text is painted with.
@@ -40,11 +42,74 @@ pub(super) struct LineBase {
     descent: f32,
     underline: Option<f32>,
     underline_depth: Option<f32>,
+    piece: Piece,
+}
+
+/// How much of a letter's size `auto` leaves free at both ends of a line.
+const AUTO_INSET: f32 = 0.08;
+
+/// What one line holds of a box: from where to where, and whether the box starts or ends there.
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    from: f32,
+    to: f32,
+    starts: bool,
+    ends: bool,
+}
+
+impl Piece {
+    fn over(from: f32, to: f32) -> Self {
+        Self {
+            from,
+            to,
+            starts: true,
+            ends: true,
+        }
+    }
+
+    /// Where the lines of this box start and end on one run of its text.
+    fn ends_on(self, (from, to): (f32, f32), style: &ComputedValues, size: f32) -> (f32, f32) {
+        if style.text_decoration_inset == TextDecorationInset::ZERO {
+            return (from, to);
+        }
+        let (start, end) = match style.text_decoration_inset {
+            TextDecorationInset::Auto => (size * AUTO_INSET, size * AUTO_INSET),
+            TextDecorationInset::Ends { start, end } => {
+                let px = |by: Length| by.unit.to_px(by.value, used_font_size(style), 16.0);
+                (px(start), px(end))
+            },
+        };
+        let each = style.box_decoration_break == BoxDecorationBreak::Clone;
+        let start = if each || self.starts { start } else { 0.0 };
+        let end = if each || self.ends { end } else { 0.0 };
+        let (left, right) = match style.direction {
+            Direction::Ltr => (start, end),
+            Direction::Rtl => (end, start),
+        };
+        let (first, last) = (self.from + left, self.to - right);
+        (
+            if from <= self.from {
+                first
+            } else {
+                from.max(first)
+            },
+            if to >= self.to { last } else { to.min(last) },
+        )
+    }
+
+    fn with(self, other: Self) -> Self {
+        Self {
+            from: self.from.min(other.from),
+            to: self.to.max(other.to),
+            ..self
+        }
+    }
 }
 
 impl LineBase {
     pub(super) fn new(metrics: FontBoxMetrics, baseline: f32) -> Self {
         Self {
+            piece: Piece::over(0.0, 0.0),
             size: metrics.font_size,
             baseline,
             ascent: metrics.ascent,
@@ -88,6 +153,51 @@ impl<Id: Copy> RunLines<Id> {
             boxes: self.boxes.iter().filter_map(placed).collect(),
             own: self.own,
             turn,
+        }
+    }
+}
+
+/// Tells every run how far the boxes around it reach on its line.
+pub(super) fn measure_boxes<Id: Copy + Eq + Hash>(items: &mut [ShapedItem<Id>]) {
+    type Pieces<Id> = HashMap<Option<Id>, Vec<(f32, Piece)>>;
+    let mut pieces: Pieces<Id> = HashMap::new();
+    let runs = items.iter_mut().filter_map(|item| match item {
+        ShapedItem::Text(run) if run.lines.from < run.lines.to => {
+            Some((run.line_y, &mut run.lines))
+        },
+        _ => None,
+    });
+    let mut runs: Vec<_> = runs.collect();
+    for (line, run) in &mut runs {
+        let reach = Piece::over(run.from, run.to);
+        if let Some(own) = &mut run.own {
+            own.piece = reach;
+        }
+        for id in run.boxes.iter().map(|(id, _)| Some(*id)).chain([None]) {
+            let known = pieces.entry(id).or_default();
+            match known.last_mut() {
+                Some((last, piece)) if last == line => *piece = piece.with(reach),
+                _ => known.push((*line, reach)),
+            }
+        }
+    }
+    for known in pieces.values_mut() {
+        let last = known.len() - 1;
+        for (at, (_, piece)) in known.iter_mut().enumerate() {
+            (piece.starts, piece.ends) = (at == 0, at == last);
+        }
+    }
+    let piece = |id: Option<Id>, line: f32| {
+        let known = pieces.get(&id)?.iter();
+        known
+            .rev()
+            .find(|(at, _)| *at == line)
+            .map(|(_, piece)| *piece)
+    };
+    for (line, run) in runs {
+        run.root.piece = piece(None, line).unwrap_or(run.root.piece);
+        for (id, base) in &mut run.boxes {
+            base.piece = piece(Some(*id), line).unwrap_or(base.piece);
         }
     }
 }
@@ -276,8 +386,8 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
         }
         let place = |x: f32, along: f64| (f64::from(x) + along).round() as f32;
         let mut pen = Pen {
-            from: place(run.from, origin.0),
-            to: place(run.to, origin.0),
+            from: 0.0,
+            to: 0.0,
             start: place(run.start, origin.0),
             down: origin.1,
             central: run.central,
@@ -301,11 +411,16 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
                 };
                 let base = run.boxes.iter().find(|(owner, _)| owner == id);
                 let base = base.map_or(run.root, |(_, base)| *base);
+                let (from, to) = base.piece.ends_on((run.from, run.to), style, base.size);
+                (pen.from, pen.to) = (place(from, origin.0), place(to, origin.0));
                 pen.draw(self, style, base, || right(Some(*id)));
             }
         }
         if let Some(style) = own {
-            pen.draw(self, style, run.own.unwrap_or(run.root), || right(element));
+            let base = run.own.unwrap_or(run.root);
+            let (from, to) = base.piece.ends_on((run.from, run.to), style, base.size);
+            (pen.from, pen.to) = (place(from, origin.0), place(to, origin.0));
+            pen.draw(self, style, base, || right(element));
         }
         drawn
     }

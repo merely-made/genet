@@ -1,6 +1,6 @@
 # The ordinary look of web pages
 
-**Status (2026-12-25).** Phases 1 to 6 built. Phase 7 is open.
+**Status (2026-12-26).** Phases 1 to 6 built. Phase 7 is open.
 
 Genet showed a web page with the few rules that Cambium's own interface needs. Bold and italic
 elements looked like any other text, links had no colour, lists, tables and forms had no look,
@@ -96,7 +96,7 @@ label, and has the size its content needs.
 - The rules for quirks mode.
 - `legend` on the border of its `fieldset`, `dialog::backdrop`, ruby, and a summary for a
   `details` that has none.
-- `text-decoration-skip-ink`, `text-decoration-inset` and `text-underline-position`.
+- `text-decoration-skip-ink`, `text-decoration-inset` and `text-underline-position` (built).
 - Styles of `::before`, `::after` and `::marker` for scripts.
 
 **Done when:** the web tests of `html/rendering` that need these pass.
@@ -115,7 +115,8 @@ label, and has the size its content needs.
 
 `css-text-decor` went from 99 to 78 passing rendering tests. The lost ones test
 `text-decoration-inset`, `skip-ink`, underlines in vertical text and ruby, and passed before only
-because neither the test nor its reference drew a line.
+because neither the test nor its reference drew a line. The properties are built now, see the
+findings of 2026-12-26.
 
 `CSS2/selectors/first-line-pseudo-014` and `-015` passed because `:first-line` made their whole rule
 invalid. The rule counts now, and shows that an inline element's background is painted too tall.
@@ -124,6 +125,22 @@ invalid. The rule counts now, and shows that an inline element's background is p
 
 `<span style="display: inline-block">` with nothing but `::before` text took no space and drew
 nothing. Buttons made this way are common. Fixed in `layout/build_block.rs`.
+
+### 2026-12-26 underlines and the letters that cross them
+
+- **Room for letters.** `text-decoration-skip-ink: auto` asks each letter where its outline crosses
+  the height of the line and leaves out that stretch, with as much room on both sides as the line is
+  thick, up to 13 px. The outline and its extent are kept per font and letter, and a letter whose
+  extent stays above the line costs one comparison. Chinese, Japanese and Korean letters keep their
+  line with `auto` and get room with `all`.
+- **Position.** `text-underline-position` has the font's own place, the lower edge of the text
+  (`under`), and in vertical text a side. With `auto`, vertical Japanese, Korean and Mongolian text
+  has its underline on the right, as Appendix B of the standard asks. When the underline goes to the
+  side of overlines, those change to the other.
+- **Trimmed lines.** `text-decoration-inset` counts from the ends of the element that asked for the
+  line, so every run of text learns how far each element around it reaches on its line. An element
+  over several lines is trimmed at its first start and its last end, and on every line with
+  `box-decoration-break: clone`. `auto` leaves 0.08 em at both ends. The standard gives no number.
 
 ### 2026-12-26 an empty element took the clicks of its whole line
 
@@ -137,3 +154,4 @@ elements inside, it is as high as the line instead of its own font.
 
 - 2026-12-25: Phases 1 to 6
   ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-25_page_look_plan_receipts.md)).
+- 2026-12-26: `text-decoration-skip-ink`, `text-underline-position` and `text-decoration-inset`.

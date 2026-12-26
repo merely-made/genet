@@ -1,6 +1,6 @@
 use super::*;
 
-const PAINTED: [&str; 13] = [
+const PAINTED: [&str; 14] = [
     "background-color: red",
     "outline: 2px solid red",
     "outline: 3px dotted; outline-offset: -4px",
@@ -13,6 +13,7 @@ const PAINTED: [&str; 13] = [
     "color: red",
     "text-decoration: underline",
     "text-decoration: line-through dashed red 3px; text-underline-offset: 2px",
+    "text-decoration: underline; text-decoration-inset: 2px -3px",
     "text-decoration-skip-ink: none; text-underline-position: under",
 ];
 

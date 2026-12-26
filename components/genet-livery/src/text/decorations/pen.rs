@@ -65,7 +65,7 @@ impl Pen<'_> {
         Id: Copy + Eq + Hash,
     {
         let asked = style.text_decoration_line;
-        if asked == TextDecorationLine::NONE {
+        if asked == TextDecorationLine::NONE || self.from >= self.to {
             return;
         }
         let size = used_font_size(style);

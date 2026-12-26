@@ -2921,6 +2921,7 @@ impl TextSystem {
                 });
             }
         }
+        decorations::measure_boxes(&mut result);
         append_positioned_inline_start_markers(&mut result, inline_boxes);
         self.shaping_stats.place_ns = self
             .shaping_stats

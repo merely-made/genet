@@ -37,6 +37,17 @@ impl StyleEvents {
     pub(crate) fn is_empty(&self) -> bool {
         self.due.is_empty()
     }
+
+    /// The elements whose events are due. They stay until then, also outside of the document.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.due.iter().map(|due| due.owner)
+    }
+
+    /// Hands over the elements that move to another document.
+    pub(crate) fn hand_over(&mut self, moving: &[NodeId], destination: &mut Self) {
+        let moved = |due: &mut Due| moving.contains(&due.owner);
+        destination.due.extend(self.due.extract_if(.., moved));
+    }
 }
 
 /// Plans the events of the elements whose sheets have changed.
@@ -66,7 +77,15 @@ pub(crate) fn collect(
                 from_parser,
             });
         }
-        if std::mem::replace(&mut events.is_queued, true) {
+    }
+    queue(agent, realm, host);
+}
+
+/// Plans the task that sends what is due.
+pub(crate) fn queue(agent: &Rc<RefCell<AgentState>>, realm: RealmId, host: &SharedHost) {
+    {
+        let events = &mut host.borrow_mut().style_events;
+        if events.is_empty() || std::mem::replace(&mut events.is_queued, true) {
             return;
         }
     }
@@ -134,6 +153,9 @@ fn hears(page: &Page, owner: NodeId, kind: &str) -> bool {
     let host = page.host.borrow();
     let events = page.agent.borrow().events.clone();
     let events = events.borrow();
+    if !host.dom.is_live(owner) {
+        return false;
+    }
     if host.dom.has_handler_attribute_changes() {
         return true;
     }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{MAIN_REALM, RealmId, SharedHost};
+use crate::{MAIN_REALM, RealmId, SharedHost, style_events};
 use std::{
     any::Any,
     collections::{BTreeMap, HashMap, HashSet},
@@ -619,7 +619,7 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
     validate(cx, parent)?;
     validate(cx, node)?;
     let host = current_host(cx).unwrap();
-    let (destination_realm, destination) = owner_host(&host, NodeId::from_raw(parent)).unwrap();
+    let (destination_realm, destination_host) = owner_host(&host, NodeId::from_raw(parent)).unwrap();
     let (source_realm, source) = owner_host(&host, NodeId::from_raw(node)).unwrap();
     if source_realm == destination_realm {
         return Ok(cx.undefined());
@@ -627,7 +627,7 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
     let node = NodeId::from_raw(node);
     let ids = {
         let source = source.borrow();
-        let destination = destination.borrow();
+        let destination = destination_host.borrow();
         source
             .dom
             .preflight_subtree_transfer_to(&destination.dom, node)
@@ -659,7 +659,7 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
         return cx.make_string("transfer");
     }
     let mut source = source.borrow_mut();
-    let mut destination = destination.borrow_mut();
+    let mut destination = destination_host.borrow_mut();
     source.document_base_url();
     destination.document_base_url();
     let (started, in_turn): (Vec<_>, Vec<_>) = (
@@ -678,13 +678,20 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
         .map_err(|e| cx.error(&format!("NotSupportedError: cross-arena subtree {e:?}")))?;
     source.document_base_url();
     destination.document_base_url();
-    for id in ids {
+    for &id in &ids {
         if source.pins.unpin(id) {
             destination.pins.pin(id);
         }
     }
     destination.markup.already_started.extend(started);
     destination.scripts.in_turn.extend(in_turn);
+    source
+        .style_events
+        .hand_over(&ids, &mut destination.style_events);
+    drop((source, destination));
+    if let Some(agent) = agent {
+        style_events::queue(&agent, destination_realm, &destination_host);
+    }
     cx.make_string("transfer")
 }
 

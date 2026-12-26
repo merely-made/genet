@@ -498,9 +498,15 @@ impl HostState {
 
     pub(crate) fn collect_nodes(&mut self) -> usize {
         let Self {
-            dom, pins, canvas, scripts, ..
+            dom,
+            pins,
+            canvas,
+            scripts,
+            style_events,
+            ..
         } = self;
-        let collected = dom.collect(pins.iter().chain(scripts.pending()));
+        let waiting = scripts.pending().chain(style_events.waiting());
+        let collected = dom.collect(pins.iter().chain(waiting));
         canvas.retain_nodes(|node| dom.is_live(node));
         scripts.retain_nodes(|node| dom.is_live(node));
         collected

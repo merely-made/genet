@@ -56,7 +56,9 @@ impl ScriptedDom {
     /// The style and link elements that have come into the document since the last call, or changed
     /// so that their sheets have to be read again. The one that changed last comes last.
     pub fn take_changed_style_owners(&mut self) -> Vec<ChangedSheet> {
-        std::mem::take(&mut self.style_owners.changed)
+        let mut changed = std::mem::take(&mut self.style_owners.changed);
+        changed.retain(|sheet| self.is_live(sheet.owner));
+        changed
     }
 
     /// Counts a style or link element among those that have changed. One that a parser is still

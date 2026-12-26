@@ -22,6 +22,7 @@ fn matched(
     MatchedDeclaration {
         declaration: block.declarations.remove(0),
         origin,
+        tree: 0,
         layer,
         specificity: Specificity(specificity),
         source_order,
@@ -187,6 +188,7 @@ fn overflow_on_one_axis_decides_what_the_other_computes_to() {
         let matched = declarations.map(|(order, declaration)| MatchedDeclaration {
             declaration,
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity(0),
             source_order: order as u64,

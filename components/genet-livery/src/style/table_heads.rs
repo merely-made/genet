@@ -21,6 +21,7 @@ pub(super) fn centered<D: LayoutDom>(
             important: false,
         },
         origin: Origin::UserAgent,
+        tree: 0,
         layer: CascadeLayer::Unlayered,
         specificity: Specificity(0),
         source_order: 0,

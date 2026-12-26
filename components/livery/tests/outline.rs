@@ -21,6 +21,7 @@ fn computed(css: &str) -> ComputedValues {
             .map(|declaration| MatchedDeclaration {
                 declaration,
                 origin: Origin::Author,
+                tree: 0,
                 layer: CascadeLayer::Unlayered,
                 specificity: Specificity(0),
                 source_order: 0,

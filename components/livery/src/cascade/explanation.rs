@@ -12,6 +12,9 @@ pub enum DeclarationOccurrence {
 pub enum CascadeLoss {
     Importance,
     Origin,
+    /// The rule belongs to a shadow tree inside of the winner's tree, or outside of it with
+    /// `!important`.
+    Tree,
     StyleAttribute,
     Layer,
     Specificity,
@@ -111,6 +114,8 @@ fn loss_reason(winner: &MatchedDeclaration, loser: &MatchedDeclaration) -> Casca
         } else {
             CascadeLoss::Importance
         }
+    } else if winning.tree != losing.tree {
+        CascadeLoss::Tree
     } else if winning.layer != losing.layer {
         if winning.layer == CascadeLayer::Attached {
             CascadeLoss::StyleAttribute

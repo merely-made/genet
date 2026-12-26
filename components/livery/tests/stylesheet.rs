@@ -113,14 +113,16 @@ fn border_radius_shorthand_expands_to_corner_longhands() {
 #[test]
 fn statement_at_rules_do_not_take_later_rules_with_them() {
     let sheet = Stylesheet::parse(
-        "@charset \"UTF-8\";\nbody { display: block }\n@layer base, theme;\nmain { display: block }",
+        "@charset \"UTF-8\";\nbody { display: block }\n@layer base, theme;\nnav { display: block }\n\
+         @view-transition base, theme;\nmain { display: block }",
         Origin::Author,
     );
 
-    assert_eq!(sheet.rules().len(), 2);
+    assert_eq!(sheet.rules().len(), 3);
+    assert_eq!(sheet.items().len(), 4);
     assert_eq!(sheet.diagnostics().len(), 1);
     assert_eq!(sheet.diagnostics()[0].message, "unsupported at-rule");
-    assert_eq!(sheet.diagnostics()[0].prelude, "@layer base, theme");
+    assert_eq!(sheet.diagnostics()[0].prelude, "@view-transition base, theme");
 }
 
 #[test]

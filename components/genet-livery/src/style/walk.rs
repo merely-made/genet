@@ -356,37 +356,39 @@ where
             .containing_shadow_root(id)
             .map(|root| tree.dom().opaque_id(root));
         for &position in rule_candidates {
-            let rule = &style_set.rules[position as usize];
+            let index = position as usize;
+            let rule = &style_set.rules[index];
             if !rule.has_generated_pseudo() {
                 continue;
             }
-            let scope = scopes.scope_of(position as usize);
+            let scope = scopes.scope_of(style_set, index);
             let same_scope =
                 rule.origin() == Origin::UserAgent || scope.map(|(root, _)| root) == element_scope;
             let host = scope.and_then(|(_, host)| tree.element(host));
+            let place = scopes.place(style_set, index, id);
             for rules in &mut pseudos {
-                rules.matched.extend(with_source_url(
-                    rule.matched_declarations_scoped_for_pseudo(
-                        &element,
-                        device,
-                        containers,
-                        same_scope,
-                        host,
-                        Some(rules.pseudo),
-                    ),
-                    style_set,
-                    position as usize,
-                ));
+                let mut declarations = rule.matched_declarations_scoped_for_pseudo(
+                    &element,
+                    device,
+                    containers,
+                    same_scope,
+                    host,
+                    Some(rules.pseudo),
+                );
+                place.give(&mut declarations);
                 rules
-                    .custom
-                    .extend(rule.matched_custom_declarations_scoped_for_pseudo(
-                        &element,
-                        device,
-                        containers,
-                        same_scope,
-                        host,
-                        Some(rules.pseudo),
-                    ));
+                    .matched
+                    .extend(with_source_url(declarations, style_set, index));
+                let mut custom = rule.matched_custom_declarations_scoped_for_pseudo(
+                    &element,
+                    device,
+                    containers,
+                    same_scope,
+                    host,
+                    Some(rules.pseudo),
+                );
+                place.give_custom(&mut custom);
+                rules.custom.append(&mut custom);
             }
         }
         pseudos

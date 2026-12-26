@@ -23,6 +23,7 @@ fn matched(css: &str, source_order: u64) -> MatchedDeclaration {
     MatchedDeclaration {
         declaration: block.declarations.remove(0),
         origin: Origin::Author,
+        tree: 0,
         layer: CascadeLayer::Unlayered,
         specificity: Specificity(1),
         source_order,
@@ -132,6 +133,7 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
         .map(|(index, declaration)| MatchedDeclaration {
             declaration,
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity(1),
             source_order: index as u64,
@@ -145,6 +147,7 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
         .map(|(index, declaration)| MatchedCustomDeclaration {
             declaration,
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity(1),
             source_order: index as u64,

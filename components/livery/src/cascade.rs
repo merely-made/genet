@@ -777,6 +777,9 @@ pub use run::cascade_reporting_inheritance;
 pub struct MatchedDeclaration {
     pub declaration: Declaration,
     pub origin: Origin,
+    /// How many shadow trees are around the tree of the rule. A rule for the host of its own tree
+    /// is the innermost, `u32::MAX`.
+    pub tree: u32,
     pub layer: CascadeLayer,
     pub specificity: Specificity,
     pub source_order: u64,
@@ -788,6 +791,7 @@ pub struct MatchedDeclaration {
 struct Priority {
     important: bool,
     origin: Origin,
+    tree: u32,
     layer: CascadeLayer,
     specificity: Specificity,
     source_order: u64,
@@ -798,6 +802,7 @@ impl Priority {
         Self {
             important: matched.declaration.important,
             origin: matched.origin,
+            tree: matched.tree,
             layer: matched.layer,
             specificity: matched.specificity,
             source_order: matched.source_order,
@@ -808,6 +813,7 @@ impl Priority {
         Self {
             important: matched.declaration.important,
             origin: matched.origin,
+            tree: matched.tree,
             layer: matched.layer,
             specificity: matched.specificity,
             source_order: matched.source_order,
@@ -827,6 +833,15 @@ impl Priority {
         }
     }
 
+    /// The outer tree wins, and with `!important` the inner one.
+    fn tree_order(&self) -> u32 {
+        if self.important {
+            self.tree
+        } else {
+            u32::MAX - self.tree
+        }
+    }
+
     fn layer_order(&self) -> u32 {
         match (self.important, self.layer) {
             (_, CascadeLayer::Attached) => u32::MAX,
@@ -837,13 +852,19 @@ impl Priority {
         }
     }
 
+    /// The place of its tree and layer among the normal declarations of the origin.
+    fn level(&self) -> (u32, CascadeLayer) {
+        (u32::MAX - self.tree, self.layer)
+    }
+
     fn rule(&self) -> u64 {
         self.source_order / DECLARATIONS_IN_RULE
     }
 
-    fn key(&self) -> (u8, u32, Specificity, u64) {
+    fn key(&self) -> (u8, u32, u32, Specificity, u64) {
         (
             self.origin_order(),
+            self.tree_order(),
             self.layer_order(),
             self.specificity,
             self.source_order,
@@ -867,6 +888,7 @@ impl PartialOrd for Priority {
 pub struct MatchedCustomDeclaration {
     pub declaration: CustomDeclaration,
     pub origin: Origin,
+    pub tree: u32,
     pub layer: CascadeLayer,
     pub specificity: Specificity,
     pub source_order: u64,

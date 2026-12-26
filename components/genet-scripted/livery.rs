@@ -1978,18 +1978,21 @@ impl StyleSheetHandler for LiveryStyleSheets {
             CssomRuleKind::Media => StyleSheetRuleKind::Media,
             CssomRuleKind::Container => StyleSheetRuleKind::Container,
             CssomRuleKind::Supports => StyleSheetRuleKind::Supports,
+            CssomRuleKind::LayerBlock => StyleSheetRuleKind::LayerBlock,
+            CssomRuleKind::LayerStatement => StyleSheetRuleKind::LayerStatement,
             CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
             CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
             CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,
             CssomRuleKind::Namespace => StyleSheetRuleKind::Namespace,
         };
+        let layer_names = (!rule.layer_names.is_empty()).then(|| rule.layer_names.join(", "));
         Some(StyleSheetRule {
             kind,
             css_text: rule.css_text,
             selector_text: rule.selector_text,
             style_text: rule.style_text,
             condition_text: rule.condition_text,
-            name: rule.name,
+            name: rule.name.or(layer_names),
             conditions: rule.conditions,
             key_text: rule.key_text,
             child_count: rule.children.len(),

@@ -204,7 +204,7 @@ fn incremental_cascade_refreshes_colors_and_generated_styles() {
         style_set: &after,
         device: &device,
         hints: &PresentationalHints::from_html_dom(&dom),
-        scopes: &tree_scopes(&dom, &after),
+        scopes: &tree_scopes(&dom, &after, &device),
         containers: None,
     };
     Walk::new(sources, &mut plane, None).subtree(

@@ -165,6 +165,7 @@ where
         ..
     } = sources;
     let element = selector_tree.element(id).expect("element kind has adapter");
+    let mut element_tree = 0;
     let mut matched = Vec::new();
     let mut matched_custom = Vec::new();
     let mut rule_candidates = Vec::new();
@@ -195,24 +196,27 @@ where
             .dom()
             .containing_shadow_root(id)
             .map(|root| selector_tree.dom().opaque_id(root));
+        element_tree = scopes.depth(element_scope);
         for &position in &rule_candidates {
             let index = position as usize;
             let rule = &style_set.rules[index];
-            let rule_scope = scopes.scope_of(index);
+            let rule_scope = scopes.scope_of(style_set, index);
             let same_scope = rule.origin() == Origin::UserAgent
                 || rule_scope.map(|(root, _)| root) == element_scope;
             if !same_scope && !rule.crosses_tree_scope() {
                 continue;
             }
             let host = rule_scope.and_then(|(_, host)| selector_tree.element(host));
-            matched.extend(with_source_url(
-                rule.matched_declarations_scoped(&element, device, containers, same_scope, host),
-                style_set,
-                index,
-            ));
-            matched_custom.extend(rule.matched_custom_declarations_scoped(
+            let place = scopes.place(style_set, index, id);
+            let mut declarations =
+                rule.matched_declarations_scoped(&element, device, containers, same_scope, host);
+            place.give(&mut declarations);
+            matched.extend(with_source_url(declarations, style_set, index));
+            let mut custom = rule.matched_custom_declarations_scoped(
                 &element, device, containers, same_scope, host,
-            ));
+            );
+            place.give_custom(&mut custom);
+            matched_custom.append(&mut custom);
         }
     }
 
@@ -226,6 +230,7 @@ where
             |(index, declaration)| MatchedDeclaration {
                 declaration,
                 origin: Origin::AuthorPresentationalHint,
+                tree: 0,
                 layer: CascadeLayer::Unlayered,
                 specificity: Specificity(0),
                 source_order: index as u64,
@@ -253,6 +258,7 @@ where
                 .map(|(index, declaration)| MatchedDeclaration {
                     declaration,
                     origin: Origin::Author,
+                    tree: element_tree,
                     layer: CascadeLayer::Attached,
                     specificity: Specificity::INLINE,
                     source_order: inline_order.saturating_add(index as u64),
@@ -275,6 +281,7 @@ where
                 .map(|(index, declaration)| MatchedCustomDeclaration {
                     declaration,
                     origin: Origin::Author,
+                    tree: element_tree,
                     layer: CascadeLayer::Attached,
                     specificity: Specificity::INLINE,
                     source_order: inline_order.saturating_add(index as u64),

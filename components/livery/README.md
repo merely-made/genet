@@ -68,5 +68,9 @@ declarations that match it, in one run:
    the layer or the rule. That one can roll back in turn.
 6. Colours are computed last, `color` before the others, and then the two overflow values.
 
+"The usual order" is `Priority`: importance and origin, shadow tree, cascade layer, specificity
+and the position of the rule. The `style` attribute stands above all layers of its tree. The
+caller says for each declaration in which tree and layer it stands.
+
 It returns the style, the custom properties, and the set of properties that came from the
 parent. Restyling uses that set to see which changes reach an element's children.

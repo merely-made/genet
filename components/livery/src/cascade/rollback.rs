@@ -50,8 +50,8 @@ pub(super) struct RolledBack(Vec<Without>);
 
 enum Without {
     OriginsFrom(u8),
-    /// This layer, and all that comes between its normal and its important rules.
-    LayersFrom(Origin, CascadeLayer),
+    /// The layer with this level, and all that comes between its normal and its important rules.
+    LevelsFrom(Origin, (u32, CascadeLayer)),
     StyleAttribute,
     Rule(Origin, u64),
 }
@@ -71,7 +71,7 @@ impl RolledBack {
         self.0.push(match how {
             Rollback::Origin => Without::OriginsFrom(rank(origin)),
             _ if declaration.layer == CascadeLayer::Attached => Without::StyleAttribute,
-            Rollback::Layer => Without::LayersFrom(origin, declaration.layer),
+            Rollback::Layer => Without::LevelsFrom(origin, declaration.level()),
             Rollback::Rule => Without::Rule(origin, declaration.rule()),
         });
     }
@@ -89,8 +89,8 @@ impl RolledBack {
     pub(super) fn holds(&self, declaration: &Priority) -> bool {
         self.0.iter().any(|without| match *without {
             Without::OriginsFrom(lowest) => rank(declaration.origin) >= lowest,
-            Without::LayersFrom(origin, lowest) => {
-                origin == declaration.origin && declaration.layer >= lowest
+            Without::LevelsFrom(origin, lowest) => {
+                origin == declaration.origin && declaration.level() >= lowest
             },
             Without::StyleAttribute => declaration.layer == CascadeLayer::Attached,
             Without::Rule(origin, rule) => {

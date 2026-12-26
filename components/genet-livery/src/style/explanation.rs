@@ -80,7 +80,7 @@ where
         style_set,
         device,
         hints: &PresentationalHints::from_html_dom(dom),
-        scopes: &tree_scopes(dom, style_set),
+        scopes: &tree_scopes(dom, style_set, device),
         containers,
     };
     let mut plane = page::prepare(sources);

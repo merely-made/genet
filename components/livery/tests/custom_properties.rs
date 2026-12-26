@@ -21,6 +21,7 @@ fn matched_block(
         .map(|(index, declaration)| MatchedDeclaration {
             declaration,
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity(specificity),
             source_order: index as u64,
@@ -35,6 +36,7 @@ fn matched_block(
         .map(|(index, declaration)| MatchedCustomDeclaration {
             declaration,
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity(specificity),
             source_order: index as u64,

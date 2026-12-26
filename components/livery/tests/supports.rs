@@ -113,6 +113,7 @@ fn fonts_and_at_rules_are_named_by_one_word() {
         ("font-tech(features-opentype)", true),
         ("font-tech(feature-opentype)", false),
         ("at-rule(@supports)", true),
+        ("at-rule(@layer)", true),
         ("at-rule( @MEDIA )", true),
         ("at-rule(@support\\73)", true),
         ("at-rule(@charset)", false),

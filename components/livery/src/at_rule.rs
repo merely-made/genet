@@ -81,6 +81,7 @@ impl AtRuleName {
                 | Self::FontFace
                 | Self::Import
                 | Self::Keyframes
+                | Self::Layer
                 | Self::Media
                 | Self::Namespace
                 | Self::Supports

@@ -26,6 +26,7 @@ fn computed(
             |(declaration, source_order)| MatchedDeclaration {
                 declaration,
                 origin: *origin,
+                tree: 0,
                 layer: *layer,
                 specificity,
                 source_order,
@@ -41,6 +42,7 @@ fn computed(
                 .map(|(declaration, source_order)| MatchedCustomDeclaration {
                     declaration,
                     origin: *origin,
+                    tree: 0,
                     layer: *layer,
                     specificity,
                     source_order,

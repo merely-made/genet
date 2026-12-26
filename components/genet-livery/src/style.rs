@@ -13,6 +13,7 @@ pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
 mod first_letter;
+mod layers;
 mod lengths;
 pub(crate) use lengths::whole_line_width;
 mod named_rules;
@@ -20,6 +21,9 @@ mod own_display;
 mod repaints;
 mod resolved_grid;
 mod resolved_values;
+mod scopes;
+use scopes::TreeScopes;
+pub(crate) use scopes::tree_scopes;
 mod settle;
 pub(crate) use settle::SiblingCounts;
 mod states;
@@ -422,23 +426,24 @@ impl StyleSet {
         self.rules.extend(self.ua.reindexed_rules(0));
         self.rule_sheets.resize(self.rules.len(), None);
         let mut named = NamedRules::default();
-        named.add_font_faces(self.ua.font_faces().iter().cloned());
-        named.add_keyframes(self.ua.keyframes(), None);
-        named.add_counter_styles(self.ua.counter_styles());
+        named.add_font_faces(None, self.ua.font_faces().iter().cloned());
+        named.add_keyframes(None, self.ua.keyframes(), None);
+        named.add_counter_styles(None, self.ua.counter_styles());
         let mut source_order = 0_u64;
         for (index, author) in self.authors.iter().enumerate() {
             self.diagnostics.extend_from_slice(author.diagnostics());
             self.rules.extend(author.reindexed_rules(source_order));
             self.rule_sheets.resize(self.rules.len(), Some(index));
             source_order = source_order.saturating_add(author.rules().len() as u64);
-            named.add_font_faces(author.resolved_font_faces());
+            named.add_font_faces(Some(index), author.resolved_font_faces());
             named.add_keyframes(
+                Some(index),
                 author.keyframes(),
                 author.source_url().or(self.document_base_url.as_deref()),
             );
-            named.add_counter_styles(author.counter_styles());
+            named.add_counter_styles(Some(index), author.counter_styles());
         }
-        self.named = named.finish();
+        self.named = named.finish(self.has_layers());
         self.index = SelectorIndex::build(&self.rules);
         self.positional = positional::PositionalRules::of(&self.rules);
         self.index_states();
@@ -1256,7 +1261,7 @@ where
         style_set,
         device,
         hints,
-        scopes: &tree_scopes(dom, style_set),
+        scopes: &tree_scopes(dom, style_set, device),
         containers: None,
     };
     document_styles(sources, None)
@@ -1279,60 +1284,10 @@ where
         style_set,
         device,
         hints: &PresentationalHints::from_html_dom(dom),
-        scopes: &tree_scopes(dom, style_set),
+        scopes: &tree_scopes(dom, style_set, device),
         containers,
     };
     document_styles(sources, text)
-}
-
-pub(crate) struct TreeScopes<Id> {
-    rule: Vec<Option<(u64, Id)>>,
-}
-
-impl<Id: Copy> TreeScopes<Id> {
-    fn empty() -> Self {
-        Self { rule: Vec::new() }
-    }
-
-    fn scope_of(&self, rule_index: usize) -> Option<(u64, Id)> {
-        self.rule.get(rule_index).copied().flatten()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.rule.is_empty()
-    }
-}
-
-pub(crate) fn tree_scopes<D>(dom: &D, style_set: &StyleSet) -> TreeScopes<D::NodeId>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if !dom.has_shadow_trees() {
-        return TreeScopes::empty();
-    }
-    let mut owner_scope: HashMap<u64, (u64, D::NodeId)> = HashMap::new();
-    for root in dom.shadow_roots() {
-        let Some(host) = dom.shadow_host(root) else {
-            continue;
-        };
-        let key = (dom.opaque_id(root), host);
-        let mut pending = vec![root];
-        while let Some(id) = pending.pop() {
-            owner_scope.insert(dom.opaque_id(id), key);
-            pending.extend(dom.dom_children(id));
-        }
-    }
-    let sheets = style_set.author_sheets();
-    let rule = style_set
-        .rule_sheets()
-        .iter()
-        .map(|sheet| {
-            let owner = sheets.get((*sheet)?)?.owner_node()?;
-            owner_scope.get(&owner).copied()
-        })
-        .collect();
-    TreeScopes { rule }
 }
 
 pub(crate) fn children_inherit_explicitly<D>(
@@ -1433,6 +1388,7 @@ impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
     pub(crate) fn new<D: LayoutDom<NodeId = Id>>(
         dom: &D,
         style_set: &StyleSet,
+        device: &Device,
         roots: &[Id],
     ) -> Self {
         let mut parents = HashSet::new();
@@ -1446,7 +1402,7 @@ impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
         }
         Self {
             hints: PresentationalHints::from_html_dom(dom),
-            scopes: tree_scopes(dom, style_set),
+            scopes: tree_scopes(dom, style_set, device),
             counts,
         }
     }
@@ -1545,6 +1501,7 @@ mod tests {
         MatchedDeclaration {
             declaration: block.declarations.remove(0),
             origin: Origin::Author,
+            tree: 0,
             layer: CascadeLayer::Unlayered,
             specificity: Specificity::INLINE,
             source_order,

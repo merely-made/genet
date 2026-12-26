@@ -305,7 +305,8 @@ where
         inline_roots.extend(moved);
         let may_stop = inline_style_roots(&mut roots, inline_roots);
         coalesce_roots(dom, &mut roots, &may_stop);
-        let context = (!roots.is_empty()).then(|| SubtreeStyleContext::new(dom, style_set, &roots));
+        let context = (!roots.is_empty())
+            .then(|| SubtreeStyleContext::new(dom, style_set, device, &roots));
         let mut restyled_elements = 0;
         let mut descended = HashSet::new();
         if let Some(context) = &context {

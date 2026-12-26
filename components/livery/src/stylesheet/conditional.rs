@@ -1,15 +1,23 @@
-use std::sync::Arc;
+use super::conditions::Conditions;
+use crate::media::Device;
 
-use super::style_rule::RuleCondition;
-use crate::media::{Device, MediaQueryList};
-
+/// A rule that defines a name, with what its place in the sheet means for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Conditional<T> {
     rule: T,
-    media: Arc<[MediaQueryList]>,
+    conditions: Conditions,
+    layer: Option<usize>,
 }
 
 impl<T> Conditional<T> {
+    pub(super) fn new(rule: T, conditions: Conditions, layer: Option<usize>) -> Self {
+        Self {
+            rule,
+            conditions,
+            layer,
+        }
+    }
+
     pub fn rule(&self) -> &T {
         &self.rule
     }
@@ -19,32 +27,23 @@ impl<T> Conditional<T> {
     }
 
     pub fn applies(&self, device: &Device) -> bool {
-        self.media.iter().all(|media| media.matches(device))
+        self.conditions.hold_for_names(device)
     }
 
     pub fn is_unconditional(&self) -> bool {
-        self.media.is_empty()
+        !self.conditions.read_the_device()
+    }
+
+    /// The layer around the rule in the list of its sheet.
+    pub fn layer(&self) -> Option<usize> {
+        self.layer
     }
 
     pub fn map<U>(self, map: impl FnOnce(T) -> U) -> Conditional<U> {
         Conditional {
             rule: map(self.rule),
-            media: self.media,
-        }
-    }
-}
-
-impl<T: Clone> Conditional<T> {
-    pub(super) fn new(rule: &T, conditions: &[RuleCondition]) -> Self {
-        Self {
-            rule: rule.clone(),
-            media: conditions
-                .iter()
-                .filter_map(|condition| match condition {
-                    RuleCondition::Media(media) => Some(media.clone()),
-                    RuleCondition::Container(_) => None,
-                })
-                .collect(),
+            conditions: self.conditions,
+            layer: self.layer,
         }
     }
 }

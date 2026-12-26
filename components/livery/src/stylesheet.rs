@@ -1,24 +1,26 @@
-use std::sync::Arc;
-
 use crate::ComputedValues;
 use crate::cascade::{Origin, cascade_with_custom};
 use crate::css_source::{BlockItem, BlockScope, RuleRanges, block_items};
 use crate::custom::CustomProperties;
 use crate::media::{Device, MediaQueryList};
 use crate::selector::{Element, Namespaces, SelectorList};
-use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
 
 mod conditional;
+mod conditions;
 mod container;
 mod cssom;
 mod font_face;
 mod keyframes;
+mod layers;
 mod namespace;
 mod parse;
+mod rules;
 mod style_rule;
 
 pub use conditional::Conditional;
+use conditions::RuleCondition;
+pub use conditions::Conditions;
 pub use container::{ContainerCondition, ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
 pub(crate) use font_face::{is_font_format, is_font_technology};
@@ -26,10 +28,14 @@ pub use font_face::{
     FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
 };
 pub use keyframes::{Keyframe, Keyframes};
+pub use layers::{DeclaredLayer, LayerName, LayerTree};
 pub use namespace::NamespaceRule;
 use namespace::{declared, only_namespaces};
-use parse::{Context, RuleParser, rebind};
-use style_rule::RuleCondition;
+use parse::{Context, Head, RuleParser, rebind};
+pub use rules::{
+    ContainerRule, CssRule, LayerBlockRule, LayerStatementRule, MediaRule, StyleBlock,
+    SupportsRule,
+};
 pub use style_rule::{StyleRule, StyleRuleError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,113 +54,6 @@ impl StylesheetDiagnostic {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum CssRule {
-    Style(StyleBlock),
-    NestedDeclarations(StyleRule),
-    FontFace(FontFaceRule),
-    Media(MediaRule),
-    Container(ContainerRule),
-    Supports(SupportsRule),
-    Keyframes(Keyframes),
-    CounterStyle(CounterStyleRule),
-    Namespace(NamespaceRule),
-}
-
-impl CssRule {
-    pub fn children(&self) -> &[CssRule] {
-        match self {
-            Self::Style(block) => &block.children,
-            Self::Media(rule) => &rule.children,
-            Self::Container(rule) => &rule.children,
-            Self::Supports(rule) => &rule.children,
-            Self::NestedDeclarations(_)
-            | Self::FontFace(_)
-            | Self::Keyframes(_)
-            | Self::CounterStyle(_)
-            | Self::Namespace(_) => &[],
-        }
-    }
-
-    fn children_mut(&mut self) -> Option<&mut Vec<CssRule>> {
-        match self {
-            Self::Style(block) => Some(&mut block.children),
-            Self::Media(rule) => Some(&mut rule.children),
-            Self::Container(rule) => Some(&mut rule.children),
-            Self::Supports(rule) => Some(&mut rule.children),
-            Self::NestedDeclarations(_)
-            | Self::FontFace(_)
-            | Self::Keyframes(_)
-            | Self::CounterStyle(_)
-            | Self::Namespace(_) => None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct StyleBlock {
-    rule: StyleRule,
-    children: Vec<CssRule>,
-}
-
-impl StyleBlock {
-    pub fn rule(&self) -> &StyleRule {
-        &self.rule
-    }
-
-    pub fn children(&self) -> &[CssRule] {
-        &self.children
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct MediaRule {
-    query: MediaQueryList,
-    children: Vec<CssRule>,
-}
-
-impl MediaRule {
-    pub fn query(&self) -> &MediaQueryList {
-        &self.query
-    }
-
-    pub fn children(&self) -> &[CssRule] {
-        &self.children
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ContainerRule {
-    query: ContainerQuery,
-    children: Vec<CssRule>,
-}
-
-impl ContainerRule {
-    pub fn query(&self) -> &ContainerQuery {
-        &self.query
-    }
-
-    pub fn children(&self) -> &[CssRule] {
-        &self.children
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SupportsRule {
-    condition: SupportsCondition,
-    children: Vec<CssRule>,
-}
-
-impl SupportsRule {
-    pub fn condition(&self) -> &SupportsCondition {
-        &self.condition
-    }
-
-    pub fn children(&self) -> &[CssRule] {
-        &self.children
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Stylesheet {
     items: Vec<CssRule>,
     origin: Origin,
@@ -162,6 +61,7 @@ pub struct Stylesheet {
     generation: u64,
     document_media: Vec<MediaQueryList>,
     rules: Vec<StyleRule>,
+    layers: Vec<DeclaredLayer>,
     font_faces: Vec<Conditional<FontFaceRule>>,
     keyframes: Vec<Conditional<Keyframes>>,
     counter_styles: Vec<Conditional<CounterStyleRule>>,
@@ -178,6 +78,7 @@ impl Default for Stylesheet {
             generation: 0,
             document_media: Vec::new(),
             rules: Vec::new(),
+            layers: Vec::new(),
             font_faces: Vec::new(),
             keyframes: Vec::new(),
             counter_styles: Vec::new(),
@@ -220,7 +121,7 @@ impl Stylesheet {
             origin,
             source: Some(&source),
             namespaces: Namespaces::default(),
-            at_head: true,
+            head: Head::Layers,
             diagnostics: Vec::new(),
         };
         let items = parser.rules(&source.clean, BlockScope::Sheet, Context::SHEET);
@@ -264,7 +165,11 @@ impl Stylesheet {
     ) -> Result<usize, RuleMutationError> {
         let origin = self.origin;
         let namespaces = declared(&self.items);
-        let at_head = only_namespaces(&self.items);
+        let head = if only_namespaces(&self.items) {
+            Head::Namespaces
+        } else {
+            Head::Over
+        };
         let (rules, parent) = self.group_mut(group).ok_or(RuleMutationError::IndexSize)?;
         if index > rules.len() {
             return Err(RuleMutationError::IndexSize);
@@ -273,7 +178,7 @@ impl Stylesheet {
             origin,
             source: None,
             namespaces,
-            at_head,
+            head,
             diagnostics: Vec::new(),
         };
         let context = Context {
@@ -282,11 +187,11 @@ impl Stylesheet {
         };
         let clean = crate::css_comments::without_comments(rule);
         let rule = parser.single_rule(&clean, context)?;
-        let comes_first = matches!(rules.get(index), Some(CssRule::Namespace(_)));
-        if comes_first && !matches!(rule, CssRule::Namespace(_)) {
+        rules.insert(index, rule);
+        if group.is_empty() && !Head::admits(rules) {
+            rules.remove(index);
             return Err(RuleMutationError::Hierarchy);
         }
-        rules.insert(index, rule);
         self.reindex();
         Ok(index)
     }
@@ -383,62 +288,109 @@ impl Stylesheet {
     fn reindex(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.rules.clear();
+        self.layers.clear();
         self.font_faces.clear();
         self.keyframes.clear();
         self.counter_styles.clear();
         let items = std::mem::take(&mut self.items);
-        let conditions = self
+        let conditions: Conditions = self
             .document_media
             .iter()
             .cloned()
             .map(RuleCondition::Media)
             .collect();
-        self.index_rules(&items, &conditions);
+        for (item, rule) in items.iter().enumerate() {
+            let place = Place {
+                item,
+                conditions: conditions.clone(),
+                layer: None,
+            };
+            self.index_rules(std::slice::from_ref(rule), &place);
+        }
         self.items = items;
+        self.number_layers();
     }
 
-    fn index_rules(&mut self, rules: &[CssRule], conditions: &Arc<[RuleCondition]>) {
+    fn index_rules(&mut self, rules: &[CssRule], place: &Place) {
         for rule in rules {
             match rule {
                 CssRule::Style(block) => {
-                    self.index_rule(&block.rule, conditions);
-                    self.index_rules(&block.children, conditions);
+                    self.index_rule(&block.rule, place);
+                    self.index_rules(&block.children, place);
                 },
-                CssRule::NestedDeclarations(rule) => self.index_rule(rule, conditions),
+                CssRule::NestedDeclarations(rule) => self.index_rule(rule, place),
                 CssRule::Media(rule) => {
-                    let query = rule.query.clone();
-                    let conditions = with_condition(conditions, RuleCondition::Media(query));
-                    self.index_rules(&rule.children, &conditions);
+                    let inner = place.under(RuleCondition::Media(rule.query.clone()));
+                    self.index_rules(&rule.children, &inner);
                 },
                 CssRule::Container(rule) => {
-                    let conditions =
-                        with_condition(conditions, RuleCondition::Container(rule.query.clone()));
-                    self.index_rules(&rule.children, &conditions);
+                    let inner = place.under(RuleCondition::Container(rule.query.clone()));
+                    self.index_rules(&rule.children, &inner);
                 },
                 CssRule::Supports(rule) => {
                     if rule.condition.holds() {
-                        self.index_rules(&rule.children, conditions);
+                        self.index_rules(&rule.children, place);
+                    }
+                },
+                CssRule::LayerBlock(rule) => {
+                    let inner = Place {
+                        layer: Some(self.declare_layer(rule.name.clone(), place)),
+                        ..place.clone()
+                    };
+                    self.index_rules(&rule.children, &inner);
+                },
+                CssRule::LayerStatement(rule) => {
+                    for name in &rule.names {
+                        self.declare_layer(Some(name.clone()), place);
                     }
                 },
                 CssRule::FontFace(rule) => {
                     if rule.is_usable() {
-                        self.font_faces.push(Conditional::new(rule, conditions));
+                        self.font_faces.push(place.of(rule));
                     }
                 },
-                CssRule::Keyframes(rule) => self.keyframes.push(Conditional::new(rule, conditions)),
-                CssRule::CounterStyle(rule) => {
-                    self.counter_styles.push(Conditional::new(rule, conditions));
-                },
+                CssRule::Keyframes(rule) => self.keyframes.push(place.of(rule)),
+                CssRule::CounterStyle(rule) => self.counter_styles.push(place.of(rule)),
                 CssRule::Namespace(_) => {},
             }
         }
     }
 
-    fn index_rule(&mut self, rule: &StyleRule, conditions: &Arc<[RuleCondition]>) {
+    fn index_rule(&mut self, rule: &StyleRule, place: &Place) {
         let source_order = self
             .source_order_offset
             .saturating_add(self.rules.len() as u64);
-        self.rules.push(rule.indexed(conditions.clone(), source_order));
+        self.rules
+            .push(rule.indexed(place.conditions.clone(), place.layer, source_order));
+    }
+
+    fn declare_layer(&mut self, name: Option<LayerName>, place: &Place) -> usize {
+        self.layers.push(DeclaredLayer {
+            item: place.item,
+            outer: place.layer,
+            name,
+            conditions: place.conditions.clone(),
+        });
+        self.layers.len() - 1
+    }
+
+    /// Gives the rules the order of the layers of this sheet alone.
+    fn number_layers(&mut self) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let mut tree = LayerTree::default();
+        let mut places = Vec::with_capacity(self.layers.len());
+        for layer in &self.layers {
+            let outer = layer.outer.map_or(LayerTree::OUTSIDE, |outer| places[outer]);
+            places.push(tree.declare(outer, layer.name.as_ref()));
+        }
+        let order = tree.order();
+        for rule in &mut self.rules {
+            if let Some(layer) = rule.declared_layer() {
+                rule.set_layer(order[places[layer]]);
+            }
+        }
     }
 
     pub fn reindexed_rules(&self, offset: u64) -> Vec<StyleRule> {
@@ -461,6 +413,11 @@ impl Stylesheet {
         &self.diagnostics
     }
 
+    /// The cascade layers in the order in which the sheet names them.
+    pub fn layers(&self) -> &[DeclaredLayer] {
+        &self.layers
+    }
+
     pub fn font_faces(&self) -> &[Conditional<FontFaceRule>] {
         &self.font_faces
     }
@@ -478,15 +435,25 @@ impl Stylesheet {
     }
 }
 
-fn with_condition(
-    conditions: &Arc<[RuleCondition]>,
-    condition: RuleCondition,
-) -> Arc<[RuleCondition]> {
-    conditions
-        .iter()
-        .cloned()
-        .chain(std::iter::once(condition))
-        .collect()
+/// Where a rule stands in its sheet.
+#[derive(Clone)]
+struct Place {
+    item: usize,
+    conditions: Conditions,
+    layer: Option<usize>,
+}
+
+impl Place {
+    fn under(&self, condition: RuleCondition) -> Self {
+        Self {
+            conditions: self.conditions.and(condition),
+            ..self.clone()
+        }
+    }
+
+    fn of<T: Clone>(&self, rule: &T) -> Conditional<T> {
+        Conditional::new(rule.clone(), self.conditions.clone(), self.layer)
+    }
 }
 
 pub fn cascade_rules<E>(

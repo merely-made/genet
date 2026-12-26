@@ -1,6 +1,7 @@
-use std::{error::Error, fmt, sync::Arc};
+use std::{error::Error, fmt};
 
-use super::container::{ContainerQuery, ContainerSnapshot};
+use super::conditions::{Conditions, RuleCondition};
+use super::container::ContainerSnapshot;
 use crate::cascade::{
     CascadeLayer, DECLARATIONS_IN_RULE, DeclarationBlock, MatchedCustomDeclaration,
     MatchedDeclaration, Origin, Specificity, parse_declaration_block,
@@ -34,26 +35,12 @@ pub struct StyleRule {
     authored_ranges: bool,
     selector_text: String,
     declaration_text: String,
-    conditions: Arc<[RuleCondition]>,
+    conditions: Conditions,
     origin: Origin,
+    declared_layer: Option<usize>,
     layer: CascadeLayer,
     source_order: u64,
     tree_counting: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum RuleCondition {
-    Media(MediaQueryList),
-    Container(ContainerQuery),
-}
-
-impl RuleCondition {
-    fn matches(&self, device: &Device, containers: &[ContainerSnapshot]) -> bool {
-        match self {
-            Self::Media(media) => media.matches(device),
-            Self::Container(query) => query.matches(containers, device),
-        }
-    }
 }
 
 fn declares_tree_counting(declarations: &str) -> bool {
@@ -97,18 +84,29 @@ impl StyleRule {
             selector_text,
             declaration_text: declarations.trim().to_owned(),
             tree_counting: declares_tree_counting(declarations),
-            conditions: Arc::new([]),
+            conditions: Conditions::default(),
             origin,
+            declared_layer: None,
             layer: CascadeLayer::Unlayered,
             source_order: 0,
         }
     }
 
-    pub(super) fn indexed(&self, conditions: Arc<[RuleCondition]>, source_order: u64) -> Self {
+    pub(super) fn indexed(
+        &self,
+        conditions: Conditions,
+        declared_layer: Option<usize>,
+        source_order: u64,
+    ) -> Self {
         let mut rule = self.clone();
         rule.conditions = conditions;
+        rule.declared_layer = declared_layer;
         rule.source_order = source_order;
         rule
+    }
+
+    pub(super) fn set_layer(&mut self, layer: CascadeLayer) {
+        self.layer = layer;
     }
 
     pub(super) fn set_source_order(&mut self, source_order: u64) {
@@ -207,19 +205,11 @@ impl StyleRule {
     }
 
     pub fn has_container_query(&self) -> bool {
-        self.conditions
-            .iter()
-            .any(|condition| matches!(condition, RuleCondition::Container(_)))
+        self.conditions.read_containers()
     }
 
     pub fn container_query_lengths(&self) -> MissingLengths {
-        self.conditions
-            .iter()
-            .filter_map(|condition| match condition {
-                RuleCondition::Container(query) => Some(query.relative_lengths()),
-                RuleCondition::Media(_) => None,
-            })
-            .fold(MissingLengths::default(), MissingLengths::union)
+        self.conditions.container_query_lengths()
     }
 
     pub fn source_order(&self) -> u64 {
@@ -228,6 +218,16 @@ impl StyleRule {
 
     pub fn origin(&self) -> Origin {
         self.origin
+    }
+
+    /// The place of the rule in the list of the layers that its sheet names.
+    pub fn declared_layer(&self) -> Option<usize> {
+        self.declared_layer
+    }
+
+    /// The layer of the rule in the cascade of its sheet alone.
+    pub fn layer(&self) -> CascadeLayer {
+        self.layer
     }
 
     pub fn crosses_tree_scope(&self) -> bool {
@@ -309,6 +309,7 @@ impl StyleRule {
             .map(|(index, declaration)| MatchedDeclaration {
                 declaration: declaration.clone(),
                 origin: self.origin,
+                tree: 0,
                 layer: self.layer,
                 specificity,
                 source_order: self.order_of(index),
@@ -389,6 +390,7 @@ impl StyleRule {
             .map(|(index, declaration)| MatchedCustomDeclaration {
                 declaration: declaration.clone(),
                 origin: self.origin,
+                tree: 0,
                 layer: self.layer,
                 specificity,
                 source_order: self.order_of(index),
@@ -416,8 +418,7 @@ impl StyleRule {
         E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.conditions
-            .iter()
-            .all(|condition| condition.matches(device, containers))
+            .hold(device, containers)
             .then(|| {
                 self.selectors.matching_specificity_for_pseudo(
                     element,

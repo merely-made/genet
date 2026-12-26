@@ -1911,6 +1911,22 @@
     },
     get conditions() { return Object.freeze(containerConditions(this)); },
   }));
+  function CSSLayerBlockRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
+  CSSLayerBlockRule.prototype = Object.create(CSSGroupingRule.prototype); CSSLayerBlockRule.prototype.constructor = CSSLayerBlockRule;
+  Object.defineProperty(CSSLayerBlockRule.prototype, 'name', { configurable: true, enumerable: true, get: function() {
+    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
+  }});
+  function CSSLayerStatementRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
+  CSSLayerStatementRule.prototype = Object.create(CSSRuleBase.prototype); CSSLayerStatementRule.prototype.constructor = CSSLayerStatementRule;
+  var layerNameLists = new WeakMap();
+  Object.defineProperty(CSSLayerStatementRule.prototype, 'nameList', { configurable: true, enumerable: true, get: function() {
+    var names = layerNameLists.get(this);
+    if (!names) {
+      names = Object.freeze(String(__styleSheetRuleName(this.__sheetKey, cssomPath(this.__path))).split(', '));
+      layerNameLists.set(this, names);
+    }
+    return names;
+  }});
   function CSSKeyframesRule(sheetKey, path, parentRule) {
     CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
   }
@@ -2028,6 +2044,8 @@
     else if (kind === 'media') rule = new CSSMediaRule(sheetKey, path, parentRule);
     else if (kind === 'container') rule = new CSSContainerRule(sheetKey, path, parentRule);
     else if (kind === 'supports') rule = new CSSSupportsRule(sheetKey, path, parentRule);
+    else if (kind === 'layer-block') rule = new CSSLayerBlockRule(sheetKey, path, parentRule);
+    else if (kind === 'layer-statement') rule = new CSSLayerStatementRule(sheetKey, path, parentRule);
     else if (kind === 'keyframes') rule = new CSSKeyframesRule(sheetKey, path, parentRule);
     else if (kind === 'keyframe') rule = new CSSKeyframeRule(sheetKey, path, parentRule);
     else if (kind === 'counter-style') rule = new CSSCounterStyleRule(sheetKey, path, parentRule);
@@ -2064,12 +2082,13 @@
   globalThis.CSSStyleProperties = CSSStyleProperties;
   globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
   [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
-   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSNamespaceRule,
-   CSSStyleDeclaration, MediaList,
+   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSKeyframesRule,
+   CSSKeyframeRule, CSSCounterStyleRule, CSSNamespaceRule, CSSStyleDeclaration, MediaList,
    CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
-  [CSSStyleRule, CSSConditionRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
+  Object.setPrototypeOf(CSSLayerStatementRule, CSSRule);
+  [CSSStyleRule, CSSConditionRule, CSSLayerBlockRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
   [CSSMediaRule, CSSSupportsRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSConditionRule); });
   globalThis.CSSStyleRule = CSSStyleRule;
   globalThis.CSSNestedDeclarations = CSSNestedDeclarations;
@@ -2078,6 +2097,8 @@
   globalThis.CSSMediaRule = CSSMediaRule;
   globalThis.CSSSupportsRule = CSSSupportsRule;
   globalThis.CSSContainerRule = CSSContainerRule;
+  globalThis.CSSLayerBlockRule = CSSLayerBlockRule;
+  globalThis.CSSLayerStatementRule = CSSLayerStatementRule;
   globalThis.CSSKeyframesRule = CSSKeyframesRule;
   globalThis.CSSCounterStyleRule = CSSCounterStyleRule;
   globalThis.CSSNamespaceRule = CSSNamespaceRule;

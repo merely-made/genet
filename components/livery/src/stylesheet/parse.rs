@@ -1,6 +1,6 @@
 use super::{
-    ContainerRule, CssRule, MediaRule, RuleMutationError, StyleBlock, StyleRule,
-    StylesheetDiagnostic, SupportsRule,
+    ContainerRule, CssRule, LayerBlockRule, LayerName, LayerStatementRule, MediaRule,
+    RuleMutationError, StyleBlock, StyleRule, StylesheetDiagnostic, SupportsRule,
     container::ContainerQuery,
     font_face::FontFaceRule,
     keyframes::{keyframes_name, parse_keyframes},
@@ -36,12 +36,40 @@ impl Context<'_> {
     }
 }
 
+/// What came before a rule of a sheet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Head {
+    /// Nothing, or statements that only name layers.
+    Layers,
+    Namespaces,
+    Over,
+}
+
+impl Head {
+    fn after(self, rule: &CssRule) -> Self {
+        match (self, rule) {
+            (Self::Layers, CssRule::LayerStatement(_)) => Self::Layers,
+            (Self::Layers | Self::Namespaces, CssRule::Namespace(_)) => Self::Namespaces,
+            _ => Self::Over,
+        }
+    }
+
+    /// Whether the rules of a sheet may stand in this order.
+    pub(super) fn admits(rules: &[CssRule]) -> bool {
+        let mut head = Self::Layers;
+        rules.iter().all(|rule| {
+            let is_late = head == Self::Over && matches!(rule, CssRule::Namespace(_));
+            head = head.after(rule);
+            !is_late
+        })
+    }
+}
+
 pub(super) struct RuleParser<'a> {
     pub origin: Origin,
     pub source: Option<&'a CommentMap>,
     pub namespaces: Namespaces,
-    /// Whether nothing but namespaces came before.
-    pub at_head: bool,
+    pub head: Head,
     pub diagnostics: Vec<StylesheetDiagnostic>,
 }
 
@@ -49,6 +77,7 @@ enum AtRule<'a> {
     Media(&'a str),
     Container(&'a str),
     Supports(&'a str),
+    Layer(&'a str),
     FontFace,
     Keyframes(Box<str>),
     CounterStyle(&'a str),
@@ -64,6 +93,7 @@ impl<'a> AtRule<'a> {
             AtRuleName::Media => Self::Media(rest),
             AtRuleName::Container => Self::Container(rest),
             AtRuleName::Supports => Self::Supports(rest),
+            AtRuleName::Layer => Self::Layer(rest),
             AtRuleName::FontFace if rest.is_empty() => Self::FontFace,
             AtRuleName::Keyframes => {
                 keyframes_name(rest).map_or(Self::Unsupported, Self::Keyframes)
@@ -127,7 +157,7 @@ impl RuleParser<'_> {
         if misplaced {
             return Err(RuleMutationError::Hierarchy);
         }
-        if namespace.and_then(NamespaceRule::parse).is_some() && !self.at_head {
+        if namespace.and_then(NamespaceRule::parse).is_some() && self.head == Head::Over {
             return Err(RuleMutationError::InvalidState);
         }
         self.rule(item, context).ok_or_else(|| {
@@ -139,11 +169,11 @@ impl RuleParser<'_> {
     }
 
     fn rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
-        let rule = self.any_rule(item, context);
-        if context.depth == 0 && rule.is_some() {
-            self.at_head &= matches!(rule, Some(CssRule::Namespace(_)));
+        let rule = self.any_rule(item, context)?;
+        if context.depth == 0 {
+            self.head = self.head.after(&rule);
         }
-        rule
+        Some(rule)
     }
 
     fn any_rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
@@ -151,7 +181,15 @@ impl RuleParser<'_> {
             BlockItem::Declarations(source) => self.nested_declarations(source, context),
             BlockItem::Statement(source) => match AtRuleName::split(source) {
                 (Some(AtRuleName::Charset), _) if context.depth == 0 => None,
-                (Some(AtRuleName::Namespace), rest) if context.depth == 0 && self.at_head => {
+                (Some(AtRuleName::Layer), names) if context.parent.is_none() => {
+                    match LayerName::parse_list(names) {
+                        Some(names) => Some(CssRule::LayerStatement(LayerStatementRule { names })),
+                        None => self.report(source, "malformed layer names"),
+                    }
+                },
+                (Some(AtRuleName::Namespace), rest)
+                    if context.depth == 0 && self.head != Head::Over =>
+                {
                     let Some(rule) = NamespaceRule::parse(rest) else {
                         return self.report(source, "malformed namespace");
                     };
@@ -203,6 +241,19 @@ impl RuleParser<'_> {
                     children: self.rules(body, inner.scope(), inner),
                 })),
                 Err(error) => self.report(prelude, error.to_string()),
+            },
+            AtRule::Layer(name) => {
+                let name = match name {
+                    "" => None,
+                    name => match LayerName::parse(name) {
+                        Some(name) => Some(name),
+                        None => return self.report(prelude, "malformed layer name"),
+                    },
+                };
+                Some(CssRule::LayerBlock(LayerBlockRule {
+                    name,
+                    children: self.rules(body, inner.scope(), inner),
+                }))
             },
             AtRule::FontFace => Some(CssRule::FontFace(FontFaceRule::parse(body))),
             AtRule::Keyframes(name) => {
@@ -284,7 +335,9 @@ pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList, namespaces
             CssRule::Media(rule) => rebind(&mut rule.children, parent, namespaces),
             CssRule::Container(rule) => rebind(&mut rule.children, parent, namespaces),
             CssRule::Supports(rule) => rebind(&mut rule.children, parent, namespaces),
+            CssRule::LayerBlock(rule) => rebind(&mut rule.children, parent, namespaces),
             CssRule::FontFace(_)
+            | CssRule::LayerStatement(_)
             | CssRule::Keyframes(_)
             | CssRule::CounterStyle(_)
             | CssRule::Namespace(_) => {},

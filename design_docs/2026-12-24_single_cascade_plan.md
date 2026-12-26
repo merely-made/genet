@@ -4,8 +4,9 @@
 the CSS folders changed, and a resized window restyles about three times faster
 ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-24_single_cascade_plan_receipts.md)).
 Phase 2 (`@supports`) built. Phase 4 (`all`, `revert`, `revert-layer`, `revert-rule`) built.
-Phase 5 (cascade layers) is taken: it is written and lands next. Phases 3 and 6 are open: the
-cascade over rules instead of copied declarations, and `@scope`.
+Phase 5 (cascade layers): `@layer` and the order of shadow trees built, `@import` with `layer`
+and `supports()` is written and lands next. Phases 3 and 6 are open: the cascade over rules
+instead of copied declarations, and `@scope`.
 
 Turnstone's own interface is a Genet document. Laying out one of its panes from nothing spent
 21% of the time on styles, and 90% of that on the cascade itself (a profile taken on an M4 iMac,
@@ -120,14 +121,22 @@ declarations to pass over.
 
 ### Layers (phase 5)
 
-Each sheet lists the layers it names, in order, with the conditions around them. A style set
-merges the lists of all sheets of one origin and one tree into the layer order, for a given
-device: a layer inside `@media` counts only while the condition holds, and one inside
-`@container` always counts. `@keyframes`, `@font-face` and `@counter-style` with the same name
-are chosen by the same order.
+Each sheet lists the layers it names, in order, with the conditions around them
+(`livery/src/stylesheet/layers.rs`). A style set merges the lists of all author sheets of one
+tree into the layer order, for a given device (`genet-livery/src/style/layers.rs`): a layer
+inside `@media` counts only while the condition holds, and one inside `@container` always counts.
+`@keyframes`, `@font-face` and `@counter-style` with the same name are chosen by the same order.
 
-An imported sheet carries its layer and its conditions as data. Today `@import` with a media list
-wraps the imported text in `@media { … }`, and that hides the `@import` rules inside it.
+The same step notes for each sheet its shadow tree and how many trees are around that one
+(`style/scopes.rs`). The cascade then compares trees as the table above says. What a shadow tree
+says about its own host counts as the innermost. A page without layers and shadow trees skips
+all of this.
+
+A layer statement may stand before `@import` and `@namespace` rules, but not between two of them.
+Inserting a rule that would break this order throws a `HierarchyRequestError`.
+
+An imported sheet keeps its media condition as data (`style/sheet_media.rs`). Its layer and its
+`supports()` come the same way.
 
 ### Scope (phase 6)
 
@@ -166,9 +175,10 @@ animations.
 ### Phase 5: layers
 
 Taken (2026-12-26): written in the standards thread, and tested against Chrome 159 with random
-pages. The same thread lands what scripts see of style sheets (the layer and import rules,
-`disabled`, edits of keyframes and counter styles) and `display: inline-flex` with the baselines
-of flex and grid items.
+pages. `@layer` in both forms, the order of trees and the two layer rules for scripts are built.
+`@import` with `layer` and `supports()` is next. The same thread lands what else scripts see of
+style sheets (`disabled`, edits of keyframes and counter styles) and `display: inline-flex` with
+the baselines of flex and grid items.
 
 **Done when:** both forms of `@layer` and `@import` with `layer`, `layer()`, `supports()` and
 media work, nested imports included; scripts see `CSSLayerBlockRule`, `CSSLayerStatementRule` and
@@ -184,6 +194,14 @@ Not in this plan: `@property` (151 points in tests that use it), `@starting-styl
 engine) and `@namespace`.
 
 ## Findings
+
+### 2026-12-26 layers
+
+- Chrome 159 takes `@layer initial;`. The standard forbids the CSS-wide words as names, so Genet
+  drops the rule.
+- `nameList` gives the same frozen list each time, as Web IDL asks. Chrome makes a new one.
+- `@keyframes`, `@font-face`, `@counter-style` and container names still belong to the whole
+  document. The standard keeps those of a shadow tree inside it.
 
 ### 2026-12-26 rolling back
 
@@ -222,6 +240,18 @@ engine) and `@namespace`.
   that set to see which changes reach an element's children, so a later rewrite has to keep it.
 
 ## Progress
+
+- **2026-12-26.** Phase 5, first half: `livery/src/stylesheet/{layers,conditions,conditional}.rs`,
+  `genet-livery/src/style/{layers,scopes}.rs`, and for scripts `CSSLayerBlockRule` and
+  `CSSLayerStatementRule`. 1,680 random pages were compared with Chrome 159, about 67,000 values:
+  58 differ, 50 of them because the root's children inherit its `display`, 8 in chains of
+  rollbacks.
+  Passing WPT checks on Vano before phase 4 and after this step: `css-cascade` 549 to 853,
+  `css-variables` 341 to 371, `css-fonts` 3,603 to 3,629, `cssom` 3,108 to 3,128, `css-shadow` 109
+  to 128, `css-nesting` 44 to 49, `css-conditional` 2,111 to 2,115. Three were lost, all in
+  `all-prop-initial-xml`.
+  What still fails of `css-cascade/layer-*` waits for `@import`, for sheets that scripts keep or
+  make, for `@property`, or for animated values in `getComputedStyle()`.
 
 - **2026-12-26.** Phase 4 built: `livery/src/cascade/{rollback,run,explanation}.rs`, one
   `WideKeyword` for every list of the CSS-wide words, and `all` in `properties.toml` and in the

@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use super::{CssRule, StyleRule};
+use super::{CssRule, LayerName, StyleRule};
 use crate::cascade::DeclarationBlock;
 use crate::media::MediaQueryList;
 
@@ -13,6 +13,8 @@ pub enum CssomRuleKind {
     Media,
     Container,
     Supports,
+    LayerBlock,
+    LayerStatement,
     Keyframes,
     Keyframe,
     CounterStyle,
@@ -28,6 +30,7 @@ pub struct CssomRule {
     pub condition_text: Option<String>,
     pub name: Option<String>,
     pub conditions: Vec<(String, String)>,
+    pub layer_names: Vec<String>,
     pub key_text: Option<String>,
     pub children: Vec<CssomRule>,
 }
@@ -42,6 +45,7 @@ impl CssomRule {
             condition_text: None,
             name: None,
             conditions: Vec::new(),
+            layer_names: Vec::new(),
             key_text: None,
             children,
         }
@@ -131,6 +135,28 @@ impl CssRule {
                 CssomRule {
                     condition_text: Some(condition.to_owned()),
                     ..CssomRule::new(CssomRuleKind::Supports, css_text, children)
+                }
+            },
+            Self::LayerBlock(rule) => {
+                let name = rule.name().map(LayerName::to_string).unwrap_or_default();
+                let children = cssom_rules(rule.children());
+                let separator = if name.is_empty() { "" } else { " " };
+                let css_text = format!("@layer {name}{separator}{{{}\n}}", group_lines(&children));
+                CssomRule {
+                    name: Some(name),
+                    ..CssomRule::new(CssomRuleKind::LayerBlock, css_text, children)
+                }
+            },
+            Self::LayerStatement(rule) => {
+                let names = rule.names().iter().map(LayerName::to_string);
+                let names = names.collect::<Vec<_>>();
+                CssomRule {
+                    layer_names: names.clone(),
+                    ..CssomRule::new(
+                        CssomRuleKind::LayerStatement,
+                        format!("@layer {};", names.join(", ")),
+                        Vec::new(),
+                    )
                 }
             },
             Self::Keyframes(rule) => rule.cssom_rule(),

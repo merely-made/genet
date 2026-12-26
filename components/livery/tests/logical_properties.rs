@@ -11,6 +11,7 @@ fn cascade(parent: Option<&ComputedValues>, css: &str) -> (ComputedValues, Prope
     let declarations = declarations.map(|(declaration, source_order)| MatchedDeclaration {
         declaration,
         origin: Origin::Author,
+        tree: 0,
         layer: CascadeLayer::Unlayered,
         specificity: Specificity(1),
         source_order,
@@ -21,6 +22,7 @@ fn cascade(parent: Option<&ComputedValues>, css: &str) -> (ComputedValues, Prope
     let custom = custom.map(|(declaration, source_order)| MatchedCustomDeclaration {
         declaration,
         origin: Origin::Author,
+        tree: 0,
         layer: CascadeLayer::Unlayered,
         specificity: Specificity(1),
         source_order,

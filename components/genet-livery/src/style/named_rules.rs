@@ -9,10 +9,17 @@ use super::StyleSet;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct NamedRules {
-    font_faces: Vec<Conditional<FontFaceRule>>,
-    keyframes: Vec<Conditional<SourcedKeyframes>>,
-    counter_styles: Vec<Conditional<CounterStyleRule>>,
+    font_faces: Vec<SheetRule<FontFaceRule>>,
+    keyframes: Vec<SheetRule<SourcedKeyframes>>,
+    counter_styles: Vec<SheetRule<CounterStyleRule>>,
     fixed_counter_styles: Option<Arc<CounterStyles>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct SheetRule<T> {
+    /// The author sheet with the rule, `None` for the browser's own sheet.
+    sheet: Option<usize>,
+    entry: Conditional<T>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,42 +31,57 @@ struct SourcedKeyframes {
 impl NamedRules {
     pub(super) fn add_keyframes(
         &mut self,
+        sheet: Option<usize>,
         rules: &[Conditional<Keyframes>],
         source_url: Option<&str>,
     ) {
         let source_url = source_url.map(Arc::<str>::from);
-        self.keyframes.extend(rules.iter().cloned().map(|rule| {
-            rule.map(|rule| SourcedKeyframes {
-                rule,
-                source_url: source_url.clone(),
-            })
-        }));
+        let sourced = |rule| SourcedKeyframes {
+            rule,
+            source_url: source_url.clone(),
+        };
+        let entries = rules.iter().cloned().map(|entry| entry.map(&sourced));
+        add(&mut self.keyframes, sheet, entries);
     }
 
     pub(super) fn add_font_faces(
         &mut self,
+        sheet: Option<usize>,
         rules: impl IntoIterator<Item = Conditional<FontFaceRule>>,
     ) {
-        self.font_faces.extend(rules);
+        add(&mut self.font_faces, sheet, rules);
     }
 
-    pub(super) fn add_counter_styles(&mut self, rules: &[Conditional<CounterStyleRule>]) {
-        self.counter_styles.extend_from_slice(rules);
+    pub(super) fn add_counter_styles(
+        &mut self,
+        sheet: Option<usize>,
+        rules: &[Conditional<CounterStyleRule>],
+    ) {
+        add(&mut self.counter_styles, sheet, rules.iter().cloned());
     }
 
-    pub(super) fn finish(mut self) -> Self {
-        self.fixed_counter_styles = self
-            .counter_styles
-            .iter()
-            .all(Conditional::is_unconditional)
-            .then(|| CounterStyles::with_rules(self.counter_styles.iter().map(Conditional::rule)));
+    /// Keeps the counter styles ready if the device can't change them.
+    pub(super) fn finish(mut self, has_layers: bool) -> Self {
+        let mut rules = self.counter_styles.iter().map(|rule| &rule.entry);
+        let is_fixed = !has_layers && rules.clone().all(Conditional::is_unconditional);
+        self.fixed_counter_styles =
+            is_fixed.then(|| CounterStyles::with_rules(rules.by_ref().map(Conditional::rule)));
         self
     }
 }
 
+fn add<T>(
+    rules: &mut Vec<SheetRule<T>>,
+    sheet: Option<usize>,
+    entries: impl IntoIterator<Item = Conditional<T>>,
+) {
+    let entries = entries.into_iter();
+    rules.extend(entries.map(|entry| SheetRule { sheet, entry }));
+}
+
 impl StyleSet {
-    pub fn font_faces<'a>(&'a self, device: &'a Device) -> impl Iterator<Item = &'a FontFaceRule> {
-        in_force(&self.named.font_faces, device)
+    pub fn font_faces(&self, device: &Device) -> impl Iterator<Item = &FontFaceRule> {
+        self.in_force(&self.named.font_faces, device, |_| true)
     }
 
     pub fn names_font_file(&self, url: &str) -> bool {
@@ -67,14 +89,14 @@ impl StyleSet {
         self.named
             .font_faces
             .iter()
-            .flat_map(|face| face.rule().sources())
+            .flat_map(|face| face.entry.rule().sources())
             .filter_map(FaceSource::url)
             .any(|named| file_url(named) == file)
     }
 
     pub fn counter_styles(&self, device: &Device) -> Arc<CounterStyles> {
         self.named.fixed_counter_styles.clone().unwrap_or_else(|| {
-            CounterStyles::with_rules(in_force(&self.named.counter_styles, device))
+            CounterStyles::with_rules(self.in_force(&self.named.counter_styles, device, |_| true))
         })
     }
 
@@ -83,21 +105,31 @@ impl StyleSet {
         name: &str,
         device: &Device,
     ) -> Option<(&Keyframes, Option<&str>)> {
-        self.named
-            .keyframes
-            .iter()
-            .rev()
-            .find(|entry| entry.rule().rule.name() == name && entry.applies(device))
-            .map(Conditional::rule)
-            .map(|entry| (&entry.rule, entry.source_url.as_deref()))
+        self.in_force(&self.named.keyframes, device, |keyframes| {
+            keyframes.rule.name() == name
+        })
+        .next_back()
+        .map(|entry| (&entry.rule, entry.source_url.as_deref()))
     }
-}
 
-fn in_force<'a, T>(rules: &'a [Conditional<T>], device: &'a Device) -> impl Iterator<Item = &'a T> {
-    rules
-        .iter()
-        .filter(|rule| rule.applies(device))
-        .map(Conditional::rule)
+    /// The rules that `wanted` picks and whose conditions hold, the one that wins last.
+    fn in_force<'a, T>(
+        &self,
+        rules: &'a [SheetRule<T>],
+        device: &Device,
+        wanted: impl Fn(&T) -> bool,
+    ) -> std::vec::IntoIter<&'a T> {
+        let mut rules: Vec<_> = rules
+            .iter()
+            .filter(|rule| wanted(rule.entry.rule()) && rule.entry.applies(device))
+            .collect();
+        if rules.len() > 1 && self.has_layers() {
+            let sheets = self.sheet_layers(device, |_| None);
+            rules.sort_by_key(|rule| rule.sheet.map(|sheet| sheets[sheet].at(rule.entry.layer())));
+        }
+        let rules: Vec<_> = rules.into_iter().map(|rule| rule.entry.rule()).collect();
+        rules.into_iter()
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -161,6 +193,39 @@ mod tests {
         assert!(!faces.follow(&styles, &Device::screen(450.0, 300.0)));
         assert!(faces.follow(&styles, &wide));
         assert_eq!(families(&faces), ["Always", "Wide"]);
+    }
+
+    #[test]
+    fn a_later_layer_wins_between_rules_of_one_name() {
+        let named = |name: &str| {
+            let offset = name.len();
+            format!(
+                "@keyframes move {{ {offset}% {{ left: 1px }} }} \
+                 @counter-style stars {{ system: cyclic; symbols: '{name}'; suffix: '' }} \
+                 @font-face {{ font-family: {name}; src: url(a.ttf) }}"
+            )
+        };
+        let layer = |name: &str| format!("@layer {name} {{ {} }}", named(name));
+        let style = "stars".parse().expect("a counter style name");
+        let order = "@media (min-width: 500px) { @layer aa, b; }";
+        let sheets = [[order, &layer("b")].concat(), layer("aa")];
+        let layered = StyleSet::parse("", &[&sheets[0], &sheets[1]]);
+        let outside = StyleSet::parse("", &[&named("ccc"), &sheets[0], &sheets[1]]);
+        for (styles, width, expected) in [
+            (&layered, 400.0, vec!["b", "aa"]),
+            (&layered, 600.0, vec!["aa", "b"]),
+            (&outside, 600.0, vec!["aa", "b", "ccc"]),
+        ] {
+            let device = Device::screen(width, 300.0);
+            let faces = styles.font_faces(&device).map(FontFaceRule::family);
+            assert_eq!(faces.collect::<Vec<_>>(), expected);
+            let winner = expected[expected.len() - 1];
+            let marker = styles.counter_styles(&device).marker(&style, 1);
+            assert_eq!(marker.as_deref(), Some(winner));
+            let (keyframes, _) = styles.keyframes("move", &device).expect("keyframes");
+            let offset = keyframes.frames()[0].offset();
+            assert_eq!((offset * 100.0).round(), winner.len() as f64);
+        }
     }
 
     #[test]

@@ -6,6 +6,8 @@ use std::rc::Rc;
 use genet_host_api::Destination;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest};
 
+use crate::harness::meta_directives;
+
 const ORIGIN: &str = "http://web-platform.test";
 
 pub(crate) struct DiskFetch {
@@ -146,6 +148,50 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+struct Served {
+    headers: Headers,
+    body: Vec<u8>,
+}
+
+fn stored(file: &Path, path: &str) -> Option<Served> {
+    let body = std::fs::read(file).ok()?;
+    let mut headers = file_headers(file);
+    if header(&headers, "Content-Type").is_none() {
+        set_header(&mut headers, "Content-Type", content_type(path), false);
+    }
+    Some(Served { headers, body })
+}
+
+fn worker_script(file: &Path, path: &str) -> Option<Served> {
+    let (stem, call, end) = match path.strip_suffix(".any.worker.js") {
+        Some(stem) => (stem, "importScripts(", ")"),
+        None => (path.strip_suffix(".any.worker-module.js")?, "import ", ""),
+    };
+    let own = format!("{stem}.any.js");
+    let test = file.with_file_name(own.rsplit('/').next()?.replace("%20", " "));
+    let source = std::fs::read(&test).ok()?;
+    let (scripts, _) = meta_directives(&String::from_utf8_lossy(&source));
+    let mut text = "self.GLOBAL = {
+  isWindow: function() { return false; },
+  isWorker: function() { return true; },
+  isShadowRealm: function() { return false; },
+};
+"
+    .to_owned();
+    let harness = "/resources/testharness.js".to_owned();
+    let scripts = std::iter::once(harness).chain(scripts);
+    for script in scripts.chain([own]) {
+        text += &format!("{call}{script:?}{end};\n");
+    }
+    text += "done();\n";
+    let mut headers = file_headers(&test);
+    set_header(&mut headers, "Content-Type", "text/javascript", false);
+    Some(Served {
+        headers,
+        body: text.into_bytes(),
+    })
+}
+
 impl FetchHandler for DiskFetch {
     fn fetch(&self, req: FetchRequest) -> FetchOutcome {
         let Some(t) = target(&req.url) else {
@@ -159,17 +205,15 @@ impl FetchHandler for DiskFetch {
         }
         let decoded = t.path.replace("%20", " ");
         let file = self.tests_root.join(decoded.trim_start_matches('/'));
-        let mut headers = Vec::new();
-        let (mut status, status_text, body) = match std::fs::read(&file) {
-            Ok(body) if file.is_file() => {
-                headers = file_headers(&file);
-                if header(&headers, "Content-Type").is_none() {
-                    set_header(&mut headers, "Content-Type", content_type(t.path), false);
-                }
-                (200, "OK", body)
-            },
-            _ => (404, "Not Found", Vec::new()),
+        let served = stored(&file, t.path).or_else(|| worker_script(&file, t.path));
+        let (mut status, status_text) = match &served {
+            Some(_) => (200, "OK"),
+            None => (404, "Not Found"),
         };
+        let Served { mut headers, body } = served.unwrap_or(Served {
+            headers: Vec::new(),
+            body: Vec::new(),
+        });
         apply_pipes(t.query, &mut headers, &mut status);
         let body = if req.method == "HEAD" {
             Vec::new()
@@ -243,6 +287,50 @@ impl FetchHandler for LocalFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_scripts_are_made_from_their_test() {
+        let name = format!("genet-worker-scripts-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(root.join("dir")).unwrap();
+        let test = "// META: script=/common/a.js\n// META: script=b.js\n";
+        std::fs::write(root.join("dir/t.any.js"), test).unwrap();
+        std::fs::write(root.join("dir/t.any.js.headers"), "X-Test: yes").unwrap();
+        let files = DiskFetch {
+            tests_root: root.clone(),
+        };
+        let answer = |name: &str| {
+            let url = format!("http://web-platform.test/dir/{name}?variant");
+            files.fetch(FetchRequest::plain_get(&url))
+        };
+        let names = [
+            "/resources/testharness.js",
+            "/common/a.js",
+            "b.js",
+            "/dir/t.any.js",
+        ];
+        for (script, before, after) in [
+            ("t.any.worker.js", "importScripts(", ");\n"),
+            ("t.any.worker-module.js", "import ", ";\n"),
+        ] {
+            let answer = answer(script);
+            assert_eq!(answer.status, 200, "{script}");
+            assert_eq!(
+                header(&answer.headers, "Content-Type"),
+                Some("text/javascript")
+            );
+            assert_eq!(header(&answer.headers, "X-Test"), Some("yes"));
+            let text = String::from_utf8(answer.body).unwrap();
+            let expected: String = names
+                .iter()
+                .map(|name| format!("{before}{name:?}{after}"))
+                .collect();
+            assert!(text.ends_with(&(expected + "done();\n")), "{text}");
+        }
+        assert_eq!(answer("t.any.js").body, test.as_bytes());
+        assert_eq!(answer("other.any.worker.js").status, 404);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn targets_and_pipes() {

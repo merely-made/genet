@@ -99,10 +99,6 @@ impl ScriptWake {
         self.wake("worker", generation);
     }
 
-    pub fn notify_worker_resource(&self, generation: u64, resource: String) {
-        self.notify_source("worker", generation, Some(resource));
-    }
-
     fn notify_source(&self, source: &'static str, generation: u64, resource: Option<String>) {
         let active = self.active_generation();
         if active == generation {
@@ -311,39 +307,6 @@ impl Drop for PageAnswer {
             bridge
                 .wake
                 .notify_source("fetch", bridge.generation, Some(url));
-        }
-    }
-}
-
-struct WorkerAnswer {
-    bridge: Weak<BridgeState>,
-    url: String,
-    outcome: Option<FetchOutcome>,
-    complete: Option<Box<dyn FnOnce(FetchOutcome) + Send>>,
-}
-
-impl WorkerAnswer {
-    fn give(mut self, outcome: FetchOutcome) {
-        self.outcome = Some(outcome);
-    }
-}
-
-impl Drop for WorkerAnswer {
-    fn drop(&mut self) {
-        let Some(bridge) = self.bridge.upgrade() else {
-            return;
-        };
-        let outcome = self.outcome.take();
-        if !bridge.closed.load(Ordering::Acquire) {
-            if let Some(complete) = self.complete.take() {
-                complete(outcome.unwrap_or_else(FetchOutcome::network_error));
-            }
-        } else if outcome.is_some() {
-            let active = bridge.wake.active_generation();
-            let url = std::mem::take(&mut self.url);
-            bridge
-                .wake
-                .stale("worker", bridge.generation, active, Some(url));
         }
     }
 }
@@ -806,32 +769,6 @@ impl ScriptResourceLoader for ScriptResourceBridge {
             .unwrap_or(encoding_rs::UTF_8);
         Some(encoding.decode(&bytes).0.into_owned())
     }
-
-    fn start(
-        &self,
-        _id: u64,
-        request: FetchRequest,
-        complete: Box<dyn FnOnce(FetchOutcome) + Send>,
-    ) -> Option<FetchRequest> {
-        if self.state.closed.load(Ordering::Acquire) {
-            complete(FetchOutcome::network_error());
-            return None;
-        }
-        let request = self.placed(&request);
-        let answer = WorkerAnswer {
-            bridge: Arc::downgrade(&self.state),
-            url: request.url.clone(),
-            outcome: None,
-            complete: Some(complete),
-        };
-        let fetcher = Arc::clone(&self.state.fetcher);
-        self.state.queue.submit(None, move |slot| {
-            let response = fetcher.fetch_request(&request);
-            answer.give(Self::response_outcome(&request.url, response));
-            drop(slot);
-        });
-        None
-    }
 }
 
 #[cfg(test)]
@@ -946,31 +883,6 @@ mod tests {
         assert!(start(6).unwrap().network_error);
         assert!(!bridge.has_pending());
         assert!(woke_rx.try_recv().is_err());
-    }
-
-    #[test]
-    fn worker_fetches_past_the_limit_wait_for_their_turn() {
-        let (host, entered) = blocking_host();
-        let bridge = ScriptResourceBridge::new(host.clone(), ScriptWake::new());
-        let (completed, answers) = mpsc::channel();
-        for id in 1..=3 {
-            let completed = completed.clone();
-            let started = ScriptResourceLoader::start(
-                &bridge,
-                id,
-                FetchRequest::plain_get(format!("https://fixture.test/{id}")),
-                Box::new(move |outcome| completed.send((id, outcome.network_error)).unwrap()),
-            );
-            assert!(started.is_none());
-        }
-        entered.recv_timeout(PATIENCE).unwrap();
-        assert!(answers.try_recv().is_err());
-        assert_eq!(host.calls.load(Ordering::Acquire), 1);
-        release(&host);
-        for id in 1..=3 {
-            assert_eq!(answers.recv_timeout(PATIENCE).unwrap(), (id, false));
-        }
-        assert_eq!(host.calls.load(Ordering::Acquire), 3);
     }
 
     #[test]

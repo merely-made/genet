@@ -1,8 +1,6 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader, WorkerPolicy};
+use script_runtime_api::{Runtime, ScriptResourceLoader, WorkerPolicy};
 #[path = "worker/import_scripts.rs"]
 mod import_scripts;
 struct Scripts(Vec<(String, String)>);
@@ -13,36 +11,6 @@ impl ScriptResourceLoader for Scripts {
             .iter()
             .find(|(name, _)| name == url)
             .map(|(_, src)| src.clone())
-    }
-}
-
-struct DeferredScripts;
-
-impl ScriptResourceLoader for DeferredScripts {
-    fn load(&self, _url: &str) -> Option<String> {
-        None
-    }
-
-    fn start(
-        &self,
-        _id: u64,
-        request: FetchRequest,
-        complete: Box<dyn FnOnce(FetchOutcome) + Send>,
-    ) -> Option<FetchRequest> {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(5));
-            complete(FetchOutcome {
-                network_error: false,
-                status: 200,
-                status_text: "OK".to_owned(),
-                response_type: "basic".to_owned(),
-                url: request.url,
-                redirected: false,
-                headers: vec![("content-type".to_owned(), "text/javascript".to_owned())],
-                body: b"postMessage('deferred')".to_vec(),
-            });
-        });
-        None
     }
 }
 
@@ -311,15 +279,20 @@ fn worker_error_reaches_the_page<E: ScriptEngine>() {
     let mut rt2 = trusted_runtime::<E>();
     rt2.set_script_resource_loader(scripts(&[]));
     rt2.eval(
-        "var err = null; var w = new Worker('missing.js'); \
-         w.onerror = function(e) { e.preventDefault(); err = e.message; };",
+        "var err = null; var windowErr = null; \
+         addEventListener('error', function(e) { windowErr = e.message; }); \
+         var w = new Worker('missing.js'); \
+         w.onerror = function(e) { err = [e.constructor === Event, e.message].join(); };",
     )
     .expect("start");
     assert!(
         drive_until(&mut rt2, "String(err !== null)"),
         "no load error"
     );
-    assert!(read(&mut rt2, "err").contains("missing.js"));
+    assert_eq!(read(&mut rt2, "err"), "true,");
+    assert_eq!(read(&mut rt2, "String(windowErr)"), "null");
+    let console = rt2.host().borrow().console.join("\n");
+    assert!(console.contains("missing.js"), "{console}");
 }
 
 fn worker_terminate_and_close_work<E: ScriptEngine>() {
@@ -374,26 +347,6 @@ fn required_worker_cancellation_refuses_before_spawn<E: ScriptEngine>() {
         "NotSupportedError:Worker cancellation is unsupported by this script engine."
     );
     assert_eq!(rt.shutdown_workers(), Default::default());
-}
-
-fn module_worker_is_a_named_residual<E: ScriptEngine>() {
-    let mut rt = trusted_runtime::<E>();
-    rt.set_script_resource_loader(scripts(&[("m.js", "postMessage(1);")]));
-    assert_eq!(
-        read(
-            &mut rt,
-            "(function(){ try { new Worker('m.js', { type: 'module' }); return 'no'; } \
-             catch (e) { return e.name; } })()"
-        ),
-        "NotSupportedError"
-    );
-    assert_eq!(
-        read(
-            &mut rt,
-            "(function(){ try { new Worker(); return 'no'; } catch (e) { return e.name; } })()"
-        ),
-        "TypeError"
-    );
 }
 
 fn message_port_crosses_the_thread_boundary<E: ScriptEngine>() {
@@ -458,24 +411,6 @@ fn worker_fetch_uses_the_page_route<E: ScriptEngine>() {
         .expect("start");
     assert!(drive_until(&mut rt, "String(got !== null)"), "no reply");
     assert_eq!(read(&mut rt, "got"), "payload");
-}
-
-fn deferred_worker_resource_wakes_page_service<E: ScriptEngine>() {
-    let mut rt = trusted_runtime::<E>();
-    let wake_count = Arc::new(AtomicUsize::new(0));
-    rt.set_script_resource_loader(Box::new(DeferredScripts));
-    let observed_wakes = Arc::clone(&wake_count);
-    rt.set_worker_resource_wake(Arc::new(move |_| {
-        observed_wakes.fetch_add(1, Ordering::Relaxed);
-    }));
-    rt.eval("var got = null; var w = new Worker('deferred.js'); w.onmessage = function(e) { got = e.data; };")
-        .expect("start");
-    assert!(
-        drive_until(&mut rt, "String(got !== null)"),
-        "no deferred reply"
-    );
-    assert_eq!(read(&mut rt, "got"), "deferred");
-    assert!(wake_count.load(Ordering::Relaxed) > 0);
 }
 
 fn nested_worker_relays_through_its_parent<E: ScriptEngine>() {
@@ -558,11 +493,9 @@ both_engines! {
     worker_error_reaches_the_page => (worker_error_on_boa, worker_error_on_nova),
     worker_terminate_and_close_work => (worker_terminate_on_boa, worker_terminate_on_nova),
     required_worker_cancellation_refuses_before_spawn => (required_cancellation_on_boa, required_cancellation_on_nova),
-    module_worker_is_a_named_residual => (module_worker_on_boa, module_worker_on_nova),
     message_port_crosses_the_thread_boundary => (port_transfer_on_boa, port_transfer_on_nova),
     transferred_buffer_reaches_the_worker => (buffer_transfer_on_boa, buffer_transfer_on_nova),
     worker_fetch_uses_the_page_route => (worker_fetch_on_boa, worker_fetch_on_nova),
-    deferred_worker_resource_wakes_page_service => (deferred_worker_resource_on_boa, deferred_worker_resource_on_nova),
     nested_worker_relays_through_its_parent => (nested_worker_on_boa, nested_worker_on_nova),
     worker_listener_exception_reaches_the_worker_object => (worker_listener_error_on_boa, worker_listener_error_on_nova),
     worker_import_scripts_reads_data_urls_and_checks_the_mime => (worker_data_import_on_boa, worker_data_import_on_nova),

@@ -61,7 +61,17 @@ pub enum ModuleError<V> {
     NoSuchRequest(usize),
     NoSuchImport(ImportToken),
     Engine(String),
+    Unparsed(V),
     Thrown(V),
+}
+
+impl<V> ModuleError<V> {
+    pub fn before_running(self) -> Self {
+        match self {
+            Self::Thrown(error) => Self::Unparsed(error),
+            other => other,
+        }
+    }
 }
 
 impl<V> core::fmt::Display for ModuleError<V> {
@@ -72,6 +82,7 @@ impl<V> core::fmt::Display for ModuleError<V> {
             Self::NoSuchRequest(index) => write!(f, "no such module request: {index}"),
             Self::NoSuchImport(token) => write!(f, "no such import: {token}"),
             Self::Engine(message) => write!(f, "engine error: {message}"),
+            Self::Unparsed(_) => write!(f, "the script does not parse"),
             Self::Thrown(_) => write!(f, "the script threw"),
         }
     }

@@ -462,18 +462,19 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
     }
 
     pub fn evaluate_module(&mut self, source: &str, base_url: &str) -> Result<(), String> {
-        let mut unavailable = |_referrer: &str, _specifier: &str| None;
-        match self.rt.eval_module(source, base_url, &mut unavailable) {
-            Ok(Some(_)) => {
-                self.rt.run_microtasks();
-                self.flush_dom_capture();
-                Ok(())
+        let realm = self.rt.top_realm();
+        let failure = match self.rt.start_module(realm, source, base_url) {
+            Err(error) => Some(error.to_string()),
+            Ok(run) => {
+                let thrown = self.rt.observe_module(run).thrown;
+                self.rt.leave_module(run);
+                thrown.map(|error| self.rt.value_to_string(&error).unwrap_or_default())
             },
-            Ok(None) => Err("selected script engine does not support modules".to_string()),
-            Err(e) => {
-                self.flush_dom_capture();
-                Err(format!("module evaluation: {e:?}"))
-            },
+        };
+        self.flush_dom_capture();
+        match failure {
+            None => Ok(()),
+            Some(error) => Err(format!("module evaluation: {error}")),
         }
     }
 
@@ -955,10 +956,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let generation = fetcher.generation();
         rt.set_worker_wake(std::sync::Arc::new(move || {
             worker_wake.notify_worker_for(generation)
-        }));
-        let worker_resource_wake = fetcher.wake();
-        rt.set_worker_resource_wake(std::sync::Arc::new(move |resource| {
-            worker_resource_wake.notify_worker_resource(generation, resource)
         }));
         let _ = rt.set_base_url(&crate::document_url(base_url));
         if let Some(webgl) = options.webgl {

@@ -104,11 +104,6 @@ impl<V> From<ExecutionObservation> for ObservedExecution<V> {
     }
 }
 
-pub enum ModuleObservation<V> {
-    Final(ObservedExecution<V>),
-    Pending(V),
-}
-
 pub type RealmId = u32;
 
 pub const MAIN_REALM: RealmId = 0;
@@ -191,46 +186,12 @@ pub trait ScriptEngine: Sized {
         Err(RealmError::Unsupported)
     }
 
-    fn eval_module(
-        &mut self,
-        _source: &str,
-        _base_url: &str,
-        _resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> Result<Option<Self::Value>, Self::Error> {
-        Ok(None)
+    fn settled_promise(&mut self, _promise: &Self::Value) -> Option<Result<(), Self::Value>> {
+        None
     }
 
-    fn observe_module(
-        &mut self,
-        _realm: RealmId,
-        _source: &str,
-        _base_url: &str,
-        _resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> ModuleObservation<Self::Value> {
-        ModuleObservation::Final(ExecutionObservation::Unsupported.into())
-    }
-
-    fn poll_module(&mut self, _pending: &Self::Value) -> ObservedExecution<Self::Value> {
-        ExecutionObservation::Unsupported.into()
-    }
-
-    fn set_owned_module_resolver(
-        &mut self,
-        _resolve: Option<Box<dyn FnMut(&str, &str) -> Option<(String, String)>>>,
-    ) -> bool {
-        false
-    }
-
-    fn eval_module_in_realm(
-        &mut self,
-        realm: RealmId,
-        source: &str,
-        base_url: &str,
-        entry_identity: Option<&str>,
-        resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> Result<Option<Self::Value>, RealmError> {
-        let _ = (realm, source, base_url, entry_identity, resolve);
-        Err(RealmError::Unsupported)
+    fn native_error_kind(&mut self, _value: &Self::Value) -> Option<NativeErrorKind> {
+        None
     }
 
     fn eval_bounded(

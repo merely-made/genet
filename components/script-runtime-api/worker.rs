@@ -10,8 +10,7 @@ use std::sync::mpsc::{
 };
 use std::time::{Duration, Instant};
 
-use genet_host_api::Destination;
-use script_engine_api::{CallCx, NativeFn, ScriptEngine};
+use script_engine_api::{CallCx, MAIN_REALM, NativeFn, ScriptEngine};
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,10 +18,16 @@ use crate::worker_process::{ProcessExit, WorkerProcessHandle};
 
 use crate::attachments::{Attachments, envelope_token};
 use crate::canvas::FrameSlots;
-use crate::{FetchHandler, FetchOutcome, FetchRequest, HostState, Runtime, SharedHost, js_str};
+use crate::modules::{Credentials, Page};
+use crate::request_client::Client;
+use crate::{FetchOutcome, FetchRequest, HostState, Runtime, SharedHost, Surface, js_str};
 
+pub(crate) mod requests;
+pub(crate) mod script;
 mod webgl;
 
+use requests::{Ask, Requests, WorkerFetch};
+use script::{WorkerSource, WorkerType};
 pub(crate) use webgl::device_transition as webgl_device_transition;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,15 +78,6 @@ pub trait ScriptResourceLoader {
         }
         self.load(url)
     }
-
-    fn start(
-        &self,
-        _id: u64,
-        request: FetchRequest,
-        _complete: Box<dyn FnOnce(FetchOutcome) + Send>,
-    ) -> Option<FetchRequest> {
-        Some(request)
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -108,9 +104,11 @@ pub(crate) enum FromWorker {
         colno: u32,
     },
     Resource(u64, Box<FetchRequest>),
+    Cancel(u64),
     Idb(u64, Vec<u16>),
     WebGl(u64, Attachments),
     Idle(u64),
+    Failed(String),
     Closed,
 }
 
@@ -170,7 +168,7 @@ impl<T> WorkerSender<T> {
 }
 
 pub(crate) struct WorkerBoot {
-    pub(crate) url: String,
+    pub(crate) source: WorkerSource,
     pub(crate) name: String,
     pub(crate) rx: Receiver<ToWorker>,
     pub(crate) tx: WorkerSender<FromWorker>,
@@ -178,10 +176,10 @@ pub(crate) struct WorkerBoot {
     pub(crate) policy: WorkerPolicy,
     pub(crate) secure_context: bool,
     pub(crate) agent_cluster: String,
-    pub(crate) creator_origin: String,
     pub(crate) clock: crate::SharedClock,
     pub(crate) frames: FrameSlots,
     pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
+    pub(crate) request_limit: usize,
 }
 
 pub(crate) struct WorkerHandle {
@@ -197,8 +195,20 @@ pub(crate) struct WorkerHandle {
     idle: bool,
     alive: bool,
     sent: Arc<AtomicU64>,
+    source: Option<FetchOutcome>,
     shutdown_grace: Duration,
     pump_limit: usize,
+}
+
+impl WorkerHandle {
+    fn send(&self, message: ToWorker) -> bool {
+        self.sent.fetch_add(1, Ordering::Release);
+        let accepted = self.tx.send(message).is_ok();
+        if !accepted {
+            self.sent.fetch_sub(1, Ordering::Release);
+        }
+        accepted
+    }
 }
 
 static NEXT_PORT_ID: AtomicU64 = AtomicU64::new(1);
@@ -210,11 +220,12 @@ pub(crate) struct WorkerLink {
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     inbox: VecDeque<(String, Attachments)>,
     next_req: u64,
+    requests: Requests,
     consumed: u64,
+    open: bool,
     closed: bool,
     terminated: bool,
     resource_timeout: Duration,
-    script_url: String,
     idb_wanted: bool,
     webgl_transitions: VecDeque<webgl::DeviceTransition>,
     webgl_generation: u64,
@@ -228,12 +239,11 @@ impl WorkerLink {
     }
 
     fn receive(&mut self, msg: ToWorker) {
-        if matches!(msg, ToWorker::IdbEvents) {
-            self.idb_wanted = true;
-        } else if let ToWorker::WebGlDevice(transition) = msg {
-            self.webgl_transitions.push_back(transition);
-        } else if let Some(e) = Self::envelope(msg) {
-            self.inbox.push_back(e);
+        match msg {
+            ToWorker::IdbEvents => self.idb_wanted = true,
+            ToWorker::WebGlDevice(transition) => self.webgl_transitions.push_back(transition),
+            ToWorker::Resource(request, outcome) => self.requests.receive(request, *outcome),
+            msg => self.inbox.extend(Self::envelope(msg)),
         }
     }
 
@@ -330,56 +340,6 @@ impl WorkerLink {
         got
     }
 
-    fn request(&mut self, req: FetchRequest) -> FetchOutcome {
-        if req.url.len() > 5 && req.url[..5].eq_ignore_ascii_case("data:") {
-            return data_url_outcome(&req.url);
-        }
-        let id = self.next_req;
-        self.next_req += 1;
-        if self
-            .tx
-            .send(FromWorker::Resource(id, Box::new(req)))
-            .is_err()
-        {
-            self.terminated = true;
-            return FetchOutcome::network_error();
-        }
-        self.notify();
-        let started = Instant::now();
-        loop {
-            let left = self.resource_timeout.saturating_sub(started.elapsed());
-            if left.is_zero() {
-                return FetchOutcome::network_error();
-            }
-            match self.rx.recv_timeout(left) {
-                Ok(ToWorker::Resource(rid, out)) if rid == id => {
-                    self.consumed += 1;
-                    return *out;
-                },
-                Ok(ToWorker::Terminate) => {
-                    self.consumed += 1;
-                    self.terminated = true;
-                    return FetchOutcome::network_error();
-                },
-                Ok(other) => {
-                    self.consumed += 1;
-                    self.receive(other);
-                },
-                Err(_) => {
-                    self.terminated = true;
-                    return FetchOutcome::network_error();
-                },
-            }
-        }
-    }
-}
-
-struct WorkerFetch(Rc<RefCell<WorkerLink>>);
-
-impl FetchHandler for WorkerFetch {
-    fn fetch(&self, request: FetchRequest) -> FetchOutcome {
-        self.0.borrow_mut().request(request)
-    }
 }
 
 pub(crate) fn data_url_outcome(url: &str) -> FetchOutcome {
@@ -475,42 +435,13 @@ fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn script_mime_ok(out: &FetchOutcome) -> bool {
-    out.headers
-        .iter()
-        .rev()
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
-        .is_none_or(|(_, value)| {
-            let essence = value.split(';').next().unwrap_or_default().trim();
-            crate::mime::is_javascript(essence)
-        })
-}
-
-fn own_script(url: &str) -> FetchRequest {
-    FetchRequest {
-        mode: "same-origin".to_owned(),
-        destination: Destination::Worker,
-        ..FetchRequest::plain_get(url)
-    }
-}
-
-fn import_request(url: &str, origin: &str) -> FetchRequest {
-    let is_own = url::Url::parse(url).is_ok_and(|url| url.origin().ascii_serialization() == origin);
-    let mut request = FetchRequest::plain_get(url);
-    request.destination = Destination::Script;
-    if !is_own {
-        request.credentials = "omit".to_owned();
-    }
-    request
-}
-
 pub(crate) fn ok_status(out: &FetchOutcome) -> bool {
     !out.network_error && (out.status == 0 || (200..300).contains(&out.status))
 }
 
 pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     let WorkerBoot {
-        url,
+        source,
         name,
         rx,
         tx,
@@ -518,10 +449,10 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         policy,
         secure_context,
         agent_cluster,
-        creator_origin,
         clock,
         frames,
         blob_urls,
+        request_limit,
     } = boot;
     let link = Rc::new(RefCell::new(WorkerLink {
         tx: tx.clone(),
@@ -530,10 +461,11 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         wake: wake.clone(),
         inbox: VecDeque::new(),
         next_req: 1,
+        requests: Requests::new(request_limit),
         consumed: 0,
+        open: false,
         closed: false,
         terminated: false,
-        script_url: url.clone(),
         idb_wanted: false,
         webgl_transitions: VecDeque::new(),
         webgl_generation: 0,
@@ -562,32 +494,17 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         rt.host().borrow_mut().blob_urls = store;
     }
     rt.set_fetch_handler(Box::new(WorkerFetch(link.clone())));
-    let _ = rt.set_base_url(&url);
+    let _ = rt.set_base_url(&source.url);
     let _ = rt.set_secure_context(secure_context);
-    if install_worker_scope(rt.engine_mut()).is_err() {
+    if install_worker_scope(rt.engine_mut(), &name, source.kind).is_err() {
         let _ = tx.send(FromWorker::Error(
             "worker scope failed to install".to_owned(),
         ));
         let _ = tx.send(FromWorker::Closed);
         return;
     }
-    let _ = rt.eval(&format!("__wsInit({});", js_str(&name)));
-
-    let out = link.borrow_mut().request(FetchRequest {
-        origin: creator_origin,
-        ..own_script(&url)
-    });
-    if !ok_status(&out) {
-        let _ = tx.send(FromWorker::Error(format!(
-            "failed to load worker script '{url}'"
-        )));
-        let _ = tx.send(FromWorker::Closed);
-        return;
-    }
-    let src = String::from_utf8_lossy(&out.body).into_owned();
-    if let Err(e) = rt.eval(&src) {
-        let msg = rt.describe_error(&e);
-        rt.report_script_exception(&msg, Some(&url));
+    if let Some(page) = Page::of(&rt.agent, MAIN_REALM) {
+        script::load(&page, source);
     }
     run_worker_loop(&mut rt, &link, &tx, wake.as_ref());
     let _ = tx.send(FromWorker::Closed);
@@ -607,9 +524,13 @@ fn run_worker_loop<E: ScriptEngine>(
                 break;
             }
         }
-        let mut work = 0usize;
+        let mut work = requests::deliver(rt, link);
         work += webgl::apply_device_transitions(rt, link);
-        if !link.borrow().inbox.is_empty() {
+        let has_mail = {
+            let link = link.borrow();
+            link.open && !link.inbox.is_empty()
+        };
+        if has_mail {
             idle_sent = false;
             let _ = {
                 let _task = crate::checkpoint::EventTask::enter(&rt.agent);
@@ -643,7 +564,8 @@ fn run_worker_loop<E: ScriptEngine>(
         }
         if work == 0 {
             let busy_children = has_work(rt.host());
-            if next_delay.is_none() && !busy_children && !idle_sent {
+            let is_busy = busy_children || requests::are_open(rt, link);
+            if next_delay.is_none() && !is_busy && !idle_sent {
                 let _ = tx.send(FromWorker::Idle(link.borrow().consumed));
                 if let Some(wake) = wake {
                     wake();
@@ -677,22 +599,35 @@ fn commit_canvas_frames(host: &SharedHost, link: &Rc<RefCell<WorkerLink>>) {
     l.notify();
 }
 
-fn install_worker_scope<E: ScriptEngine>(engine: &mut E) -> Result<(), E::Error> {
+fn install_worker_scope<E: ScriptEngine>(
+    engine: &mut E,
+    name: &str,
+    kind: WorkerType,
+) -> Result<(), crate::SurfaceError<E::Error>> {
+    let mut engine = Surface::Engine {
+        engine,
+        realm: MAIN_REALM,
+    };
     engine.set_function::<WsEmit>("__ws_emit", 2)?;
     engine.set_function::<WsPortForward>("__ws_port_forward", 4)?;
     engine.set_function::<WsTake>("__ws_take", 0)?;
     engine.set_function::<WsClose>("__ws_close", 0)?;
-    engine.set_function::<WsImport>("__ws_import", 1)?;
-    engine.set_function::<WsEvalClassic>("__ws_eval_classic", 1)?;
+    engine.set_function::<script::ScriptAddress>("__scriptAddress", 1)?;
+    engine.set_function::<script::ScriptImport>("__scriptImport", 2)?;
     engine.set_function::<WsError>("__ws_error", 4)?;
-    engine.eval(WORKER_SCOPE_BOOTSTRAP)?;
+    let is_module = kind == WorkerType::Module;
+    engine.eval(&format!(
+        "{WORKER_SCOPE_BOOTSTRAP}({}, {is_module});",
+        js_str(name)
+    ))?;
     Ok(())
 }
 
 pub(crate) fn install_worker_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    engine.set_function::<WorkerCreate>("__worker_create", 2)?;
+    engine.set_function::<script::ScriptAddress>("__scriptAddress", 1)?;
+    engine.set_function::<WorkerCreate>("__worker_create", 4)?;
     engine.set_function::<WorkerPost>("__worker_post", 2)?;
     engine.set_function::<WorkerTerminate>("__worker_terminate", 1)?;
     engine.set_function::<WorkerTake>("__worker_take", 0)?;
@@ -726,15 +661,16 @@ struct WorkerCreate;
 impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let url = arg_string::<E>(cx, 0)?;
-        let url = with_host::<E, _>(cx, |h| {
-            h.document_base_url()
-                .and_then(|base| url::Url::parse(&base).ok())
-                .and_then(|base| base.join(&url).ok())
-                .map(|url| url.to_string())
-        })
-        .flatten()
-        .unwrap_or(url);
         let name = arg_string::<E>(cx, 1)?;
+        let kind = match arg_string::<E>(cx, 2)?.as_str() {
+            "module" => WorkerType::Module,
+            _ => WorkerType::Classic,
+        };
+        let credentials = match arg_string::<E>(cx, 3)?.as_str() {
+            "omit" => Credentials::Omit,
+            "include" => Credentials::Include,
+            _ => Credentials::SameOrigin,
+        };
         let policy = with_host::<E, _>(cx, |h| h.worker_policy).unwrap_or_default();
         #[cfg(not(target_arch = "wasm32"))]
         let launcher = with_host::<E, _>(cx, |h| h.worker_process_launcher.clone()).flatten();
@@ -764,7 +700,14 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         let wake = with_host::<E, _>(cx, |h| h.worker_wake.clone()).flatten();
         let secure_context = with_host::<E, _>(cx, |h| h.secure_context.0).unwrap_or(true);
         let agent_cluster = crate::agent_cluster::current::<E>(cx);
-        let creator_origin = crate::request_client::current_origin::<E>(cx);
+        let page = Page::current(cx).ok_or_else(|| cx.error("this script has no page"))?;
+        let client = Client::of(&page.host.borrow(), page.realm);
+        let known = page
+            .host
+            .borrow()
+            .blob_urls
+            .resolve(&FetchRequest::plain_get(&url))
+            .filter(|outcome| !outcome.network_error);
         let clock = with_host::<E, _>(cx, |h| h.agent.upgrade().map(|a| a.borrow().clock.clone()))
             .flatten()
             .unwrap_or_default();
@@ -824,10 +767,14 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             (WorkerSender::Thread(tx), rx)
         };
         let sent = Arc::new(AtomicU64::new(0));
-        let resolved_url = url.clone();
         let frames = FrameSlots::default();
         let boot = WorkerBoot {
-            url,
+            source: WorkerSource {
+                url,
+                kind,
+                credentials,
+                client,
+            },
             name,
             rx: rx_to,
             tx: tx_from,
@@ -835,10 +782,10 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             policy,
             secure_context,
             agent_cluster,
-            creator_origin,
             clock,
             frames: frames.clone(),
-            blob_urls: Some(with_host::<E, _>(cx, |h| h.blob_urls.clone()).unwrap_or_default()),
+            blob_urls: Some(page.host.borrow().blob_urls.clone()),
+            request_limit: usize::MAX,
         };
         #[cfg(not(target_arch = "wasm32"))]
         let pump_limit = launcher
@@ -888,6 +835,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
                 idle: false,
                 alive: true,
                 sent,
+                source: known,
                 shutdown_grace: match policy {
                     WorkerPolicy::TrustedCooperative { shutdown_grace, .. } => shutdown_grace,
                     WorkerPolicy::RequireCancellation => Duration::ZERO,
@@ -897,7 +845,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             h.workers.len() - 1
         });
         match id {
-            Some(id) => cx.make_string(&format!("{id}\n{resolved_url}")),
+            Some(id) => cx.make_string(&id.to_string()),
             None => cx.make_string("-1"),
         }
     }
@@ -944,14 +892,14 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerTerminate {
                     let _ = process.shutdown(true);
                     return;
                 }
-                w.sent.fetch_add(1, Ordering::Release);
-                if w.tx.send(ToWorker::Terminate).is_err() {
-                    w.sent.fetch_sub(1, Ordering::Release);
-                }
+                w.send(ToWorker::Terminate);
                 w.alive = false;
                 w.idle = true;
             }
         });
+        if let Some(page) = Page::current(cx) {
+            requests::forget(&page, id);
+        }
         Ok(cx.undefined())
     }
 }
@@ -1132,10 +1080,11 @@ impl<E: ScriptEngine> NativeFn<E> for WsError {
         let mut filename = arg_string::<E>(cx, 1)?;
         let lineno = arg_string::<E>(cx, 2)?.parse().unwrap_or(0);
         let colno = arg_string::<E>(cx, 3)?.parse().unwrap_or(0);
+        if filename.is_empty() {
+            let url = with_host::<E, _>(cx, |h| h.base_url.clone()).flatten();
+            filename = url.unwrap_or_default();
+        }
         with_link::<E, _>(cx, |l| {
-            if filename.is_empty() {
-                filename = l.script_url.clone();
-            }
             if l.tx
                 .send(FromWorker::ErrorEvent {
                     message,
@@ -1152,41 +1101,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsError {
     }
 }
 
-struct WsImport;
-impl<E: ScriptEngine> NativeFn<E> for WsImport {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let url = arg_string::<E>(cx, 0)?;
-        let url = with_host::<E, _>(cx, |h| {
-            h.document_base_url()
-                .and_then(|base| url::Url::parse(&base).ok())
-                .and_then(|base| base.join(&url).ok())
-                .map(|url| url.to_string())
-        })
-        .flatten()
-        .unwrap_or(url);
-        let request = import_request(&url, &crate::request_client::current_origin::<E>(cx));
-        let out = with_link::<E, _>(cx, |l| l.request(request));
-        let json = match out {
-            Some(out) if ok_status(&out) && script_mime_ok(&out) => {
-                let src = String::from_utf8_lossy(&out.body).into_owned();
-                format!("{{\"ok\":true,\"src\":{}}}", js_str(&src))
-            },
-            _ => "{\"ok\":false}".to_owned(),
-        };
-        cx.make_string(&json)
-    }
-}
-
-struct WsEvalClassic;
-impl<E: ScriptEngine> NativeFn<E> for WsEvalClassic {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let source = arg_string::<E>(cx, 0)?;
-        let realm = cx.current_realm();
-        E::eval_in_realm_from_call(cx, realm, &source)?;
-        Ok(cx.undefined())
-    }
-}
-
 pub(crate) fn pump<E: ScriptEngine>(rt: &mut Runtime<E>) -> usize {
     pump_in_realm(rt, rt.top_realm())
 }
@@ -1197,7 +1111,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
 ) -> usize {
     let host = rt.host_in_realm(realm).expect("registered worker realm");
     let mut work = 0usize;
-    let mut requests: Vec<(usize, u64, Box<FetchRequest>)> = Vec::new();
+    let mut asks: Vec<(usize, Ask)> = Vec::new();
     let mut idb_requests: Vec<(usize, u64, Vec<u16>)> = Vec::new();
     let mut webgl_requests = Vec::new();
     {
@@ -1216,6 +1130,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                 if let Some(process) = w.process.as_mut() {
                     let _ = process.shutdown(true);
                 }
+                asks.push((i, Ask::End));
                 h.worker_events.push_back(format!("{{\"k\":\"e\",\"w\":{i},\"d\":\"Worker process transport failed or exceeded its configured bound.\"}}"));
             }
             let frames = h.workers[i].frames.take();
@@ -1239,7 +1154,9 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     Ok(m) => m,
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
-                        h.workers[i].alive = false;
+                        if std::mem::replace(&mut h.workers[i].alive, false) {
+                            asks.push((i, Ask::End));
+                        }
                         h.workers[i].idle = true;
                         h.workers[i].webgl.clear();
                         #[cfg(not(target_arch = "wasm32"))]
@@ -1262,6 +1179,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                         if let Some(process) = h.workers[i].process.as_mut() {
                             let _ = process.shutdown(false);
                         }
+                        asks.push((i, Ask::End));
                     },
                     FromWorker::Message(p, a) => {
                         h.workers[i].idle = false;
@@ -1278,6 +1196,12 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                             js_str(&p)
                         );
                         h.worker_events.push_back(e);
+                    },
+                    FromWorker::Failed(reason) => {
+                        h.workers[i].idle = false;
+                        h.console.push(format!("Worker load failed: {reason}"));
+                        h.worker_events
+                            .push_back(format!("{{\"k\":\"f\",\"w\":{i}}}"));
                     },
                     FromWorker::Error(m) => {
                         h.workers[i].idle = false;
@@ -1298,10 +1222,11 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                         );
                         h.worker_events.push_back(e);
                     },
-                    FromWorker::Resource(id, req) => {
+                    FromWorker::Resource(id, request) => {
                         h.workers[i].idle = false;
-                        requests.push((i, id, req));
+                        asks.push((i, Ask::Request(id, request)));
                     },
+                    FromWorker::Cancel(id) => asks.push((i, Ask::Cancel(id))),
                     FromWorker::Idb(id, command) => {
                         h.workers[i].idle = false;
                         idb_requests.push((i, id, command));
@@ -1314,61 +1239,8 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
             }
         }
     }
-    for (i, id, req) in requests {
-        if let Some(out) = crate::request_client::local_answer(&host, &req) {
-            let h = host.borrow();
-            let Some(w) = h.workers.get(i) else { continue };
-            w.sent.fetch_add(1, Ordering::Release);
-            if w.tx.send(ToWorker::Resource(id, Box::new(out))).is_err() {
-                w.sent.fetch_sub(1, Ordering::Release);
-            }
-            work += 1;
-            continue;
-        }
-        let (loader, fetch, tx, sent, wake, resource_wake) = {
-            let h = host.borrow();
-            let Some(w) = h.workers.get(i) else { continue };
-            (
-                h.script_loader.clone(),
-                h.fetch.clone(),
-                w.tx.clone(),
-                Arc::clone(&w.sent),
-                h.worker_wake.clone(),
-                h.worker_resource_wake.clone(),
-            )
-        };
-        let fallback = if let Some(loader) = loader.as_ref() {
-            let resource_url = req.url.clone();
-            let deferred_tx = tx.clone();
-            let deferred_sent = Arc::clone(&sent);
-            let complete = Box::new(move |out: FetchOutcome| {
-                deferred_sent.fetch_add(1, Ordering::Release);
-                if deferred_tx
-                    .send(ToWorker::Resource(id, Box::new(out)))
-                    .is_ok()
-                {
-                } else {
-                    deferred_sent.fetch_sub(1, Ordering::Release);
-                }
-                if let Some(wake) = resource_wake {
-                    wake(resource_url);
-                } else if let Some(wake) = wake {
-                    wake();
-                }
-            });
-            loader.start(id, *req, complete)
-        } else {
-            Some(*req)
-        };
-        if let Some(req) = fallback {
-            let out = load_resource(loader, fetch, req);
-            sent.fetch_add(1, Ordering::Release);
-            if tx.send(ToWorker::Resource(id, Box::new(out))).is_ok() {
-            } else {
-                sent.fetch_sub(1, Ordering::Release);
-            }
-        }
-        work += 1;
+    if let Some(page) = Page::of(&rt.agent, realm) {
+        work += requests::serve(&page, asks);
     }
     work += serve_indexeddb(&host, idb_requests);
     work += webgl::serve(&host, webgl_requests);
@@ -1392,11 +1264,8 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
 
 fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> usize {
     let send = |i: usize, message: ToWorker| {
-        let h = host.borrow();
-        let Some(w) = h.workers.get(i) else { return };
-        w.sent.fetch_add(1, Ordering::Release);
-        if w.tx.send(message).is_err() {
-            w.sent.fetch_sub(1, Ordering::Release);
+        if let Some(worker) = host.borrow().workers.get(i) {
+            worker.send(message);
         }
     };
     let mut sent = commands.len();
@@ -1413,31 +1282,6 @@ fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> 
     sent
 }
 
-fn load_resource(
-    loader: Option<Rc<dyn ScriptResourceLoader>>,
-    fetch: Option<Rc<dyn FetchHandler>>,
-    req: FetchRequest,
-) -> FetchOutcome {
-    if let Some(loader) = loader {
-        if let Some(text) = loader.load(&req.url) {
-            return FetchOutcome {
-                network_error: false,
-                status: 200,
-                status_text: "OK".to_owned(),
-                response_type: "basic".to_owned(),
-                url: req.url,
-                redirected: false,
-                headers: vec![("content-type".to_owned(), "text/javascript".to_owned())],
-                body: text.into_bytes(),
-            };
-        }
-    }
-    match fetch {
-        Some(f) => f.fetch_blocking(req),
-        None => FetchOutcome::network_error(),
-    }
-}
-
 pub(crate) fn has_work(host: &SharedHost) -> bool {
     let h = host.borrow();
     !h.worker_events.is_empty() || h.workers.iter().any(|w| w.alive && !w.idle)
@@ -1449,11 +1293,7 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
         h.workers
             .iter_mut()
             .map(|w| {
-                w.sent.fetch_add(1, Ordering::Release);
-                if w.tx.send(ToWorker::Terminate).is_ok() {
-                } else {
-                    w.sent.fetch_sub(1, Ordering::Release);
-                }
+                w.send(ToWorker::Terminate);
                 w.alive = false;
                 w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1509,7 +1349,8 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
 (function() {
   var workers = [];
   var reportWorkerException = globalThis.__reportListenerException;
-
+  var addressOf = globalThis.__scriptAddress;
+  delete globalThis.__scriptAddress;
 
   function ErrorEvent(type, init) {
     Event.call(this, type, init);
@@ -1527,25 +1368,33 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
   }
   globalThis.ErrorEvent = ErrorEvent;
 
+  function oneOf(known, options, name, fallback) {
+    var value = options[name];
+    if (value === undefined) return fallback;
+    value = String(value);
+    if (known.indexOf(value) < 0) {
+      throw new TypeError("Failed to construct 'Worker': '" + value + "' is not a valid value for '" + name + "'.");
+    }
+    return value;
+  }
+
   function Worker(scriptURL, options) {
     if (arguments.length === 0) throw new TypeError("Worker requires a script URL");
+    var stated = String(scriptURL);
+    if (options === undefined || options === null) options = {};
+    if (typeof options !== 'object' && typeof options !== 'function') {
+      throw new TypeError("Failed to construct 'Worker': the options are not an object.");
+    }
+    var credentials = oneOf(['omit', 'same-origin', 'include'], options, 'credentials', 'same-origin');
+    var name = options.name;
+    name = name === undefined ? '' : String(name);
+    var type = oneOf(['classic', 'module'], options, 'type', 'classic');
+    var url = addressOf(stated);
+    if (url === '') throw new DOMException("'" + stated + "' is not a valid address for a worker.", "SyntaxError");
     EventTarget.call(this);
-    options = options || {};
-    if (options.type !== undefined && String(options.type) !== 'classic') {
-      throw new DOMException("Module workers are not supported.", "NotSupportedError");
-    }
-    var url = String(scriptURL);
-    if (globalThis.URL && globalThis.URL.parse && globalThis.location) {
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !globalThis.URL.parse(url)) {
-        throw new DOMException("Invalid worker script URL.", "SyntaxError");
-      }
-    }
     this._url = url;
-    this._name = (options.name === undefined) ? '' : String(options.name);
-    var created = String(__worker_create(url, this._name));
-    var split = created.indexOf('\n');
-    var id = Number(split < 0 ? created : created.slice(0, split));
-    if (split >= 0) this._url = created.slice(split + 1);
+    this._name = name;
+    var id = Number(__worker_create(url, name, type, credentials));
     if (id === -2) throw new DOMException("Worker cancellation is unsupported by this script engine.", "NotSupportedError");
     if (!(id >= 0)) throw new DOMException("Worker could not be started.", "NotSupportedError");
     this._id = id;
@@ -1597,6 +1446,8 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
           event = new MessageEvent('messageerror', { origin: '' });
         }
         w.dispatchEvent(event);
+      } else if (e.k === 'f') {
+        w.dispatchEvent(new Event('error'));
       } else if (e.k === 'e') {
         var err = new ErrorEvent('error', {
           cancelable: true, message: e.d, filename: e.f || w._url,
@@ -1611,7 +1462,10 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
 "#;
 
 const WORKER_SCOPE_BOOTSTRAP: &str = r#"
-(function() {
+(function(name, isModule) {
+  var addressOf = globalThis.__scriptAddress, importScript = globalThis.__scriptImport;
+  delete globalThis.__scriptAddress;
+  delete globalThis.__scriptImport;
   function drop(name) {
     try { delete globalThis[name]; } catch (e) {}
     if (name in globalThis) { try { globalThis[name] = undefined; } catch (e) {} }
@@ -1649,17 +1503,23 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
   function WorkerLocation() {}
   globalThis.WorkerLocation = WorkerLocation;
 
-  globalThis.__wsInit = function(name) {
-    globalThis.name = String(name);
-  };
+  globalThis.name = name;
 
   globalThis.importScripts = function() {
-    for (var i = 0; i < arguments.length; i++) {
-      var url = String(arguments[i]);
-      var r;
-      try { r = JSON.parse(__ws_import(url)); } catch (e) { r = { ok: false }; }
-      if (!r.ok) throw new DOMException("Failed to import '" + url + "'.", "NetworkError");
-      __ws_eval_classic(r.src);
+    var urls = [], i;
+    for (i = 0; i < arguments.length; i++) urls.push(String(arguments[i]));
+    if (isModule) throw new TypeError('importScripts() is not available in a module worker.');
+    for (i = 0; i < urls.length; i++) {
+      var url = addressOf(urls[i]);
+      if (url === '') throw new DOMException("'" + urls[i] + "' is not a valid address for a script.", 'SyntaxError');
+      urls[i] = url;
+    }
+    var thrown = null;
+    function keep(error) { thrown = [error]; }
+    for (i = 0; i < urls.length; i++) {
+      var refused = importScript(urls[i], keep) !== '';
+      if (thrown) throw thrown[0];
+      if (refused) throw new DOMException("Failed to import '" + urls[i] + "'.", 'NetworkError');
     }
   };
 
@@ -1698,8 +1558,7 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     }
     return n;
   };
-})();
-"#;
+})"#;
 
 #[cfg(test)]
 mod shutdown_tests {
@@ -1765,6 +1624,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            source: None,
             frames: FrameSlots::default(),
             shutdown_grace: Duration::ZERO,
             pump_limit: usize::MAX,
@@ -1819,6 +1679,7 @@ mod shutdown_tests {
                 idle: false,
                 alive: true,
                 sent: Arc::new(AtomicU64::new(0)),
+                source: None,
                 frames: FrameSlots::default(),
                 shutdown_grace: Duration::ZERO,
                 pump_limit: usize::MAX,
@@ -1842,6 +1703,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            source: None,
             frames: FrameSlots::default(),
             shutdown_grace: Duration::from_secs(2),
             pump_limit: usize::MAX,

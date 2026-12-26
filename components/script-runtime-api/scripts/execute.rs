@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use layout_dom_api::LayoutDom;
-use script_engine_api::{CallCx, NativeErrorKind, ScriptEngine, ScriptSource};
+use script_engine_api::{CallCx, ModuleError, NativeErrorKind, ScriptEngine, ScriptSource};
 
 use super::classic::ClassicScript;
 use super::facts::document_of;
@@ -12,10 +12,7 @@ use crate::dom::markup_insertion::refresh_names;
 use crate::modules::import_map::{ImportMap, MapError, Warnings};
 use crate::modules::{Held, Loader, Origin, ScriptIndex};
 
-pub(crate) fn execute<'cx, E: ScriptEngine + 'cx>(
-    loader: &mut Loader<'_, 'cx, E>,
-    node: NodeId,
-) {
+pub(crate) fn execute<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>, node: NodeId) {
     let page = loader.page.clone();
     let (prepared, stays) = {
         let mut host = page.host.borrow_mut();
@@ -77,15 +74,12 @@ fn run_result<'cx, E: ScriptEngine + 'cx>(
         let mut host = page.host.borrow_mut();
         host.scripts.ignored_writes += keeps_document;
         let is_current = !is_module && host.dom.containing_shadow_root_of(node).is_none();
-        std::mem::replace(
-            &mut host.markup.current_script,
-            is_current.then_some(node),
-        )
+        std::mem::replace(&mut host.markup.current_script, is_current.then_some(node))
     };
     {
         let _running = RunningScript::enter(&page.agent);
         match result {
-            ScriptResult::Classic(script) => run_classic(loader, *script),
+            ScriptResult::Classic(script) => run_classic(loader, &script),
             ScriptResult::Module(script) => run_module(loader, script),
             ScriptResult::Missing(_) => {},
         }
@@ -103,55 +97,76 @@ fn run_result<'cx, E: ScriptEngine + 'cx>(
     }
 }
 
-fn run_classic<'cx, E: ScriptEngine + 'cx>(
+pub(crate) fn start_classic<'cx, E: ScriptEngine + 'cx>(
     loader: &mut Loader<'_, 'cx, E>,
-    script: ClassicScript,
-) {
+    script: &ClassicScript,
+) -> Result<(), ModuleError<E::Value>> {
     let origin = loader.intern(Rc::new(Origin {
         realm: loader.page.realm,
-        base_url: script.base_url,
-        options: script.options,
+        base_url: script.base_url.clone(),
+        options: script.options.clone(),
     }));
     let source = ScriptSource {
         text: &script.text,
         url: Some(&script.url),
         origin: Some(origin),
     };
-    if let Err(error) = E::run_script_from_call(loader.cx, source) {
+    E::run_script_from_call(loader.cx, source).map(drop)
+}
+
+fn run_classic<'cx, E: ScriptEngine + 'cx>(
+    loader: &mut Loader<'_, 'cx, E>,
+    script: &ClassicScript,
+) {
+    if let Err(error) = start_classic(loader, script) {
         let error = Held::new(loader.thrown(error));
         report(loader, &script.url, script.muted, &error);
     }
 }
 
-fn run_module<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>, script: ScriptIndex) {
-    let (url, record, error) = {
+pub(crate) fn evaluate_module<'cx, E: ScriptEngine + 'cx>(
+    loader: &mut Loader<'_, 'cx, E>,
+    script: ScriptIndex,
+) -> Result<E::Value, Held> {
+    let (record, error) = {
         let modules = loader.page.modules();
-        (
-            modules.base_url(script).to_string(),
-            modules.record(script),
-            modules.error_to_rethrow(script),
-        )
+        (modules.record(script), modules.error_to_rethrow(script))
     };
-    let error = match (error, record) {
-        (Some(error), _) => error,
-        (None, None) => return,
-        (None, Some(record)) => match E::evaluate_module_from_call(loader.cx, record) {
-            Ok(promise) => {
-                if let Ok(reporter) = loader.hook("__scriptErrorReporter", &[&url]) {
-                    let undefined = loader.cx.undefined();
-                    let _ = loader
-                        .cx
-                        .perform_promise_then(&promise, &undefined, &reporter);
-                }
-                return;
-            },
-            Err(error) => Held::new(loader.thrown(error)),
-        },
-    };
-    report(loader, &url, false, &error);
+    if let Some(error) = error {
+        return Err(error);
+    }
+    let record = record.expect("a script without an error has a module");
+    E::evaluate_module_from_call(loader.cx, record).map_err(|error| Held::new(loader.thrown(error)))
 }
 
-fn report<'cx, E: ScriptEngine + 'cx>(
+pub(crate) fn watch_module<'cx, E: ScriptEngine + 'cx>(
+    loader: &mut Loader<'_, 'cx, E>,
+    script: ScriptIndex,
+    promise: &E::Value,
+) {
+    let url = loader.page.modules().base_url(script).to_string();
+    if let Ok(reporter) = loader.hook("__scriptErrorReporter", &[&url]) {
+        let undefined = loader.cx.undefined();
+        let _ = loader
+            .cx
+            .perform_promise_then(promise, &undefined, &reporter);
+    }
+}
+
+pub(crate) fn run_module<'cx, E: ScriptEngine + 'cx>(
+    loader: &mut Loader<'_, 'cx, E>,
+    script: ScriptIndex,
+) {
+    match evaluate_module(loader, script) {
+        Ok(promise) => watch_module(loader, script, &promise),
+        Err(error) => {
+            let url = loader.page.modules().base_url(script).to_string();
+            report(loader, &url, false, &error);
+        },
+    }
+}
+
+pub(crate) fn report<'cx, E: ScriptEngine + 'cx>(
     loader: &mut Loader<'_, 'cx, E>,
     url: &str,
     muted: bool,

@@ -190,7 +190,9 @@ impl<E: ScriptEngine + 'static> Host<E> {
 
     pub fn describe(cx: &mut E::CallCx<'_>, error: ModuleError<E::Value>) -> String {
         match error {
-            ModuleError::Thrown(value) => cx.value_to_string(&value).unwrap_or_default(),
+            ModuleError::Thrown(value) | ModuleError::Unparsed(value) => {
+                cx.value_to_string(&value).unwrap_or_default()
+            },
             other => other.to_string(),
         }
     }

@@ -11,45 +11,24 @@ mod native {
 
     use nova_vm::{
         ecmascript::{
-            AbstractModule, Agent, AgentOptions, ArgumentsList, Behaviour, BuiltinFunction,
-            BuiltinFunctionArgs,
+            Agent, AgentOptions, ArgumentsList, Behaviour, BuiltinFunction, BuiltinFunctionArgs,
             EmbedderObject, ExceptionType, Function, GcAgent, GraphLoadingStateRecord, HostDefined,
-            HostHooks, InternalMethods, Job, JsError, ModuleRequest, ModuleRunOutcome,
-            ModuleRunPhase, Object, OrdinaryObject,
+            HostHooks, InternalMethods, Job, JsError, ModuleRequest, Object, OrdinaryObject,
             PromiseCapability, PropertyDescriptor, PropertyKey, Realm, RealmRoot, Referrer,
             RegularFn, SourceTextModule, String as JsString, TypedArray, Value,
             active_builtin_capture, clear_weak_ref_kept_objects, create_builtin_function,
-            create_builtin_function_with_captures, finish_loading_imported_module,
-            html_dda_proxy_create, parse_module, parse_script, proxy_create, script_evaluation,
+            create_builtin_function_with_captures, html_dda_proxy_create, parse_script,
+            proxy_create, script_evaluation,
         },
         engine::{Bindable, GcScope, Global, NoGcScope},
     };
 
-    type ModuleResolver<'a> = dyn FnMut(&str, &str) -> Option<(String, String)> + 'a;
-
     struct GenetHostHooks {
         jobs: Rc<RefCell<VecDeque<Job>>>,
         date_source: RefCell<Option<Rc<dyn Fn() -> f64>>>,
-        module_resolver: Cell<Option<*mut ModuleResolver<'static>>>,
-        owned_module_resolver: RefCell<Option<Box<ModuleResolver<'static>>>>,
-        resolver_panic: RefCell<Option<Box<dyn Any + Send>>>,
-        module_cache: RefCell<HashMap<String, Global<SourceTextModule<'static>>>>,
-        module_realm: RefCell<Option<(Rc<RealmRegistry>, RealmId)>>,
         import_handler: RefCell<Option<ImportHandler<NovaValue>>>,
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         wasm: wasm::WasmSlot,
-    }
-
-    struct ResolverScope<'a> {
-        hooks: &'a GenetHostHooks,
-    }
-
-    impl Drop for ResolverScope<'_> {
-        fn drop(&mut self) {
-            self.hooks.module_resolver.set(None);
-            self.hooks.module_realm.borrow_mut().take();
-            self.hooks.resolver_panic.borrow_mut().take();
-        }
     }
 
     impl std::fmt::Debug for GenetHostHooks {
@@ -57,43 +36,6 @@ mod native {
             f.debug_struct("GenetHostHooks")
                 .field("queued", &self.jobs.borrow().len())
                 .finish()
-        }
-    }
-
-    impl GenetHostHooks {
-        fn release_module_cache(&self, agent: &Agent) {
-            for (_, root) in self.module_cache.borrow_mut().drain() {
-                let _ = root.take(agent);
-            }
-        }
-
-        fn with_resolver<R>(&self, resolver: &mut ModuleResolver<'_>, f: impl FnOnce() -> R) -> R {
-            self.with_resolver_in_realm(None, resolver, f)
-        }
-
-        fn with_resolver_in_realm<R>(
-            &self,
-            realm: Option<(Rc<RealmRegistry>, RealmId)>,
-            resolver: &mut ModuleResolver<'_>,
-            f: impl FnOnce() -> R,
-        ) -> R {
-            assert!(
-                self.module_resolver.get().is_none(),
-                "nested module resolver installation"
-            );
-            assert!(self.resolver_panic.borrow().is_none());
-            let raw: *mut ModuleResolver<'_> = resolver;
-            let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
-            self.module_resolver.set(Some(erased));
-            *self.module_realm.borrow_mut() = realm;
-            let scope = ResolverScope { hooks: self };
-            let result = f();
-            let panic = self.resolver_panic.borrow_mut().take();
-            drop(scope);
-            if let Some(payload) = panic {
-                std::panic::resume_unwind(payload);
-            }
-            result
         }
     }
 
@@ -170,80 +112,7 @@ mod native {
                     gc,
                 );
             }
-            let specifier = module_request
-                .specifier(agent)
-                .to_string_lossy(agent)
-                .into_owned();
-            let referrer_url = referrer
-                .host_defined(agent)
-                .and_then(|hd| hd.downcast::<String>().ok())
-                .map(|s| (*s).clone())
-                .unwrap_or_default();
-
-            let resolved = if self.resolver_panic.borrow().is_some() {
-                None
-            } else {
-                {
-                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        if let Some(ptr) = self.module_resolver.get() {
-                            let resolve = unsafe { &mut *ptr };
-                            resolve(&specifier, &referrer_url)
-                        } else {
-                            self.owned_module_resolver.borrow_mut().as_mut()
-                                .and_then(|resolve| resolve(&specifier, &referrer_url))
-                        }
-                    })) {
-                        Ok(resolved) => resolved,
-                        Err(payload) => {
-                            *self.resolver_panic.borrow_mut() = Some(payload);
-                            None
-                        },
-                    }
-                }
-            };
-
-            let result = match resolved {
-                Some((url, source)) => {
-                    if self.module_cache.borrow().contains_key(&url) {
-                        let cache = self.module_cache.borrow();
-                        let global = cache.get(&url).expect("just checked present");
-                        Ok(AbstractModule::from(global.get(agent, gc)))
-                    } else {
-                        let pinned = self.module_realm.borrow().as_ref().and_then(|(registry, id)| {
-                            registry.realms.borrow().get(id).map(|global| global.get(agent, gc).unbind())
-                        });
-                        let realm = pinned
-                            .map(|realm| realm.bind(gc))
-                            .unwrap_or_else(|| referrer.realm(agent, gc));
-                        let src = JsString::from_string(agent, source, gc);
-                        match parse_module(
-                            agent,
-                            src,
-                            realm,
-                            Some(Rc::new(url.clone()) as HostDefined),
-                            gc,
-                        ) {
-                            Ok(module) => {
-                                self.module_cache
-                                    .borrow_mut()
-                                    .insert(url, Global::new(agent, module.unbind()));
-                                Ok(AbstractModule::from(module))
-                            },
-                            Err(_) => Err(agent.throw_exception_with_static_message(
-                                ExceptionType::SyntaxError,
-                                "module parse error",
-                                gc,
-                            )),
-                        }
-                    }
-                },
-                None => Err(agent.throw_exception_with_static_message(
-                    ExceptionType::Error,
-                    "could not resolve module",
-                    gc,
-                )),
-            };
-            finish_loading_imported_module(agent, referrer, module_request, payload, result, gc);
+            modules::refuse_request(agent, referrer, module_request, payload, gc);
         }
 
         fn get_supported_import_attributes(&self) -> &[&'static str] {
@@ -264,11 +133,6 @@ mod native {
         Box::new(GenetHostHooks {
             jobs,
             date_source: RefCell::new(None),
-            module_resolver: Cell::new(None),
-            owned_module_resolver: RefCell::new(None),
-            resolver_panic: RefCell::new(None),
-            module_cache: RefCell::new(HashMap::new()),
-            module_realm: RefCell::new(None),
             import_handler: RefCell::new(None),
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             wasm: wasm::WasmSlot::default(),
@@ -304,7 +168,7 @@ mod native {
     use script_engine_api::{
         Budget, CallCx, ExecutionCapabilities, ExecutionObservation, ExecutionPhase, ExportTarget,
         HostData, ImportHandler, ImportRequest, ImportToken, MAIN_REALM, ModuleError, ModuleId,
-        ModuleObservation, NativeErrorKind, NativeFn, ObservedExecution, PromiseToken, PumpOutcome,
+        NativeErrorKind, NativeFn, ObservedExecution, PromiseToken, PumpOutcome,
         RealmError, RealmId, ReflectorData, ScriptEngine, ScriptEngineLive, ScriptEngineSnapshot,
         ScriptSource, WINDOW_PROXY_ACCESS_SLOT, WINDOW_PROXY_HANDLER_SLOT,
         WINDOW_PROXY_TARGET_SLOT, WINDOW_PROXY_TRAPS,
@@ -1510,248 +1374,31 @@ mod native {
             out
         }
 
-        fn eval_module(
-            &mut self,
-            source: &str,
-            base_url: &str,
-            resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-        ) -> Result<Option<Self::Value>, Self::Error> {
-            let hooks = self.hooks;
-            let release = self.release.clone();
-            let src = source.to_string();
-            let base = base_url.to_string();
-            let mut out: Result<Option<NovaValue>, String> =
-                Err("eval_module did not run".to_string());
-            hooks.with_resolver(resolve, || {
-                self.agent.run_in_realm(&self.realm, |agent, mut gc| {
-                    let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let realm = agent.current_realm(gc.nogc());
-                        let source_text = JsString::from_string(agent, src, gc.nogc());
-                        let module = match parse_module(
-                            agent,
-                            source_text,
-                            realm,
-                            Some(Rc::new(base.clone()) as HostDefined),
-                            gc.nogc(),
-                        ) {
-                            Ok(m) => m,
-                            Err(_) => {
-                                out = Err("module parse error".to_string());
-                                return;
-                            },
-                        };
-                        hooks
-                            .module_cache
-                            .borrow_mut()
-                            .insert(base.clone(), Global::new(agent, module.unbind()));
-                        match agent.run_module(module.unbind(), None, gc.reborrow()) {
-                            Ok(value) => {
-                                out = Ok(Some(NovaValue::new(
-                                    Global::new(agent, value.unbind()),
-                                    &release,
-                                )))
-                            },
-                            Err(err) => {
-                                let v = err.value().unbind();
-                                let msg = v
-                                    .to_string(agent, gc.reborrow())
-                                    .map(|s| s.to_string_lossy(agent).into_owned())
-                                    .unwrap_or_else(|_| "<unprintable>".to_string());
-                                out = Err(format!("module threw: {msg}"));
-                            },
-                        }
-                    }));
-                    if hooks.owned_module_resolver.borrow().is_none() {
-                        hooks.release_module_cache(agent);
-                    }
-                    if let Err(payload) = evaluation {
-                        std::panic::resume_unwind(payload);
-                    }
-                });
-            });
-            out
-        }
-
-        fn observe_module(
-            &mut self,
-            realm: RealmId,
-            source: &str,
-            base_url: &str,
-            resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-        ) -> ModuleObservation<Self::Value> {
-            if !self.registry.realms.borrow().contains_key(&realm) {
-                return ModuleObservation::Final(ExecutionObservation::Unsupported.into());
-            }
-            let hooks = self.hooks;
-            let registry = self.registry.clone();
-            let release = self.release.clone();
-            let src = source.to_string();
-            let base = base_url.to_string();
-            let mut out = ModuleObservation::Final(ExecutionObservation::Unsupported.into());
-            let pinned = Some((registry.clone(), realm));
-            hooks.with_resolver_in_realm(pinned, resolve, || {
-                self.agent.run_in_realm(&self.realm, |agent, mut gc| {
-                    let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let target = registry.realms.borrow().get(&realm).expect("checked realm")
-                            .get(agent, gc.nogc()).unbind();
-                        let current = target.bind(gc.nogc());
-                        let source_text = JsString::from_string(agent, src, gc.nogc());
-                        let module = match parse_module(
-                            agent,
-                            source_text,
-                            current,
-                            Some(Rc::new(base.clone()) as HostDefined),
-                            gc.nogc(),
-                        ) {
-                            Ok(module) => module,
-                            Err(_) => {
-                                out = ModuleObservation::Final(ExecutionObservation::Failed {
-                                    phase: ExecutionPhase::Parse,
-                                    native_error: Some(NativeErrorKind::SyntaxError),
-                                }.into());
-                                return;
-                            },
-                        };
-                        hooks
-                            .module_cache
-                            .borrow_mut()
-                            .insert(base.clone(), Global::new(agent, module.unbind()));
-                        out = match agent.run_module_observed(module.unbind(), None, gc.reborrow()) {
-                            ModuleRunOutcome::Completed(_) => ModuleObservation::Final(ExecutionObservation::Completed.into()),
-                            ModuleRunOutcome::Pending { phase: ModuleRunPhase::Load, .. } =>
-                                ModuleObservation::Final(ExecutionObservation::Unsupported.into()),
-                            ModuleRunOutcome::Pending { phase: ModuleRunPhase::Evaluate, promise } =>
-                                ModuleObservation::Pending(NovaValue::new(
-                                    Global::new(agent, Value::from(promise.unbind())), &release,
-                                )),
-                            ModuleRunOutcome::Pending { phase: ModuleRunPhase::Link, .. } => unreachable!(),
-                            ModuleRunOutcome::Failed { phase, error } => ModuleObservation::Final(observed_nova_error(
-                                agent,
-                                error,
-                                match phase {
-                                    ModuleRunPhase::Load => ExecutionPhase::Load,
-                                    ModuleRunPhase::Link => ExecutionPhase::Resolution,
-                                    ModuleRunPhase::Evaluate => ExecutionPhase::Runtime,
-                                },
-                                &release,
-                            )),
-                        };
-                    }));
-                    if hooks.owned_module_resolver.borrow().is_none() {
-                        hooks.release_module_cache(agent);
-                    }
-                    if let Err(payload) = evaluation {
-                        std::panic::resume_unwind(payload);
-                    }
-                });
-            });
-            out
-        }
-
-        fn poll_module(&mut self, pending: &Self::Value) -> ObservedExecution<Self::Value> {
-            let mut out = ObservedExecution::from(ExecutionObservation::Unsupported);
+        fn settled_promise(&mut self, promise: &Self::Value) -> Option<Result<(), Self::Value>> {
+            let mut settled = None;
             let release = self.release.clone();
             self.agent.run_in_realm(&self.realm, |agent, gc| {
-                let Value::Promise(promise) = pending.get(agent, gc.nogc()) else { return; };
-                out = match promise.try_get_result(agent, gc.nogc()) {
-                    Some(Ok(_)) => ExecutionObservation::Completed.into(),
-                    Some(Err(error)) => observed_nova_error(agent, error, ExecutionPhase::Runtime, &release),
-                    None => ExecutionObservation::Pending.into(),
+                let Value::Promise(promise) = promise.get(agent, gc.nogc()) else {
+                    return;
+                };
+                settled = match promise.try_get_result(agent, gc.nogc()) {
+                    None => None,
+                    Some(Ok(_)) => Some(Ok(())),
+                    Some(Err(error)) => {
+                        let reason = Global::new(agent, error.value().unbind());
+                        Some(Err(NovaValue::new(reason, &release)))
+                    },
                 };
             });
-            out
+            settled
         }
 
-        fn set_owned_module_resolver(
-            &mut self,
-            resolve: Option<Box<dyn FnMut(&str, &str) -> Option<(String, String)>>>,
-        ) -> bool {
-            let hooks = self.hooks;
-            self.agent.run_in_realm(&self.realm, |agent, _| {
-                hooks.release_module_cache(agent);
+        fn native_error_kind(&mut self, value: &Self::Value) -> Option<NativeErrorKind> {
+            let mut kind = None;
+            self.agent.run_in_realm(&self.realm, |agent, gc| {
+                kind = native_error_kind(agent, value.get(agent, gc.nogc()));
             });
-            *self.hooks.owned_module_resolver.borrow_mut() = resolve;
-            true
-        }
-
-        fn eval_module_in_realm(
-            &mut self,
-            realm: RealmId,
-            source: &str,
-            base_url: &str,
-            entry_identity: Option<&str>,
-            resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-        ) -> Result<Option<Self::Value>, RealmError> {
-            if !self.registry.realms.borrow().contains_key(&realm) {
-                return Err(RealmError::NoSuchRealm(realm));
-            }
-            let hooks = self.hooks;
-            let release = self.release.clone();
-            let registry = self.registry.clone();
-            let src = source.to_string();
-            let base = base_url.to_string();
-            let identity = entry_identity.map(str::to_owned);
-            let mut out: Result<Option<NovaValue>, RealmError> = Err(RealmError::Engine(
-                "eval_module_in_realm did not run".to_string(),
-            ));
-            let pinned = Some((registry.clone(), realm));
-            hooks.with_resolver_in_realm(pinned, resolve, || {
-                self.agent.run_in_realm(&self.realm, |agent, mut gc| {
-                    let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let target = registry
-                            .realms
-                            .borrow()
-                            .get(&realm)
-                            .expect("checked realm")
-                            .get(agent, gc.nogc())
-                            .unbind();
-                        let current = target.bind(gc.nogc());
-                        let source_text = JsString::from_string(agent, src, gc.nogc());
-                        let module = match parse_module(
-                            agent,
-                            source_text,
-                            current,
-                            Some(Rc::new(base) as HostDefined),
-                            gc.nogc(),
-                        ) {
-                            Ok(m) => m,
-                            Err(_) => {
-                                out = Err(RealmError::Engine("module parse error".to_string()));
-                                return;
-                            },
-                        };
-                        if let Some(identity) = identity {
-                            hooks
-                                .module_cache
-                                .borrow_mut()
-                                .insert(identity, Global::new(agent, module.unbind()));
-                        }
-                        match agent.run_module(module.unbind(), None, gc.reborrow()) {
-                            Ok(value) => {
-                                out = Ok(Some(NovaValue::new(
-                                    Global::new(agent, value.unbind()),
-                                    &release,
-                                )))
-                            },
-                            Err(err) => {
-                                let v = err.value().unbind();
-                                let msg = v
-                                    .to_string(agent, gc.reborrow())
-                                    .map(|s| s.to_string_lossy(agent).into_owned())
-                                    .unwrap_or_else(|_| "<unprintable>".to_string());
-                                out = Err(RealmError::Engine(format!("module threw: {msg}")));
-                            },
-                        }
-                    }));
-                    if hooks.owned_module_resolver.borrow().is_none() {
-                        hooks.release_module_cache(agent);
-                    }
-                    if let Err(payload) = evaluation {
-                        std::panic::resume_unwind(payload);
-                    }
-                });
-            });
-            out
+            kind
         }
 
         fn describe_error(&mut self, error: &Self::Error) -> String {
@@ -2965,79 +2612,6 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
-
-        #[test]
-        fn completed_module_graph_releases_its_global_roots() {
-            let mut engine = NovaEngine::new().unwrap();
-            let mut resolve = |specifier: &str, _: &str| {
-                assert_eq!(specifier, "./dep.js");
-                Some((
-                    "https://roots.test/dep.js".into(),
-                    "export const marker = {};".into(),
-                ))
-            };
-            engine
-                .eval_module(
-                    "import { marker } from './dep.js'; globalThis.moduleWeak = new WeakRef(marker);",
-                    "https://roots.test/entry.js",
-                    &mut resolve,
-                )
-                .unwrap();
-            assert!(engine.hooks.module_cache.borrow().is_empty());
-            engine.force_gc();
-            let collected = engine.eval("moduleWeak.deref() === undefined").unwrap();
-            assert_eq!(engine.value_to_string(&collected).unwrap(), "true");
-        }
-
-        #[test]
-        fn resolver_panic_restores_scope_and_allows_a_second_module() {
-            #[derive(Debug, PartialEq)]
-            struct ResolverPanic;
-
-            let mut engine = NovaEngine::new().unwrap();
-            let realm = engine.create_realm().unwrap();
-            let mut calls = 0;
-            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut failing = |_: &str, _: &str| -> Option<(String, String)> {
-                    calls += 1;
-                    std::panic::panic_any(ResolverPanic);
-                };
-                let _ = engine.eval_module_in_realm(
-                    realm,
-                    "import './first.js'; import './second.js';",
-                    "https://modules.test/entry.js",
-                    Some("https://modules.test/entry.js"),
-                    &mut failing,
-                );
-            }))
-            .expect_err("original host panic must resume outside Nova");
-            assert_eq!(caught.downcast_ref::<ResolverPanic>(), Some(&ResolverPanic));
-            assert_eq!(calls, 1, "do not invoke the resolver again after its panic");
-            assert!(engine.hooks.module_resolver.get().is_none());
-            assert!(engine.hooks.module_realm.borrow().is_none());
-            assert!(engine.hooks.module_cache.borrow().is_empty());
-            assert!(engine.hooks.resolver_panic.borrow().is_none());
-
-            let mut clean = |specifier: &str, referrer: &str| {
-                assert_eq!(specifier, "./dep.js");
-                assert_eq!(referrer, "https://modules.test/next.js");
-                Some((
-                    "https://modules.test/dep.js".into(),
-                    "export const answer = 42;".into(),
-                ))
-            };
-            engine
-                .eval_module_in_realm(
-                    realm,
-                    "import { answer } from './dep.js'; globalThis.answer = answer;",
-                    "https://modules.test/next.js",
-                    Some("https://modules.test/next.js"),
-                    &mut clean,
-                )
-                .unwrap();
-            let value = engine.eval_in_realm(realm, "answer").unwrap();
-            assert_eq!(engine.value_to_string(&value).unwrap(), "42");
-        }
 
         #[test]
         fn arg_reflector_dies_after_gc() {

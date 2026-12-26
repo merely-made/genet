@@ -875,7 +875,6 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
             websocket,
             webrtc_factory,
             wake,
-            resource_wake,
             decode_options,
         ) = {
             let mut h = parent_host.borrow_mut();
@@ -919,7 +918,6 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                 h.websocket.clone(),
                 h.webrtc_factory.clone(),
                 h.worker_wake.clone(),
-                h.worker_resource_wake.clone(),
                 h.dom.html_decode_options(),
             )
         };
@@ -1078,7 +1076,6 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                 websocket,
                 webrtc_factory,
                 worker_wake: wake,
-                worker_resource_wake: resource_wake,
                 secure_context: parent_host.borrow().secure_context,
             },
         };
@@ -1115,7 +1112,6 @@ struct HostSeams {
     websocket: Option<Rc<dyn crate::WebSocketHandler>>,
     webrtc_factory: Option<Rc<dyn crate::WebRtcFactory>>,
     worker_wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
-    worker_resource_wake: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>>,
     secure_context: crate::secure_context::SecureContext,
 }
 
@@ -1215,7 +1211,6 @@ fn open_document_realm<E: ScriptEngine>(
         websocket: seams.websocket,
         webrtc_factory: seams.webrtc_factory,
         worker_wake: seams.worker_wake,
-        worker_resource_wake: seams.worker_resource_wake,
         agent: Rc::downgrade(agent),
         viewport_size,
         worker_spawn: Some(crate::worker::worker_main::<E> as fn(_)),
@@ -2102,7 +2097,6 @@ fn perform_navigation<E: ScriptEngine>(
                 websocket: host.websocket.clone(),
                 webrtc_factory: host.webrtc_factory.clone(),
                 worker_wake: host.worker_wake.clone(),
-                worker_resource_wake: host.worker_resource_wake.clone(),
                 secure_context: host.secure_context,
             },
             host.viewport_size,

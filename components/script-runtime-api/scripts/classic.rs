@@ -12,10 +12,10 @@ use crate::{NodeId, mime};
 
 pub(crate) struct ClassicScript {
     pub(super) text: String,
-    pub(super) url: String,
+    pub(crate) url: String,
     pub(super) base_url: Url,
     pub(super) options: FetchOptions,
-    pub(super) muted: bool,
+    pub(crate) muted: bool,
 }
 
 pub(crate) struct ClassicFetch {
@@ -45,6 +45,26 @@ pub(crate) fn checked_text(url: &str, text: String) -> FetchOutcome {
 }
 
 impl ClassicScript {
+    pub(crate) fn answered(
+        outcome: &FetchOutcome,
+        requested: &str,
+        text: String,
+        options: FetchOptions,
+    ) -> Self {
+        let muted = outcome.response_type == "opaque";
+        let url = Url::parse(&outcome.url).or_else(|_| Url::parse(requested));
+        let blank = || Url::parse("about:blank").expect("about:blank is a URL");
+        Self {
+            text,
+            url: url
+                .as_ref()
+                .map_or_else(|_| requested.to_owned(), Url::to_string),
+            base_url: url.ok().filter(|_| !muted).unwrap_or_else(blank),
+            options,
+            muted,
+        }
+    }
+
     pub(super) fn inline(page: &Page, facts: Facts) -> Self {
         let base_url = page.base_url();
         let url = page.host.borrow().base_url.clone();
@@ -114,17 +134,12 @@ impl ClassicFetch {
         if let Some(reason) = mime::refuses_as_script(&outcome.headers) {
             return Err(reason);
         }
-        let blank = || Url::parse("about:blank").expect("about:blank is a URL");
-        let url = Url::parse(&outcome.url)
-            .or_else(|_| Url::parse(&self.exchange.request().url))
-            .unwrap_or_else(|_| blank());
-        Ok(ClassicScript {
-            text: self.encoding(outcome).decode(&outcome.body).0.into_owned(),
-            url: url.to_string(),
-            base_url: if muted { blank() } else { url },
-            options: self.options.clone(),
-            muted,
-        })
+        Ok(ClassicScript::answered(
+            outcome,
+            &self.exchange.request().url,
+            self.encoding(outcome).decode(&outcome.body).0.into_owned(),
+            self.options.clone(),
+        ))
     }
 }
 

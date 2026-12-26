@@ -74,14 +74,16 @@ pub struct ManifestTest {
 
 impl ManifestTest {
     pub fn is_unhostable_variant(&self) -> bool {
-        self.url.contains(".sharedworker.")
-            || self.url.contains(".serviceworker.")
-            || self.url.contains(".shadowrealm-")
+        [".sharedworker", ".serviceworker", ".shadowrealm-"]
+            .iter()
+            .any(|part| self.url.contains(part))
     }
 
     pub fn is_dedicated_worker(&self) -> bool {
         !self.is_unhostable_variant()
-            && (self.url.contains(".worker.") || self.url.contains(".worker?"))
+            && [".worker.", ".worker?", ".worker-module."]
+                .iter()
+                .any(|part| self.url.contains(part))
     }
 }
 
@@ -480,7 +482,9 @@ mod tests {
                             "x.any.js": [
                                 "hash",
                                 ["/FileAPI/Blob/x.any.html", { "timeout": "long" }],
-                                ["/FileAPI/Blob/x.any.worker.html", {}]
+                                ["/FileAPI/Blob/x.any.worker.html", {}],
+                                ["/FileAPI/Blob/x.any.worker-module.html", {}],
+                                ["/FileAPI/Blob/x.any.sharedworker-module.html", {}]
                             ],
                             "y.any.js": [
                                 "hash",
@@ -516,14 +520,16 @@ mod tests {
                 .iter()
                 .any(|t| t.url == "/FileAPI/Blob/x.any.html" && t.long_timeout)
         );
-        let worker = tests
-            .iter()
-            .find(|t| t.url == "/FileAPI/Blob/x.any.worker.html")
-            .expect("worker variant");
-        assert!(
-            worker.is_dedicated_worker() && !worker.is_unhostable_variant(),
-            "a dedicated-worker variant is hostable, not skipped"
-        );
+        for (variant, is_dedicated) in [
+            ("worker", true),
+            ("worker-module", true),
+            ("sharedworker-module", false),
+        ] {
+            let url = format!("/FileAPI/Blob/x.any.{variant}.html");
+            let worker = tests.iter().find(|t| t.url == url).expect("worker variant");
+            assert_eq!(worker.is_dedicated_worker(), is_dedicated, "{url}");
+            assert_eq!(worker.is_unhostable_variant(), !is_dedicated, "{url}");
+        }
         assert!(
             fixture()
                 .tests_under("FileAPI/Blob")

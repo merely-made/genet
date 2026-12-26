@@ -60,6 +60,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub(crate) fn run_module_step(&mut self, realm: RealmId, id: StepId) -> Result<(), RealmError> {
+        if Page::of(&self.agent, realm).is_some_and(|page| page.answer_worker(id)) {
+            return Ok(());
+        }
         let result = self.call_event_task(realm, STEP, &[&id.to_string()]);
         self.perform_microtask_checkpoint();
         result.map(drop)

@@ -286,7 +286,7 @@ pub fn scripts_share_their_top_level_declarations<E: ScriptEngine + 'static>() {
         let value =
             E::run_script_from_call(cx, script("[one, two, typeof globalThis.one]")).unwrap();
         let again = E::run_script_from_call(cx, script("log('no'); let one = 2;"));
-        let Err(ModuleError::Thrown(error)) = again else {
+        let Err(ModuleError::Thrown(error) | ModuleError::Unparsed(error)) = again else {
             panic!("a second declaration should fail");
         };
         assert!(
@@ -302,14 +302,20 @@ pub fn scripts_share_their_top_level_declarations<E: ScriptEngine + 'static>() {
 
 pub fn a_script_error_is_the_thrown_value<E: ScriptEngine + 'static>() {
     let mut host = Host::<E>::new();
-    for (text, check) in [
+    for (text, parses, check) in [
         (
             "globalThis.thrown = {}; throw thrown;",
+            true,
             "error === globalThis.thrown",
         ),
-        ("none", "error instanceof ReferenceError"),
-        ("const broken = ;", "error instanceof SyntaxError"),
-        ("throw null", "error === null"),
+        ("none", true, "error instanceof ReferenceError"),
+        (
+            "eval('const broken = ;')",
+            true,
+            "error instanceof SyntaxError",
+        ),
+        ("const broken = ;", false, "error instanceof SyntaxError"),
+        ("throw null", true, "error === null"),
     ] {
         let result = host.enter(move |cx| {
             let script = ScriptSource {
@@ -318,7 +324,13 @@ pub fn a_script_error_is_the_thrown_value<E: ScriptEngine + 'static>() {
             };
             E::run_script_from_call(cx, script).map(|_| ())
         });
-        host.thrown(result, "error");
+        let (parsed, error) = match result {
+            Err(ModuleError::Thrown(error)) => (true, error),
+            Err(ModuleError::Unparsed(error)) => (false, error),
+            _ => panic!("{text} should fail"),
+        };
+        assert_eq!(parsed, parses, "{text}");
+        host.engine.set_global("error", &error).unwrap();
         assert_eq!(host.eval(check), "true", "{text}");
     }
 }

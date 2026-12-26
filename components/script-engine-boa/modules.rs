@@ -1,11 +1,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::future::{Future, ready};
 use std::path::Path;
 use std::rc::Rc;
 
 use boa_engine::builtins::promise::PromiseState;
 use boa_engine::module::{
-    BindingName, DynamicImport, ImportPhase as SourcePhase, ModuleRequest, Referrer,
+    BindingName, DynamicImport, ImportPhase as SourcePhase, ModuleLoader, ModuleRequest, Referrer,
     ResolveExportError,
 };
 use boa_engine::parser::source::ReadChar;
@@ -20,7 +21,7 @@ use script_engine_api::{
     MAIN_REALM, ModuleError, ModuleId, NativeErrorKind, RealmId, ScriptOrigin, ScriptSource,
 };
 
-use super::{BoaCallCx, HostModuleLoader, RealmSlot, realm_id_of};
+use super::{BoaCallCx, RealmSlot, realm_id_of};
 
 type Failure = ModuleError<JsValue>;
 
@@ -73,11 +74,24 @@ impl ModuleTable {
             .borrow_mut()
             .retain(|_, (owner, _)| *owner != realm);
     }
+}
 
-    pub(super) fn take_import_call(
-        &self,
+impl ModuleLoader for ModuleTable {
+    fn load_imported_module(
+        self: Rc<Self>,
+        _referrer: Referrer,
+        request: ModuleRequest,
+        _context: &RefCell<&mut Context>,
+    ) -> impl Future<Output = JsResult<Module>> {
+        let specifier = request.specifier().to_std_string_lossy();
+        let message = format!("Failed to load \"{specifier}\": this host loads no modules");
+        ready(Err(native_error(NativeErrorKind::TypeError, message).into()))
+    }
+
+    fn take_import_call(
+        self: Rc<Self>,
         call: DynamicImport,
-        ctx: &mut Context,
+        context: &mut Context,
     ) -> JsResult<Option<DynamicImport>> {
         let Some(handler) = self.handler.borrow().clone() else {
             return Ok(Some(call));
@@ -110,8 +124,23 @@ impl ModuleTable {
             ImportAnswer::Throw(value) => Err(JsError::from_opaque(value)),
             ImportAnswer::Fail(kind, message) => Err(native_error(kind, message).into()),
         };
-        call.finish(result, ctx)?;
+        call.finish(result, context)?;
         Ok(None)
+    }
+
+    fn init_import_meta(
+        self: Rc<Self>,
+        import_meta: &JsObject,
+        module: &Module,
+        context: &mut Context,
+    ) {
+        let Some(record) = module.host_defined().get::<ModuleRecord>() else {
+            return;
+        };
+        let properties = std::mem::take(&mut *record.meta.borrow_mut());
+        for (name, value) in properties {
+            let _ = import_meta.create_data_property(name, value, context);
+        }
     }
 }
 
@@ -156,14 +185,14 @@ fn native_error(kind: NativeErrorKind, message: String) -> JsNativeError {
     .with_message(message)
 }
 
-fn loader(cx: &BoaCallCx<'_>) -> Result<Rc<HostModuleLoader>, Failure> {
+fn table(cx: &BoaCallCx<'_>) -> Result<Rc<ModuleTable>, Failure> {
     cx.ctx
-        .downcast_module_loader::<HostModuleLoader>()
-        .ok_or_else(|| ModuleError::Engine("context has no host module loader".into()))
+        .downcast_module_loader::<ModuleTable>()
+        .ok_or_else(|| ModuleError::Engine("context has no module table".into()))
 }
 
 fn module(cx: &BoaCallCx<'_>, id: ModuleId) -> Result<Module, Failure> {
-    loader(cx)?.modules.module(id)
+    table(cx)?.module(id)
 }
 
 fn thrown(cx: &mut BoaCallCx<'_>, error: JsError) -> Failure {
@@ -189,22 +218,11 @@ fn text<'a>(source: ScriptSource<'a>) -> Source<'a, impl ReadChar + use<'a>> {
     }
 }
 
-pub(super) fn init_meta(meta: &JsObject, module: &Module, ctx: &mut Context) {
-    let Some(record) = module.host_defined().get::<ModuleRecord>() else {
-        return;
-    };
-    let properties = std::mem::take(&mut *record.meta.borrow_mut());
-    for (name, value) in properties {
-        let _ = meta.create_data_property(name, value, ctx);
-    }
-}
-
 pub(super) fn create(
     cx: &mut BoaCallCx<'_>,
     source: ScriptSource<'_>,
 ) -> Result<ModuleId, Failure> {
-    let loader = loader(cx)?;
-    let table = &loader.modules;
+    let table = table(cx)?;
     let id = next(&table.next_module);
     let mut data = host_data(source.origin);
     data.insert(ModuleRecord {
@@ -348,8 +366,8 @@ pub(super) fn abstract_module_source(cx: &mut BoaCallCx<'_>) -> JsValue {
 }
 
 pub(super) fn release(cx: &mut BoaCallCx<'_>, id: ModuleId) {
-    if let Ok(loader) = loader(cx) {
-        loader.modules.modules.borrow_mut().remove(&id);
+    if let Ok(table) = table(cx) {
+        table.modules.borrow_mut().remove(&id);
     }
 }
 
@@ -358,13 +376,12 @@ pub(super) fn finish_import(
     token: ImportToken,
     result: Result<ModuleId, &JsValue>,
 ) -> Result<(), Failure> {
-    let loader = loader(cx)?;
+    let table = table(cx)?;
     let result = match result {
-        Ok(id) => Ok(loader.modules.module(id)?),
+        Ok(id) => Ok(table.module(id)?),
         Err(error) => Err(JsError::from_opaque(error.clone())),
     };
-    let (_, call) = loader
-        .modules
+    let (_, call) = table
         .imports
         .borrow_mut()
         .remove(&token)
@@ -377,9 +394,10 @@ pub(super) fn run_script(
     cx: &mut BoaCallCx<'_>,
     source: ScriptSource<'_>,
 ) -> Result<JsValue, Failure> {
-    Script::parse_with_host_defined(text(source), None, host_data(source.origin), cx.ctx)
-        .and_then(|script| script.evaluate(cx.ctx))
-        .map_err(|error| thrown(cx, error))
+    let host_defined = host_data(source.origin);
+    let script = Script::parse_with_host_defined(text(source), None, host_defined, cx.ctx)
+        .map_err(|error| thrown(cx, error).before_running())?;
+    script.evaluate(cx.ctx).map_err(|error| thrown(cx, error))
 }
 
 pub(super) fn make_error(cx: &mut BoaCallCx<'_>, kind: NativeErrorKind, message: &str) -> JsValue {

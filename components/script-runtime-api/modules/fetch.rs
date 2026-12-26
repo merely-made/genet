@@ -5,13 +5,15 @@ use url::Url;
 
 use super::content::Content;
 use super::{
-    Credentials, Entry, FetchOptions, ModuleKey, ModuleState, ModuleType, Page, STEP_AS_TASK,
-    ScriptIndex, Step, StepId, Waiter,
+    Entry, FetchOptions, ModuleKey, ModuleState, ModuleType, Page, STEP_AS_TASK, ScriptIndex, Step,
+    StepId, Waiter,
 };
 use crate::fetch::{FetchHandler, FetchOutcome, FetchRequest};
+use crate::request_client::{self, Client};
 use crate::scripts::classic::{ClassicFetch, checked_text};
+use crate::worker::requests::{self, ForWorker};
 use crate::worker::{data_url_outcome, ok_status};
-use crate::{mime, policy, request_client};
+use crate::{mime, policy};
 
 enum Progress {
     Waiting,
@@ -50,6 +52,13 @@ impl Exchange {
             _ => None,
         }
     }
+
+    pub(crate) fn into_outcome(self) -> FetchOutcome {
+        match self.progress {
+            Progress::Done(outcome) => outcome,
+            _ => FetchOutcome::network_error(),
+        }
+    }
 }
 
 pub(crate) struct ModuleFetch {
@@ -57,6 +66,7 @@ pub(crate) struct ModuleFetch {
     pub(super) options: FetchOptions,
     pub(super) integrity: String,
     pub(super) exchange: Exchange,
+    pub(super) starts_worker: bool,
 }
 
 pub(super) struct Want {
@@ -64,6 +74,7 @@ pub(super) struct Want {
     pub(super) options: FetchOptions,
     pub(super) integrity: String,
     pub(super) referrer: Option<Url>,
+    pub(super) outside: Option<Rc<Client>>,
 }
 
 pub(super) struct Accepted {
@@ -76,10 +87,6 @@ pub(crate) enum Unanswered {
     NotStarted(FetchRequest),
     Started(FetchRequest),
     Receiving(FetchRequest),
-}
-
-fn is_http(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
 }
 
 impl ModuleFetch {
@@ -126,6 +133,8 @@ impl Step {
         match self {
             Self::Module(fetch) => Some(&fetch.exchange),
             Self::Classic(fetch) => Some(&fetch.exchange),
+            Self::Worker(exchange) => Some(exchange),
+            Self::ForWorker(asked) => Some(&asked.exchange),
             _ => None,
         }
     }
@@ -134,6 +143,8 @@ impl Step {
         match self {
             Self::Module(fetch) => Some(&mut fetch.exchange),
             Self::Classic(fetch) => Some(&mut fetch.exchange),
+            Self::Worker(exchange) => Some(exchange),
+            Self::ForWorker(asked) => Some(&mut asked.exchange),
             _ => None,
         }
     }
@@ -269,21 +280,31 @@ impl Page {
                 },
             }
         }
+        let starts_worker = want.outside.is_some() && matches!(waiter, Waiter::Root(_));
         let destination = match want.key.1 {
+            ModuleType::JavaScript if want.outside.is_some() => Destination::Worker,
             ModuleType::JavaScript => Destination::Script,
             ModuleType::Json => Destination::Json,
             ModuleType::Text => Destination::Text,
         };
+        let mode = if starts_worker { "same-origin" } else { "cors" };
         let (url, options) = (want.key.0.as_str(), &want.options);
+        let request = match &want.outside {
+            Some(outside) => {
+                outside.script_request(url, mode, options, &want.integrity, want.referrer)
+            },
+            None => self.script_request(url, mode, options, &want.integrity, want.referrer),
+        };
         let request = FetchRequest {
             destination,
-            ..self.script_request(url, "cors", options, &want.integrity, want.referrer)
+            ..request
         };
         self.begin(Step::Module(Box::new(ModuleFetch {
             key: want.key,
             options: want.options,
             integrity: want.integrity,
             exchange: Exchange::new(request),
+            starts_worker,
         })));
         None
     }
@@ -330,8 +351,47 @@ impl Page {
                 exchange.progress = progress;
             }
         }
-        if self.modules().unanswered(id).is_none() {
+        if self.modules().unanswered(id).is_none() && !self.answer_worker(id) {
             self.wake(id, STEP_AS_TASK);
+        }
+    }
+
+    pub(super) fn answer_worker(&self, id: StepId) -> bool {
+        let asked = {
+            let mut modules = self.modules();
+            match modules.steps.get(&id) {
+                Some(Step::ForWorker(_)) => modules.take_step(id),
+                _ => None,
+            }
+        };
+        let Some(Step::ForWorker(asked)) = asked else {
+            return false;
+        };
+        asked.answer(self);
+        true
+    }
+
+    pub(crate) fn forget_worker_requests(&self, forgotten: impl Fn(&ForWorker) -> bool) {
+        let ids: Vec<(StepId, bool)> = {
+            let modules = self.modules();
+            let steps = modules.steps.iter();
+            steps
+                .filter_map(|(&id, step)| match step {
+                    Step::ForWorker(asked) if forgotten(asked) => {
+                        let is_open = !matches!(asked.exchange.progress, Progress::Waiting);
+                        Some((id, is_open))
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let handler = self.host.borrow().fetch.clone();
+        for (id, is_open) in ids {
+            self.modules().steps.remove(&id);
+            self.agent.borrow_mut().fetch_realms.remove(&id);
+            if let Some(handler) = handler.as_ref().filter(|_| is_open) {
+                handler.cancel(id);
+            }
         }
     }
 
@@ -343,39 +403,8 @@ impl Page {
         integrity: &str,
         referrer: Option<Url>,
     ) -> FetchRequest {
-        let host = self.host.borrow();
-        let (origin, page) = request_client::asker(&host, self.realm);
-        let plain = FetchRequest {
-            origin,
-            destination: Destination::Script,
-            ..FetchRequest::plain_get(url)
-        };
-        if !Url::parse(url).is_ok_and(|url| is_http(&url)) {
-            return plain;
-        }
-        let policy = policy::document_policy(&host);
-        let credentials = match mode {
-            "no-cors" => Credentials::Include,
-            _ => options.credentials,
-        };
-        FetchRequest {
-            mode: mode.to_owned(),
-            credentials: credentials.as_str().to_owned(),
-            referrer: match referrer {
-                Some(importer) if is_http(&importer) => importer.into(),
-                Some(_) => String::new(),
-                None => page,
-            },
-            referrer_policy: if options.referrer_policy.is_empty() {
-                policy.referrer_policy
-            } else {
-                options.referrer_policy.clone()
-            },
-            integrity: integrity.to_owned(),
-            upgrade_insecure_requests: policy.upgrade_insecure_requests,
-            block_all_mixed_content: policy.block_all_mixed_content,
-            ..plain
-        }
+        let client = Client::of(&self.host.borrow(), self.realm);
+        client.script_request(url, mode, options, integrity, referrer)
     }
 
     fn start(&self, id: StepId, request: FetchRequest) -> Option<Progress> {
@@ -393,11 +422,7 @@ impl Page {
             if parser_loads {
                 return None;
             }
-            let Some(text) = self.text_from_loader(id) else {
-                return Some(Progress::Done(FetchOutcome::network_error()));
-            };
-            self.modules().answer_with_checked_text(id, text);
-            return None;
+            return self.load_by_address(id);
         };
         if !handler.can_start() {
             return None;
@@ -410,6 +435,21 @@ impl Page {
             },
             None => Progress::Started,
         })
+    }
+
+    fn load_by_address(&self, id: StepId) -> Option<Progress> {
+        let for_worker = match self.modules().steps.get(&id) {
+            Some(Step::ForWorker(asked)) => Some(asked.exchange.request().clone()),
+            _ => None,
+        };
+        if let Some(request) = for_worker {
+            return Some(Progress::Done(requests::load_by_address(self, &request)));
+        }
+        let Some(text) = self.text_from_loader(id) else {
+            return Some(Progress::Done(FetchOutcome::network_error()));
+        };
+        self.modules().answer_with_checked_text(id, text);
+        None
     }
 
     fn text_from_loader(&self, id: StepId) -> Option<String> {

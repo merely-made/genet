@@ -50,19 +50,23 @@ fn observe_262<E: ScriptEngine>(
     path: &Path,
     track_harness_error: bool,
 ) -> test262::Observation {
+    use script_engine_api::ExecutionObservation;
     use test262::{BodyRoute, Observation};
     let Ok(mut rt) = script_runtime_api::Runtime::<E>::new() else {
         return Observation::SetupError;
     };
-    let resolver_io_error = std::rc::Rc::new(std::cell::Cell::new(false));
+    let unreadable = std::rc::Rc::new(std::cell::Cell::new(false));
     rt.set_fetch_handler(Box::new(crate::disk_fetch::LocalFiles {
-        unreadable: std::rc::Rc::clone(&resolver_io_error),
+        unreadable: std::rc::Rc::clone(&unreadable),
     }));
     let address = path
         .canonicalize()
         .ok()
         .and_then(|path| url::Url::from_file_path(path).ok());
-    if address.is_none_or(|address| rt.set_base_url(address.as_str()).is_err()) {
+    let Some(address) = address else {
+        return Observation::SetupError;
+    };
+    if rt.set_base_url(address.as_str()).is_err() {
         return Observation::SetupError;
     }
     let completion = match route {
@@ -92,61 +96,48 @@ fn observe_262<E: ScriptEngine>(
     } else {
         None
     };
-    let pending_module = match route {
+    let realm = rt.top_realm();
+    let module = match route {
         BodyRoute::Script { strict, .. } => {
             let source = if strict {
                 format!("\"use strict\";\n{test_src}")
             } else {
                 test_src.to_string()
             };
-            let realm = rt.top_realm();
             let observed = rt.engine_mut().observe_script(realm, &source);
-            if observed.observation != script_engine_api::ExecutionObservation::Completed {
-                return identify_262_error(&mut rt, observed, identity_check.as_ref());
+            if observed.observation != ExecutionObservation::Completed {
+                return identify_262_error(
+                    &mut rt,
+                    observed.observation,
+                    observed.thrown.as_ref(),
+                    identity_check.as_ref(),
+                );
             }
             None
         },
-        BodyRoute::Module { .. } => {
-            let Ok(base_path) = path.canonicalize() else {
-                return Observation::SetupError;
-            };
-            let base = base_path.to_string_lossy();
-            rt.engine_mut().set_import_handler(None);
-            let delayed_error = std::rc::Rc::clone(&resolver_io_error);
-            if !rt.engine_mut().set_owned_module_resolver(Some(Box::new(move |specifier, referrer| {
-                resolve_test_module(specifier, referrer, &delayed_error)
-            }))) {
-                return Observation::Execution(script_engine_api::ExecutionObservation::Unsupported);
-            }
-            let mut resolve = |specifier: &str, referrer: &str| {
-                resolve_test_module(specifier, referrer, &resolver_io_error)
-            };
-            let realm = rt.top_realm();
-            let observed = rt.engine_mut().observe_module(realm, test_src, &base, &mut resolve);
-            if resolver_io_error.get() {
-                return Observation::SetupError;
-            }
-            match observed {
-                script_engine_api::ModuleObservation::Final(result)
-                    if result.observation == script_engine_api::ExecutionObservation::Completed => None,
-                script_engine_api::ModuleObservation::Final(other) =>
-                    return identify_262_error(&mut rt, other, identity_check.as_ref()),
-                script_engine_api::ModuleObservation::Pending(handle) => Some(handle),
-            }
+        BodyRoute::Module { .. } => match rt.start_module(realm, test_src, address.as_str()) {
+            Ok(module) => Some(module),
+            Err(_) => return Observation::SetupError,
         },
     };
-    if completion || pending_module.is_some() {
-        if rt.run_event_loop(1024).is_err() {
-            return Observation::SetupError;
-        }
-    }
-    if resolver_io_error.get() {
+    let waits = module.is_some_and(|module| {
+        rt.observe_module(module).observation == ExecutionObservation::Pending
+    });
+    if (completion || waits) && rt.run_event_loop(1024).is_err() {
         return Observation::SetupError;
     }
-    if let Some(pending) = pending_module.as_ref() {
-        let observed = rt.engine_mut().poll_module(pending);
-        if observed.observation != script_engine_api::ExecutionObservation::Completed {
-            return identify_262_error(&mut rt, observed, identity_check.as_ref());
+    if unreadable.get() {
+        return Observation::SetupError;
+    }
+    if let Some(module) = module {
+        let observed = rt.observe_module(module);
+        if observed.observation != ExecutionObservation::Completed {
+            return identify_262_error(
+                &mut rt,
+                observed.observation,
+                observed.thrown.as_deref(),
+                identity_check.as_ref(),
+            );
         }
     }
     if completion {
@@ -169,12 +160,13 @@ fn observe_262<E: ScriptEngine>(
 
 fn identify_262_error<E: ScriptEngine>(
     rt: &mut script_runtime_api::Runtime<E>,
-    result: script_engine_api::ObservedExecution<E::Value>,
+    observation: script_engine_api::ExecutionObservation,
+    thrown: Option<&E::Value>,
     identity_check: Option<&E::Value>,
 ) -> test262::Observation {
     use script_engine_api::ExecutionObservation;
     if let (Some(check), Some(thrown), ExecutionObservation::Failed { phase, .. }) =
-        (identity_check, result.thrown.as_ref(), result.observation)
+        (identity_check, thrown, observation)
     {
         let Ok(value) = rt.engine_mut().call_function(check, check, std::slice::from_ref(thrown)) else {
             return test262::Observation::SetupError;
@@ -183,7 +175,7 @@ fn identify_262_error<E: ScriptEngine>(
             return test262::Observation::SetupError;
         };
         if std::env::var_os("GENET_TEST262_DIAGNOSTICS").is_some() {
-            eprintln!("test262 private harness identity: {marked}, outcome: {:?}", result.observation);
+            eprintln!("test262 private harness identity: {marked}, outcome: {observation:?}");
         }
         if marked == "1" {
             return test262::Observation::HarnessError { phase };
@@ -192,33 +184,7 @@ fn identify_262_error<E: ScriptEngine>(
             return test262::Observation::SetupError;
         }
     }
-    test262::Observation::Execution(result.observation)
-}
-
-fn resolve_test_module(
-    specifier: &str,
-    referrer: &str,
-    io_error: &std::cell::Cell<bool>,
-) -> Option<(String, String)> {
-    let Some(parent) = Path::new(referrer).parent() else {
-        io_error.set(true);
-        return None;
-    };
-    let target = parent.join(specifier);
-    match std::fs::read_to_string(&target) {
-        Ok(source) => match target.canonicalize() {
-            Ok(identity) => Some((identity.to_string_lossy().into_owned(), source)),
-            Err(_) => {
-                io_error.set(true);
-                None
-            },
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => {
-            io_error.set(true);
-            None
-        },
-    }
+    test262::Observation::Execution(observation)
 }
 
 pub(crate) fn run_262_on(
@@ -748,34 +714,6 @@ mod tests {
         let harness = test262::Harness::load(&dir).unwrap();
         let source = include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/test/language/module-code/verify-dfs.js");
         check_both(&harness, &dir.join("verify-dfs.js"), source, T262::Pass);
-    }
-
-    fn check_replaced_resolver<E: ScriptEngine>() {
-        use script_engine_api::{ExecutionObservation, ModuleObservation};
-        let mut runtime = script_runtime_api::Runtime::<E>::new().unwrap();
-        let realm = runtime.top_realm();
-        let entry = "/test262/entry.js";
-        for answer in [1, 2] {
-            assert!(runtime.engine_mut().set_owned_module_resolver(Some(Box::new(
-                move |_, _| Some(("/test262/dep.js".into(), format!("export const answer = {answer};"))),
-            ))));
-            let mut resolve = |_: &str, _: &str| {
-                Some(("/test262/dep.js".into(), format!("export const answer = {answer};")))
-            };
-            let source = format!("import {{answer}} from './dep.js'; if (answer !== {answer}) throw new Error('stale module');");
-            assert!(matches!(
-                runtime.engine_mut().observe_module(realm, &source, entry, &mut resolve),
-                ModuleObservation::Final(script_engine_api::ObservedExecution {
-                    observation: ExecutionObservation::Completed, ..
-                }),
-            ), "replacement must load dependency version {answer}");
-        }
-    }
-
-    #[test]
-    fn replacing_owned_resolver_starts_fresh_graph() {
-        check_replaced_resolver::<script_engine_boa::BoaEngine>();
-        check_replaced_resolver::<script_engine_nova::NovaEngine>();
     }
 
     #[test]

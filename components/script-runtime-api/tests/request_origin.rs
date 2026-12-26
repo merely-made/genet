@@ -99,16 +99,6 @@ impl ScriptResourceLoader for Host {
     fn load(&self, _url: &str) -> Option<String> {
         Some("<p>a frame</p>".to_owned())
     }
-
-    fn start(
-        &self,
-        _id: u64,
-        request: FetchRequest,
-        complete: Box<dyn FnOnce(FetchOutcome) + Send>,
-    ) -> Option<FetchRequest> {
-        complete(self.fetch(request));
-        None
-    }
 }
 
 fn read<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) -> String {
@@ -373,17 +363,17 @@ fn a_worker_sends_no_cookies_for_another_sites_scripts<E: ScriptEngine>() {
     let asked: Vec<_> = requests
         .iter()
         .map(|request| {
-            let credentials = request.credentials.as_str();
-            (request.url.as_str(), credentials, request.destination)
+            let (mode, credentials) = (request.mode.as_str(), request.credentials.as_str());
+            (request.url.as_str(), mode, credentials, request.destination)
         })
         .collect();
     let (own, script) = (Destination::Worker, Destination::Script);
     assert_eq!(
         asked,
         [
-            ("https://page.test/imports.js", "same-origin", own),
-            ("https://cdn.test/lib.js", "omit", script),
-            ("https://page.test/own.js", "same-origin", script),
+            ("https://page.test/imports.js", "same-origin", "same-origin", own),
+            ("https://cdn.test/lib.js", "no-cors", "same-origin", script),
+            ("https://page.test/own.js", "no-cors", "same-origin", script),
         ]
     );
 }

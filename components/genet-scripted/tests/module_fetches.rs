@@ -239,6 +239,36 @@ fn a_host_that_knows_only_addresses_serves_its_own_origin<E: ScriptEngine>() {
     );
 }
 
+fn a_host_runs_a_module_on_its_page<E: ScriptEngine>() {
+    let host = Host::new(&[
+        (
+            "",
+            "text/html",
+            "<p id=x></p><script type=module src=dep.js></script>",
+        ),
+        ("dep.js", "text/javascript", "export const word = 'known';"),
+    ]);
+    let mut document = ScriptedDocument::<E>::load(&host, "https://site.test/").expect("page");
+    let url = "https://site.test/host.js";
+    let source = "import { word } from './dep.js';\
+         await null;\
+         const seen = [word, typeof this, import.meta.url].join(' ');\
+         document.getElementById('x').setAttribute('title', seen);";
+    assert_eq!(document.evaluate_module(source, url), Ok(()));
+    let page = document.dom_snapshot();
+    let title = format!("title=\"known undefined {url}\"");
+    assert!(page.contains(&title), "{page}");
+    for (source, error) in [
+        ("throw new Error('boom');", "Error: boom"),
+        ("let 1;", "SyntaxError"),
+        ("import './missing.js';", "TypeError"),
+    ] {
+        let thrown = document.evaluate_module(source, url).expect_err(source);
+        let expected = format!("module evaluation: {error}");
+        assert!(thrown.starts_with(&expected), "{thrown}");
+    }
+}
+
 macro_rules! both {
     ($($case:ident),* $(,)?) => {
         mod boa {
@@ -254,4 +284,5 @@ macro_rules! both {
 both!(
     a_graph_wider_than_the_fetch_limit_loads,
     a_host_that_knows_only_addresses_serves_its_own_origin,
+    a_host_runs_a_module_on_its_page,
 );

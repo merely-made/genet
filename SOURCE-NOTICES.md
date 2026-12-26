@@ -342,6 +342,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/modules/delivery.rs`
 - `components/script-runtime-api/modules/fetch.rs`
 - `components/script-runtime-api/modules/graph.rs`
+- `components/script-runtime-api/modules/host.rs`
 - `components/script-runtime-api/modules/import_map.rs`
 - `components/script-runtime-api/modules/import_map/tests.rs`
 - `components/script-runtime-api/modules/imports.rs`
@@ -377,6 +378,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/dom_selector_queries.rs`
 - `components/script-runtime-api/tests/element_lists.rs`
 - `components/script-runtime-api/tests/fetch_binding.rs`
+- `components/script-runtime-api/tests/host_modules.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`
 - `components/script-runtime-api/tests/module_types.rs`
@@ -400,6 +402,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/streams_readable_regressions.rs`
 - `components/script-runtime-api/tests/streams_transform_regressions.rs`
 - `components/script-runtime-api/tests/support/network.rs`
+- `components/script-runtime-api/tests/support/workers.rs`
 - `components/script-runtime-api/tests/subtle_crypto.rs`
 - `components/script-runtime-api/tests/subtle_kdf.rs`
 - `components/script-runtime-api/tests/tagname_window_globals.rs`
@@ -410,6 +413,8 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/websocket_binding.rs`
 - `components/script-runtime-api/tests/worker.rs`
 - `components/script-runtime-api/tests/worker/import_scripts.rs`
+- `components/script-runtime-api/tests/worker_requests.rs`
+- `components/script-runtime-api/tests/worker_scripts.rs`
 - `components/script-runtime-api/tests/xhr_binding.rs`
 - `components/script-runtime-api/tests/xhr_binding/progress.rs`
 - `components/script-runtime-api/tests/xhr_binding/response.rs`
@@ -417,6 +422,8 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/timing.rs`
 - `components/script-runtime-api/websocket.rs`
 - `components/script-runtime-api/worker.rs`
+- `components/script-runtime-api/worker/requests.rs`
+- `components/script-runtime-api/worker/script.rs`
 - `components/script-runtime-api/worker_process.rs`
 - `components/shared/engine-observables-api/fragment.rs`
 - `components/shared/engine-observables-api/interaction.rs`

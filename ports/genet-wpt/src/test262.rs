@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use script_engine_api::{ExecutionObservation, ExecutionPhase, NativeErrorKind};
+use script_engine_api::{ExecutionObservation, ExecutionPhase};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flags {
@@ -258,14 +258,10 @@ pub fn classify(negative: Option<&Negative>, observation: &Observation) -> Outco
                 "runtime" => ExecutionPhase::Runtime,
                 _ => return Outcome::Error,
             };
-            let phase = match (phase, native_error) {
-                (ExecutionPhase::Load, Some(NativeErrorKind::SyntaxError)) => {
-                    ExecutionPhase::Resolution
-                },
-                (ExecutionPhase::Load, _) => return Outcome::Unsupported,
-                (phase, _) => *phase,
-            };
-            if phase != expected_phase {
+            if *phase == ExecutionPhase::Load {
+                return Outcome::Unsupported;
+            }
+            if *phase != expected_phase {
                 return Outcome::Fail;
             }
             match native_error {
@@ -354,33 +350,17 @@ mod tests {
     }
 
     #[test]
-    fn a_syntax_error_in_a_dependency_belongs_to_the_resolution_phase() {
-        let load = |error| {
-            Observation::Execution(ExecutionObservation::Failed {
-                phase: ExecutionPhase::Load,
-                native_error: Some(error),
-            })
-        };
-        let expected = |phase: &str| Negative {
-            phase: phase.into(),
+    fn a_module_that_cannot_be_loaded_decides_nothing() {
+        let negative = Negative {
+            phase: "resolution".into(),
             error_type: "SyntaxError".into(),
         };
-        let syntax_error = load(NativeErrorKind::SyntaxError);
-        assert_eq!(
-            classify(Some(&expected("resolution")), &syntax_error),
-            Outcome::Pass
-        );
-        assert_eq!(
-            classify(Some(&expected("parse")), &syntax_error),
-            Outcome::Fail
-        );
-        assert_eq!(
-            classify(
-                Some(&expected("resolution")),
-                &load(NativeErrorKind::TypeError)
-            ),
-            Outcome::Unsupported
-        );
+        let observation = Observation::Execution(ExecutionObservation::Failed {
+            phase: ExecutionPhase::Load,
+            native_error: Some(script_engine_api::NativeErrorKind::TypeError),
+        });
+        assert_eq!(classify(Some(&negative), &observation), Outcome::Unsupported);
+        assert_eq!(classify(None, &observation), Outcome::Fail);
     }
 
     #[test]

@@ -139,4 +139,18 @@ mod tests {
             .unwrap();
         assert!(snapshot.contains("settled"), "{snapshot}");
     }
+
+    #[test]
+    fn a_module_settles_before_the_snapshot_is_returned() {
+        let mut session = WorkerSession::new("<body><p id='x'>before</p></body>").unwrap();
+        let snapshot = session
+            .evaluate_module(
+                "await null;\
+                 const seen = `${typeof this} ${import.meta.url}`;\
+                 document.getElementById('x').setAttribute('data-state', seen);",
+                "about:blank",
+            )
+            .unwrap();
+        assert!(snapshot.contains("undefined about:blank"), "{snapshot}");
+    }
 }

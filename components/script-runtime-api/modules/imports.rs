@@ -62,7 +62,7 @@ fn begin(agent: &Rc<RefCell<AgentState>>, call: &ImportCall) -> Result<Option<Mo
         }
         let integrity = modules.integrity(&key.0).to_owned();
         (
-            modules.open(Goal::Import(call.token, request.phase)),
+            modules.open(Goal::Import(call.token, request.phase), None),
             integrity,
         )
     };
@@ -74,6 +74,7 @@ fn begin(agent: &Rc<RefCell<AgentState>>, call: &ImportCall) -> Result<Option<Mo
             .unwrap_or_default(),
         integrity,
         referrer: origin.map(|origin| origin.base_url.clone()),
+        outside: None,
     };
     if let Some(script) = page.obtain(want, Waiter::Root(load)) {
         page.queue(Step::Root(load, script), STEP);

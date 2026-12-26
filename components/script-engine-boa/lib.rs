@@ -1,7 +1,5 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::future::Future;
-use std::path::Path;
 use std::rc::Rc;
 
 use boa_engine::{
@@ -12,7 +10,6 @@ use boa_engine::{
     builtins::error::ErrorKind as BoaErrorKind,
     builtins::typed_array::TypedArrayKind,
     class::{Class, ClassBuilder},
-    module::{DynamicImport, Module, ModuleLoader, ModuleRequest, Referrer},
     object::{
         FunctionObjectBuilder, WeakJsObject,
         builtins::{
@@ -28,10 +25,10 @@ use boa_gc::{Finalize, Gc, GcRefCell, Trace};
 mod wasm;
 mod modules;
 
+use modules::ModuleTable;
 use script_engine_api::{
     Budget, CallCx, ExecutionObservation, ExecutionPhase, ExportTarget, HostData, ImportHandler,
-    ImportRequest, ImportToken, MAIN_REALM, ModuleError, ModuleId, ModuleObservation,
-    ObservedExecution,
+    ImportRequest, ImportToken, MAIN_REALM, ModuleError, ModuleId, ObservedExecution,
     NativeErrorKind,
     NativeFn, PromiseToken, PumpOutcome, RealmError, RealmId, ReflectorData, ScriptEngine,
     ScriptEngineLive, ScriptSource, WINDOW_PROXY_ACCESS_SLOT,
@@ -208,141 +205,6 @@ fn make_pending(ctx: &mut Context) -> JsResult<(JsValue, PromiseToken)> {
     Ok((promise.into(), token))
 }
 
-type ModuleResolver<'a> = dyn FnMut(&str, &str) -> Option<(String, String)> + 'a;
-
-#[derive(Default)]
-struct HostModuleLoader {
-    cache: RefCell<HashMap<String, Module>>,
-    resolver: Cell<Option<*mut ModuleResolver<'static>>>,
-    owned_resolver: RefCell<Option<Box<ModuleResolver<'static>>>>,
-    resolver_panic: RefCell<Option<Box<dyn std::any::Any + Send>>>,
-    modules: modules::ModuleTable,
-}
-
-struct ResolverScope<'a> {
-    loader: &'a HostModuleLoader,
-}
-
-impl Drop for ResolverScope<'_> {
-    fn drop(&mut self) {
-        self.loader.resolver.set(None);
-        if self.loader.owned_resolver.borrow().is_none() {
-            self.loader.cache.borrow_mut().clear();
-        }
-        self.loader.resolver_panic.borrow_mut().take();
-    }
-}
-
-impl HostModuleLoader {
-    fn with_resolver<R>(&self, resolver: &mut ModuleResolver<'_>, f: impl FnOnce() -> R) -> R {
-        assert!(
-            self.resolver.get().is_none(),
-            "nested module resolver installation"
-        );
-        assert!(self.resolver_panic.borrow().is_none());
-        let raw: *mut ModuleResolver<'_> = resolver;
-        let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
-        self.resolver.set(Some(erased));
-        let scope = ResolverScope { loader: self };
-        let result = f();
-        let panic = self.resolver_panic.borrow_mut().take();
-        drop(scope);
-        if let Some(payload) = panic {
-            std::panic::resume_unwind(payload);
-        }
-        result
-    }
-}
-
-impl ModuleLoader for HostModuleLoader {
-    fn load_imported_module(
-        self: Rc<Self>,
-        referrer: Referrer,
-        request: ModuleRequest,
-        context: &RefCell<&mut Context>,
-    ) -> impl Future<Output = JsResult<Module>> {
-        let result = (|| {
-            let specifier = request.specifier().to_std_string_escaped();
-            if self.resolver_panic.borrow().is_some() {
-                return Err(JsNativeError::typ()
-                    .with_message("module resolver panicked")
-                    .into());
-            }
-            let referrer_url = referrer
-                .path()
-                .and_then(Path::to_str)
-                .unwrap_or("")
-                .to_string();
-
-            let resolved = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Some(ptr) = self.resolver.get() {
-                    let resolve = unsafe { &mut *ptr };
-                    resolve(&specifier, &referrer_url)
-                } else {
-                    self.owned_resolver.borrow_mut().as_mut()
-                        .and_then(|resolve| resolve(&specifier, &referrer_url))
-                }
-            })) {
-                Ok(resolved) => resolved,
-                Err(payload) => {
-                    *self.resolver_panic.borrow_mut() = Some(payload);
-                    return Err(JsNativeError::typ()
-                        .with_message("module resolver panicked")
-                        .into());
-                },
-            };
-            let Some((url, source)) = resolved else {
-                return Err(JsNativeError::typ()
-                    .with_message(format!("could not resolve module '{specifier}'"))
-                    .into());
-            };
-
-            if let Some(module) = self.cache.borrow().get(&url).cloned() {
-                return Ok(module);
-            }
-            let realm = match &referrer {
-                Referrer::Module(module) => module.realm().clone(),
-                Referrer::Script(script) => script.realm().clone(),
-                Referrer::Realm(realm) => realm.clone(),
-            };
-            let mut context = context.borrow_mut();
-            let previous = context.enter_realm(realm);
-            let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                Module::parse(
-                    Source::from_bytes(source.as_bytes()).with_path(Path::new(&url)),
-                    None,
-                    &mut context,
-                )
-            }));
-            let _ = context.enter_realm(previous);
-            let module = match parsed {
-                Ok(result) => result?,
-                Err(payload) => std::panic::resume_unwind(payload),
-            };
-            self.cache.borrow_mut().insert(url, module.clone());
-            Ok(module)
-        })();
-        async { result }
-    }
-
-    fn take_import_call(
-        self: Rc<Self>,
-        call: DynamicImport,
-        context: &mut Context,
-    ) -> JsResult<Option<DynamicImport>> {
-        self.modules.take_import_call(call, context)
-    }
-
-    fn init_import_meta(
-        self: Rc<Self>,
-        import_meta: &JsObject,
-        module: &Module,
-        context: &mut Context,
-    ) {
-        modules::init_meta(import_meta, module, context);
-    }
-}
-
 #[derive(Default)]
 struct HostDateClock {
     source: RefCell<Option<Rc<dyn Fn() -> f64>>>,
@@ -365,7 +227,7 @@ impl boa_engine::context::Clock for HostDateClock {
 pub struct BoaEngine {
     ctx: Context,
     date_clock: Rc<HostDateClock>,
-    loader: Rc<HostModuleLoader>,
+    modules: Rc<ModuleTable>,
     registry: Gc<RealmRegistry>,
     job_error: Option<String>,
 }
@@ -380,39 +242,6 @@ impl BoaEngine {
             self.job_error.get_or_insert_with(|| job_error_line(&error));
         }
         self.ctx.clear_kept_objects();
-    }
-
-    fn eval_module_entry(
-        &mut self,
-        source: &str,
-        base_url: &str,
-        entry_identity: Option<&str>,
-        resolve: &mut ModuleResolver<'_>,
-    ) -> Result<Option<JsValue>, JsError> {
-        let loader = Rc::clone(&self.loader);
-        let state = loader.with_resolver(resolve, || {
-            let module = Module::parse(
-                Source::from_bytes(source.as_bytes()).with_path(Path::new(base_url)),
-                None,
-                &mut self.ctx,
-            )?;
-            if let Some(identity) = entry_identity {
-                loader
-                    .cache
-                    .borrow_mut()
-                    .insert(identity.into(), module.clone());
-            }
-            let promise = module.load_link_evaluate(&mut self.ctx);
-            self.run_queued_jobs();
-            Ok::<_, JsError>(promise.state())
-        })?;
-        match state {
-            PromiseState::Fulfilled(_) => Ok(Some(JsValue::undefined())),
-            PromiseState::Rejected(reason) => Err(JsError::from_opaque(reason)),
-            PromiseState::Pending => Err(JsNativeError::typ()
-                .with_message("module evaluation did not settle synchronously")
-                .into()),
-        }
     }
 
     fn with_realm<R>(
@@ -902,11 +731,11 @@ impl ScriptEngine for BoaEngine {
     type CallCx<'a> = BoaCallCx<'a>;
 
     fn new() -> Result<Self, Self::Error> {
-        let loader = Rc::new(HostModuleLoader::default());
+        let modules = Rc::new(ModuleTable::default());
         let date_clock = Rc::new(HostDateClock::default());
         let executor = Rc::new(SimpleJobExecutor::new().with_continue_on_error(true));
         let builder = Context::builder()
-            .module_loader(loader.clone())
+            .module_loader(modules.clone())
             .clock(date_clock.clone())
             .job_executor(executor);
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
@@ -930,7 +759,7 @@ impl ScriptEngine for BoaEngine {
         Ok(Self {
             ctx,
             date_clock,
-            loader,
+            modules,
             registry,
             job_error: None,
         })
@@ -975,119 +804,17 @@ impl ScriptEngine for BoaEngine {
         Ok(JsValue::from(JsString::from(value)))
     }
 
-    fn eval_module(
-        &mut self,
-        source: &str,
-        base_url: &str,
-        resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> Result<Option<Self::Value>, Self::Error> {
-        self.eval_module_entry(source, base_url, Some(base_url), resolve)
-    }
-
-    fn observe_module(
-        &mut self,
-        realm: RealmId,
-        source: &str,
-        base_url: &str,
-        resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> ModuleObservation<Self::Value> {
-        let Some(target) = self.registry.realms.borrow().get(&realm).cloned() else {
-            return ModuleObservation::Final(ExecutionObservation::Unsupported.into());
-        };
-        let previous = self.ctx.enter_realm(target);
-        let loader = Rc::clone(&self.loader);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loader.with_resolver(resolve, || {
-            let module = match Module::parse(
-                Source::from_bytes(source.as_bytes()).with_path(Path::new(base_url)),
-                None,
-                &mut self.ctx,
-            ) {
-                Ok(module) => module,
-                Err(error) => return ModuleObservation::Final(observed_error_with_value(ExecutionPhase::Parse, &error, &mut self.ctx)),
-            };
-            loader.cache.borrow_mut().insert(base_url.into(), module.clone());
-            let load = module.load(&mut self.ctx);
-            self.run_queued_jobs();
-            match load.state() {
-                PromiseState::Fulfilled(_) => {},
-                PromiseState::Rejected(reason) => {
-                    return ModuleObservation::Final(observed_error_with_value(
-                        ExecutionPhase::Load,
-                        &JsError::from_opaque(reason),
-                        &mut self.ctx,
-                    ));
-                },
-                PromiseState::Pending => return ModuleObservation::Final(ExecutionObservation::Unsupported.into()),
-            }
-            if let Err(error) = module.link(&mut self.ctx) {
-                return ModuleObservation::Final(observed_error_with_value(ExecutionPhase::Resolution, &error, &mut self.ctx));
-            }
-            let evaluate = match module.evaluate(&mut self.ctx) {
-                Ok(promise) => promise,
-                Err(error) => return ModuleObservation::Final(observed_error_with_value(ExecutionPhase::Runtime, &error, &mut self.ctx)),
-            };
-            self.run_queued_jobs();
-            match evaluate.state() {
-                PromiseState::Fulfilled(_) => ModuleObservation::Final(ExecutionObservation::Completed.into()),
-                PromiseState::Rejected(reason) => ModuleObservation::Final(observed_error_with_value(
-                    ExecutionPhase::Runtime,
-                    &JsError::from_opaque(reason),
-                    &mut self.ctx,
-                )),
-                PromiseState::Pending => ModuleObservation::Pending(evaluate.into()),
-            }
-        })));
-        let _ = self.ctx.enter_realm(previous);
-        match result {
-            Ok(result) => result,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
-    }
-
-    fn poll_module(&mut self, pending: &Self::Value) -> ObservedExecution<Self::Value> {
-        let Some(object) = pending.as_object() else { return ExecutionObservation::Unsupported.into(); };
-        let Ok(promise) = JsPromise::from_object(object.clone()) else { return ExecutionObservation::Unsupported.into(); };
+    fn settled_promise(&mut self, promise: &Self::Value) -> Option<Result<(), Self::Value>> {
+        let promise = JsPromise::from_object(promise.as_object()?.clone()).ok()?;
         match promise.state() {
-            PromiseState::Fulfilled(_) => ExecutionObservation::Completed.into(),
-            PromiseState::Rejected(reason) => observed_error_with_value(
-                ExecutionPhase::Runtime,
-                &JsError::from_opaque(reason),
-                &mut self.ctx,
-            ),
-            PromiseState::Pending => ExecutionObservation::Pending.into(),
+            PromiseState::Pending => None,
+            PromiseState::Fulfilled(_) => Some(Ok(())),
+            PromiseState::Rejected(reason) => Some(Err(reason)),
         }
     }
 
-    fn set_owned_module_resolver(
-        &mut self,
-        resolve: Option<Box<dyn FnMut(&str, &str) -> Option<(String, String)>>>,
-    ) -> bool {
-        self.loader.cache.borrow_mut().clear();
-        *self.loader.owned_resolver.borrow_mut() = resolve;
-        true
-    }
-
-    fn eval_module_in_realm(
-        &mut self,
-        realm: RealmId,
-        source: &str,
-        base_url: &str,
-        entry_identity: Option<&str>,
-        resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> Result<Option<Self::Value>, RealmError> {
-        let Some(target) = self.registry.realms.borrow().get(&realm).cloned() else {
-            return Err(RealmError::NoSuchRealm(realm));
-        };
-        let previous = self.ctx.enter_realm(target);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.eval_module_entry(source, base_url, entry_identity, resolve)
-                .map_err(|error| RealmError::Engine(describe_js_error(&mut self.ctx, &error)))
-        }));
-        let _ = self.ctx.enter_realm(previous);
-        match result {
-            Ok(result) => result,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
+    fn native_error_kind(&mut self, value: &Self::Value) -> Option<NativeErrorKind> {
+        native_error_kind(&JsError::from_opaque(value.clone()))
     }
 
     fn value_to_string(&mut self, value: &Self::Value) -> Result<String, Self::Error> {
@@ -1454,8 +1181,8 @@ impl ScriptEngine for BoaEngine {
         let removed = registry.realms.borrow_mut().remove(&realm);
         match removed {
             Some(_) => {
-                if let Some(loader) = cx.ctx.downcast_module_loader::<HostModuleLoader>() {
-                    loader.modules.release_realm(realm);
+                if let Some(modules) = cx.ctx.downcast_module_loader::<ModuleTable>() {
+                    modules.release_realm(realm);
                 }
                 Ok(())
             },
@@ -1534,7 +1261,7 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn set_import_handler(&mut self, handler: Option<ImportHandler<Self::Value>>) -> bool {
-        self.loader.modules.set_handler(handler);
+        self.modules.set_handler(handler);
         true
     }
 
@@ -1686,7 +1413,7 @@ impl ScriptEngine for BoaEngine {
         }
         match self.registry.realms.borrow_mut().remove(&realm) {
             Some(_) => {
-                self.loader.modules.release_realm(realm);
+                self.modules.release_realm(realm);
                 Ok(())
             },
             None => Err(RealmError::NoSuchRealm(realm)),
@@ -1853,55 +1580,6 @@ impl ScriptEngineLive for BoaEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resolver_panic_restores_scope_and_allows_a_second_module() {
-        #[derive(Debug, PartialEq)]
-        struct ResolverPanic;
-
-        let mut engine = BoaEngine::new().unwrap();
-        let realm = engine.create_realm().unwrap();
-        let mut calls = 0;
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut failing = |_: &str, _: &str| -> Option<(String, String)> {
-                calls += 1;
-                std::panic::panic_any(ResolverPanic);
-            };
-            let _ = engine.eval_module_in_realm(
-                realm,
-                "import './first.js'; import './second.js';",
-                "https://modules.test/entry.js",
-                Some("https://modules.test/entry.js"),
-                &mut failing,
-            );
-        }))
-        .expect_err("original host panic must resume outside Boa");
-        assert_eq!(caught.downcast_ref::<ResolverPanic>(), Some(&ResolverPanic));
-        assert_eq!(calls, 1, "do not invoke the resolver again after its panic");
-        assert!(engine.loader.resolver.get().is_none());
-        assert!(engine.loader.cache.borrow().is_empty());
-        assert!(engine.loader.resolver_panic.borrow().is_none());
-
-        let mut clean = |specifier: &str, referrer: &str| {
-            assert_eq!(specifier, "./dep.js");
-            assert_eq!(referrer, "https://modules.test/next.js");
-            Some((
-                "https://modules.test/dep.js".into(),
-                "export const answer = 42;".into(),
-            ))
-        };
-        engine
-            .eval_module_in_realm(
-                realm,
-                "import { answer } from './dep.js'; globalThis.answer = answer;",
-                "https://modules.test/next.js",
-                Some("https://modules.test/next.js"),
-                &mut clean,
-            )
-            .unwrap();
-        let value = engine.eval_in_realm(realm, "answer").unwrap();
-        assert_eq!(engine.value_to_string(&value).unwrap(), "42");
-    }
 
     #[test]
     fn discard_realm_from_call_refuses_main_and_self_and_releases_the_target() {
@@ -2129,22 +1807,6 @@ mod tests {
         assert_eq!(engine.take_pump_error(), None, "taken once");
         let sum = engine.eval("1 + 1").unwrap();
         assert_eq!(engine.value_to_string(&sum).unwrap(), "2");
-    }
-
-    #[test]
-    fn module_job_error_is_kept_for_the_host() {
-        let mut engine = BoaEngine::new().unwrap();
-        engine.ctx.runtime_limits_mut().set_loop_iteration_limit(256);
-        let source = "globalThis.q = [];
-                      Promise.resolve().then(() => { for (;;) {} });
-                      Promise.resolve().then(() => q.push('x'));";
-        engine
-            .eval_module(source, "https://modules.test/jobs.js", &mut |_, _| None)
-            .unwrap();
-        let q = engine.eval("q.join()").unwrap();
-        assert_eq!(engine.value_to_string(&q).unwrap(), "x");
-        let error = engine.take_pump_error().expect("the job error is kept");
-        assert!(error.to_lowercase().contains("loop"), "{error}");
     }
 
     #[test]

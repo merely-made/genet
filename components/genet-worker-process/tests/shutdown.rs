@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{Runtime, ScriptResourceLoader, WorkerBackend, WorkerProcessLauncher};
+use script_runtime_api::{
+    FetchHandler, FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader, WorkerBackend,
+    WorkerProcessLauncher,
+};
 
 #[cfg(target_os = "linux")]
 fn helper_pid() -> u32 {
@@ -123,25 +126,29 @@ fn document_fixture<E: ScriptEngine>(backend: WorkerBackend) {
     println!("PASS {backend:?}/document_drop/drop");
 }
 
-type Completion = Box<dyn FnOnce(script_runtime_api::FetchOutcome) + Send>;
-struct RetainedLoader(Arc<Mutex<Option<Completion>>>);
-impl ScriptResourceLoader for RetainedLoader {
-    fn load(&self, _: &str) -> Option<String> {
+#[derive(Clone, Default)]
+struct Unanswered {
+    open: Arc<Mutex<Vec<u64>>>,
+    cancelled: Arc<Mutex<Vec<u64>>>,
+}
+
+impl FetchHandler for Unanswered {
+    fn start(&self, id: u64, _: FetchRequest) -> Option<FetchOutcome> {
+        self.open.lock().unwrap().push(id);
         None
     }
-    fn start(
-        &self,
-        _: u64,
-        _: script_runtime_api::FetchRequest,
-        complete: Completion,
-    ) -> Option<script_runtime_api::FetchRequest> {
-        *self.0.lock().unwrap() = Some(complete);
-        None
+
+    fn fetch(&self, _: FetchRequest) -> FetchOutcome {
+        FetchOutcome::network_error()
+    }
+
+    fn cancel(&self, id: u64) {
+        self.cancelled.lock().unwrap().push(id);
     }
 }
 
-fn retained_callback_fixture<E: ScriptEngine>(backend: WorkerBackend, action: &str) {
-    let held = Arc::new(Mutex::new(None));
+fn unanswered_request_fixture<E: ScriptEngine>(backend: WorkerBackend, action: &str) {
+    let network = Unanswered::default();
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime
         .set_base_url("https://worker.test/page")
@@ -150,15 +157,15 @@ fn retained_callback_fixture<E: ScriptEngine>(backend: WorkerBackend, action: &s
         env!("CARGO_BIN_EXE_genet-worker-process").into(),
         backend,
     ));
-    runtime.set_script_resource_loader(Box::new(RetainedLoader(held.clone())));
+    runtime.set_fetch_handler(Box::new(network.clone()));
     runtime
         .eval("var w = new Worker('root.js')")
         .expect("create worker");
     let deadline = Instant::now() + Duration::from_secs(8);
-    while held.lock().unwrap().is_none() {
+    while network.open.lock().unwrap().is_empty() {
         runtime.pump_workers();
         if Instant::now() >= deadline {
-            panic!("worker request was not retained");
+            panic!("the worker never asked for its script");
         }
         std::thread::sleep(Duration::from_millis(2));
     }
@@ -168,16 +175,72 @@ fn retained_callback_fixture<E: ScriptEngine>(backend: WorkerBackend, action: &s
         runtime.eval("w.terminate()").expect("terminate worker");
         let report = runtime.shutdown_workers();
         assert_eq!(report.processes_failed, 0, "{report:?}");
+        assert_eq!(
+            *network.open.lock().unwrap(),
+            *network.cancelled.lock().unwrap(),
+            "a stopped worker's request must be cancelled"
+        );
     } else {
         drop(runtime);
     }
-    assert!(
-        held.lock().unwrap().is_some(),
-        "callback must remain retained through teardown"
-    );
     #[cfg(target_os = "linux")]
     assert_helper_reaped(pid);
-    println!("PASS {backend:?}/retained_callback/{action}");
+    println!("PASS {backend:?}/unanswered_request/{action}");
+}
+
+struct Files;
+
+impl FetchHandler for Files {
+    fn fetch(&self, request: FetchRequest) -> FetchOutcome {
+        let name = request.url.rsplit('/').next().unwrap_or_default();
+        let body = match name {
+            "root.js" => {
+                "import { word } from './dep.js';
+                 const { other } = await import('./other.js');
+                 const names = Array.from({ length: 100 }, (_, n) => 'n' + n);
+                 const read = async name => (await fetch(name)).text();
+                 const answers = await Promise.all(names.map(read));
+                 postMessage([word, other, answers.join() === names.join()].join());"
+            },
+            "dep.js" => "export const word = 'static';",
+            "other.js" => "export const other = 'dynamic';",
+            name => name,
+        };
+        FetchOutcome {
+            network_error: false,
+            status: 200,
+            response_type: "basic".to_owned(),
+            url: request.url.clone(),
+            headers: vec![("content-type".to_owned(), "text/javascript".to_owned())],
+            body: body.into(),
+            ..FetchOutcome::network_error()
+        }
+    }
+}
+
+fn module_fixture<E: ScriptEngine>(backend: WorkerBackend) {
+    let mut runtime = Runtime::<E>::new().expect("runtime");
+    runtime
+        .set_base_url("https://worker.test/page")
+        .expect("page URL");
+    runtime.set_worker_process_launcher(WorkerProcessLauncher::new(
+        env!("CARGO_BIN_EXE_genet-worker-process").into(),
+        backend,
+    ));
+    runtime.set_fetch_handler(Box::new(Files));
+    runtime
+        .eval(
+            "var seen = ''; var w = new Worker('root.js', { type: 'module' });
+             w.onmessage = e => { seen = e.data; }; w.onerror = () => { seen = 'failed'; };",
+        )
+        .expect("create worker");
+    until(&mut runtime, "static,dynamic,true");
+    #[cfg(target_os = "linux")]
+    let pid = helper_pid();
+    drop(runtime);
+    #[cfg(target_os = "linux")]
+    assert_helper_reaped(pid);
+    println!("PASS {backend:?}/module/drop");
 }
 
 #[cfg(unix)]
@@ -366,8 +429,11 @@ fn isolated_worker_case() {
         "boa" if case == "no_read" => {
             no_read_handshake_fixture::<script_engine_boa::BoaEngine>(WorkerBackend::Boa)
         },
-        "boa" if case == "retained_callback" => {
-            retained_callback_fixture::<script_engine_boa::BoaEngine>(WorkerBackend::Boa, &action)
+        "boa" if case == "unanswered_request" => {
+            unanswered_request_fixture::<script_engine_boa::BoaEngine>(WorkerBackend::Boa, &action)
+        },
+        "boa" if case == "module" => {
+            module_fixture::<script_engine_boa::BoaEngine>(WorkerBackend::Boa)
         },
         "boa" if case == "document_drop" => {
             document_fixture::<script_engine_boa::BoaEngine>(WorkerBackend::Boa)
@@ -383,9 +449,13 @@ fn isolated_worker_case() {
             invalid_queue_fixture::<script_engine_nova::NovaEngine>(WorkerBackend::Nova)
         },
         #[cfg(target_pointer_width = "64")]
-        "nova" if case == "retained_callback" => retained_callback_fixture::<
+        "nova" if case == "unanswered_request" => unanswered_request_fixture::<
             script_engine_nova::NovaEngine,
         >(WorkerBackend::Nova, &action),
+        #[cfg(target_pointer_width = "64")]
+        "nova" if case == "module" => {
+            module_fixture::<script_engine_nova::NovaEngine>(WorkerBackend::Nova)
+        },
         #[cfg(target_pointer_width = "64")]
         "nova" if case == "document_drop" => {
             document_fixture::<script_engine_nova::NovaEngine>(WorkerBackend::Nova)
@@ -411,7 +481,8 @@ fn supervised_worker_tree_reclaims_spinning_scripts() {
             "microtasks",
             "nested",
             "document_drop",
-            "retained_callback",
+            "unanswered_request",
+            "module",
             "no_read",
             "queue_pressure",
             "invalid_queue",
@@ -422,6 +493,7 @@ fn supervised_worker_tree_reclaims_spinning_scripts() {
             for action in ["terminate", "drop"] {
                 if (case == "positive" && action == "drop")
                     || (case == "document_drop" && action == "terminate")
+                    || (case == "module" && action == "terminate")
                     || (case == "no_read" && action == "terminate")
                     || (case == "queue_pressure" && action == "drop")
                     || (case == "invalid_queue" && action == "terminate")

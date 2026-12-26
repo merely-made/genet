@@ -3,6 +3,7 @@ pub(crate) use genet_host_api::referrer_policy::{
     from_attribute as parse_attribute, from_header as parse_header,
 };
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
+use serde::{Deserialize, Serialize};
 
 use crate::HostState;
 
@@ -21,7 +22,7 @@ pub(crate) fn csp_names(value: &str, directive: &str) -> bool {
     })
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct DocumentPolicy {
     pub referrer_policy: String,
     pub upgrade_insecure_requests: bool,
@@ -29,11 +30,16 @@ pub(crate) struct DocumentPolicy {
 }
 
 pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
-    let mut found = DocumentPolicy::default();
+    let mut found = host.inherited_policy.clone();
     let mut csp: Vec<&str> = Vec::new();
-    let mut policy = match host.early_referrer_policy.as_str() {
+    let own = match host.early_referrer_policy.as_str() {
         "" => referrer_policy::from_headers(&host.document_response_headers),
         early => early,
+    };
+    let mut policy = if own.is_empty() {
+        &host.inherited_policy.referrer_policy
+    } else {
+        own
     };
     csp.extend(
         host.document_response_headers
@@ -76,10 +82,10 @@ pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
         stack.extend(children.into_iter().rev());
     }
     found.referrer_policy = policy.to_owned();
-    found.upgrade_insecure_requests = csp
+    found.upgrade_insecure_requests |= csp
         .iter()
         .any(|v| csp_names(v, "upgrade-insecure-requests"));
-    found.block_all_mixed_content = csp.iter().any(|v| csp_names(v, "block-all-mixed-content"));
+    found.block_all_mixed_content |= csp.iter().any(|v| csp_names(v, "block-all-mixed-content"));
     found
 }
 

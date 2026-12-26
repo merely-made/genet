@@ -70,6 +70,13 @@ async fn a_request_asks_for_the_kinds_it_can_use() {
         ("style", Destination::Style, None, "text/css,*/*;q=0.1"),
         ("font", Destination::Font, None, "*/*"),
         (
+            "numbers",
+            Destination::Json,
+            None,
+            "application/json,*/*;q=0.5",
+        ),
+        ("notes", Destination::Text, None, "text/plain,*/*;q=0.5"),
+        (
             "data",
             Destination::Document,
             Some("text/turtle"),
@@ -525,8 +532,7 @@ async fn a_page_reads_nothing_by_naming_the_target_as_its_referrer() {
         .create_async()
         .await;
     let cx = FetchContext::permissive();
-    let mut host =
-        genet_host_api::ResourceRequest::plain_get(format!("{}/private", server.url()));
+    let mut host = genet_host_api::ResourceRequest::plain_get(format!("{}/private", server.url()));
     host.credentials = "include".into();
     for origin in ["https://page.test", "http://page.test", "null"] {
         for referrer in [String::new(), format!("{}/", server.url())] {

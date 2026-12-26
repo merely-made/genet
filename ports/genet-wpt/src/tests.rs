@@ -23,6 +23,38 @@ fn walked_long_timeout_metadata_reaches_both_any_parent_wrappers() {
     assert!(window.contains("<meta name=\"timeout\" content=\"long\">"));
 }
 
+#[test]
+fn module_variants_start_their_test_as_a_module() {
+    let tests_root = std::env::var_os("GENET_WPT_TESTS_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests"));
+    let page = |test: &str, variant: &str| {
+        let path = tests_root.join(format!("{test}.any.js"));
+        let url = format!("/{test}.any.{variant}.html");
+        match load_test_document_disk(&TestCase::single(path, url)) {
+            TestHtml::Html(document) => document.source,
+            TestHtml::Skip(reason) => reason.to_owned(),
+            TestHtml::ReadError => panic!("{test} is not readable"),
+        }
+    };
+    let order = "html/semantics/scripting-1/the-script-element/microtasks/evaluation-order-2";
+    for (variant, expected) in [
+        (
+            "worker-module",
+            "new Worker(\"evaluation-order-2.any.worker-module.js\", { type: \"module\" })",
+        ),
+        ("worker", "new Worker(\"evaluation-order-2.any.worker.js\")"),
+        ("sharedworker-module", "sharedworker-unsupported"),
+        ("serviceworker-module", "serviceworker-unsupported"),
+    ] {
+        let html = page(order, variant);
+        assert!(html.contains(expected), "{variant}: {html}");
+    }
+    let push = page("push-api/push-event.https", "window-module");
+    let expected = "<script type=\"module\" src=\"push-event.https.any.js\"></script>";
+    assert!(push.contains(expected), "{push}");
+}
+
 fn solid_image(width: u32, height: u32, value: u8) -> render::Image {
     image::RgbaImage::from_pixel(width, height, image::Rgba([value, value, value, 255]))
 }

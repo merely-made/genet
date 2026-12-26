@@ -233,12 +233,6 @@ impl ScriptResourceLoader for DiskResources {
         let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
         let local = disk_origin_path(bare);
         let bare = local.as_deref().unwrap_or(bare);
-        if let Some(stem) = bare.strip_suffix(".any.worker.js") {
-            let source = resolve(&format!("{stem}.any.js"), &self.base_dir, &self.tests_root)?;
-            let src = read_lossy(&source)?;
-            let name = source.file_name()?.to_str()?;
-            return Some(any_worker_wrapper(&src, name, url));
-        }
         let path = resolve(bare, &self.base_dir, &self.tests_root)?;
         read_lossy(&path)
     }
@@ -298,40 +292,6 @@ pub fn meta_directives(src: &str) -> (Vec<String>, Option<String>) {
         break;
     }
     (scripts, globals)
-}
-
-fn any_worker_wrapper(src: &str, test_name: &str, variant_url: &str) -> String {
-    let (scripts, _) = meta_directives(src);
-    let mut out = String::from(
-        "self.GLOBAL = { isWindow: function() { return false; },          isWorker: function() { return true; },          isShadowRealm: function() { return false; } };
-         importScripts('/resources/testharness.js');
-",
-    );
-    for s in scripts {
-        out.push_str(&format!(
-            "importScripts('{s}');
-"
-        ));
-    }
-    let query = variant_url
-        .split_once('?')
-        .map(|(_, q)| q.split('#').next().unwrap_or(q))
-        .filter(|q| !q.is_empty());
-    match query {
-        Some(q) => out.push_str(&format!(
-            "importScripts('{test_name}?{q}');
-"
-        )),
-        None => out.push_str(&format!(
-            "importScripts('{test_name}');
-"
-        )),
-    }
-    out.push_str(
-        "done();
-",
-    );
-    out
 }
 
 fn is_server_handler_src(src: &str) -> bool {

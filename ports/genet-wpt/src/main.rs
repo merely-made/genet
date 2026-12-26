@@ -408,7 +408,11 @@ fn synthesize_any_js(path: &Path, variant_url: Option<&str>, long_timeout: bool)
         Some(q) => format!("{name}?{q}"),
         None => name.to_string(),
     };
-    html.push_str(&format!("<script src=\"{test_src}\"></script>\n"));
+    let kind = match variant_url {
+        Some(url) if url.contains(".window-module.") => " type=\"module\"",
+        _ => "",
+    };
+    html.push_str(&format!("<script{kind} src=\"{test_src}\"></script>\n"));
     Some(html)
 }
 
@@ -906,10 +910,10 @@ enum VariantGlobal {
 
 fn variant_global(test: &TestCase) -> VariantGlobal {
     let name = test.name();
-    if name.contains(".sharedworker.") {
+    if name.contains(".sharedworker") {
         return VariantGlobal::Unhostable("sharedworker-unsupported");
     }
-    if name.contains(".serviceworker.") {
+    if name.contains(".serviceworker") {
         return VariantGlobal::Unhostable("serviceworker-unsupported");
     }
     if name.contains(".shadowrealm-") {
@@ -920,7 +924,11 @@ fn variant_global(test: &TestCase) -> VariantGlobal {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or_default();
-    if file.ends_with(".worker.js") || name.contains(".worker.") || name.contains(".worker?") {
+    if file.ends_with(".worker.js")
+        || name.contains(".worker.")
+        || name.contains(".worker?")
+        || name.contains(".worker-module.")
+    {
         return VariantGlobal::DedicatedWorker;
     }
     if file.ends_with(".any.js") {
@@ -949,10 +957,15 @@ fn variant_global(test: &TestCase) -> VariantGlobal {
 
 fn synthesize_worker_wrapper(test: &TestCase) -> Option<String> {
     let name = test.path.file_name()?.to_str()?;
+    let (global, options) = if test.name().contains(".worker-module.") {
+        ("worker-module", ", { type: \"module\" }")
+    } else {
+        ("worker", "")
+    };
     let script = if name.ends_with(".worker.js") {
         name.to_owned()
     } else {
-        format!("{}.any.worker.js", name.strip_suffix(".any.js")?)
+        format!("{}.any.{global}.js", name.strip_suffix(".any.js")?)
     };
     let query = test
         .name()
@@ -973,7 +986,7 @@ fn synthesize_worker_wrapper(test: &TestCase) -> Option<String> {
          <script src=\"/resources/testharness.js\"></script>\n\
          <script src=\"/resources/testharnessreport.js\"></script>\n\
          <div id=log></div>\n\
-         <script>fetch_tests_from_worker(new Worker(\"{script}\"));</script>\n"
+         <script>fetch_tests_from_worker(new Worker(\"{script}\"{options}));</script>\n"
     ))
 }
 

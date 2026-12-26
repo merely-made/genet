@@ -7,12 +7,13 @@ use script_engine_api::{
 use super::content::Content;
 use super::fetch::{Accepted, ModuleFetch, Want};
 use super::{
-    ElementEnd, FetchOptions, Goal, Held, LoadId, ModuleKey, Origin, Page, STEP_AS_TASK,
-    ScriptIndex, Step, StepId, Waiter,
+    Credentials, FetchOptions, Goal, Held, LoadId, ModuleKey, ModuleType, Origin, Owner, Page,
+    STEP_AS_TASK, ScriptEnd, ScriptIndex, Step, StepId, Waiter, host,
 };
 use crate::fetch::{FetchOutcome, encode_outcome};
+use crate::request_client::Client;
 use crate::scripts::{self, ScriptResult, classic};
-use crate::{NodeId, document_load};
+use crate::{NodeId, document_load, worker};
 
 struct Failure {
     value: Held,
@@ -47,8 +48,14 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         match step {
             Some(Step::Classic(fetch)) => classic::settle(self, *fetch),
             Some(Step::Module(fetch)) => self.settle(*fetch),
+            Some(Step::Worker(exchange)) => worker::script::settle(self, *exchange),
+            Some(Step::ForWorker(asked)) => asked.answer(&self.page),
+            Some(Step::Host(module)) => host::begin(self, *module),
+            Some(Step::Watch(script, promise)) => {
+                scripts::watch_module(self, script, promise.value());
+            },
             Some(Step::Root(load, script)) => self.root_found(load, script),
-            Some(Step::Element(node, end)) => self.end_element(node, end),
+            Some(Step::Ended(owner, end)) => self.end_script(owner, end),
             Some(Step::Settled(id, outcome)) => self.settle_page_fetch(id, &outcome),
             Some(Step::Advance) | None => {},
         }
@@ -64,7 +71,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
 
     pub(crate) fn thrown(&mut self, error: ModuleError<E::Value>) -> E::Value {
         match error {
-            ModuleError::Thrown(value) => value,
+            ModuleError::Thrown(value) | ModuleError::Unparsed(value) => value,
             ModuleError::Unsupported => self.error(
                 NativeErrorKind::Error,
                 "Module scripts are unsupported by this engine",
@@ -114,7 +121,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         agent.modules.origins.intern(origin)
     }
 
-    fn create(&mut self, content: Content, origin: Origin) -> ScriptIndex {
+    pub(super) fn create(&mut self, content: Content, origin: Origin) -> ScriptIndex {
         let url = origin.base_url.to_string();
         let origin = Rc::new(origin);
         let id = self.intern(origin.clone());
@@ -143,12 +150,14 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         options: FetchOptions,
         integrity: String,
     ) {
-        let load = self.page.modules().open(Goal::Element(node));
+        let goal = Goal::Script(Owner::Element(node));
+        let load = self.page.modules().open(goal, None);
         let want = Want {
-            key: (url, super::ModuleType::JavaScript),
+            key: (url, ModuleType::JavaScript),
             options,
             integrity,
             referrer: None,
+            outside: None,
         };
         if let Some(script) = self.page.obtain(want, Waiter::Root(load)) {
             self.root_found(load, script);
@@ -162,12 +171,16 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
             options,
         };
         let script = self.create(Content::JavaScript(text.to_owned()), origin);
-        let load = self.page.modules().open(Goal::Element(node));
+        let goal = Goal::Script(Owner::Element(node));
+        let load = self.page.modules().open(goal, None);
         self.root_found(load, script);
     }
 
     fn settle(&mut self, fetch: ModuleFetch) {
         let key = fetch.key.clone();
+        if fetch.starts_worker {
+            worker::script::enter(&self.page, &fetch.exchange);
+        }
         let result = fetch.accept().map(|accepted| {
             let Accepted {
                 content,
@@ -237,7 +250,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         );
     }
 
-    fn root_found(&mut self, load: LoadId, script: ScriptIndex) {
+    pub(super) fn root_found(&mut self, load: LoadId, script: ScriptIndex) {
         let (parse_error, only_source) = {
             let mut modules = self.page.modules();
             let parse_error = modules.scripts[script].parse_error.clone();
@@ -300,6 +313,10 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
                 options: importer.origin.options.clone(),
                 integrity: modules.integrity(&key.0).to_owned(),
                 referrer: Some(importer.origin.base_url.clone()),
+                outside: modules
+                    .loads
+                    .get(&load)
+                    .and_then(|load| load.outside.clone()),
                 key,
             }
         };
@@ -380,12 +397,12 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
             (Goal::Import(token, _), _) => {
                 self.finish_import(token, Err(failure.value));
             },
-            (Goal::Element(node), Some(root)) if failure.rethrow => {
+            (Goal::Script(owner), Some(root)) if failure.rethrow => {
                 self.page.modules().scripts[root].rethrow = Some(failure.value);
-                self.end_element(node, ElementEnd::Ready(root));
+                self.end_script(owner, ScriptEnd::Ready(root));
             },
-            (Goal::Element(node), _) => {
-                self.end_element(node, ElementEnd::Missing(failure.message));
+            (Goal::Script(owner), _) => {
+                self.end_script(owner, ScriptEnd::Missing(failure.message));
             },
         }
     }
@@ -404,7 +421,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         let root = load.root.expect("a finished load has its first script");
         match load.goal {
             Goal::Import(token, _) => self.finish_import(token, Ok(root)),
-            Goal::Element(node) => self.end_element(node, ElementEnd::Link(root)),
+            Goal::Script(owner) => self.end_script(owner, ScriptEnd::Link(root)),
         }
     }
 
@@ -419,15 +436,15 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         let _ = E::finish_import_from_call(self.cx, token, result);
     }
 
-    fn end_element(&mut self, node: NodeId, end: ElementEnd) {
+    fn end_script(&mut self, owner: Owner, end: ScriptEnd) {
         if !self.in_task {
-            self.page.queue(Step::Element(node, end), STEP_AS_TASK);
+            self.page.queue(Step::Ended(owner, end), STEP_AS_TASK);
             return;
         }
         let result = match end {
-            ElementEnd::Missing(message) => ScriptResult::Missing(message),
-            ElementEnd::Ready(root) => ScriptResult::Module(root),
-            ElementEnd::Link(root) => {
+            ScriptEnd::Missing(message) => ScriptResult::Missing(message),
+            ScriptEnd::Ready(root) => ScriptResult::Module(root),
+            ScriptEnd::Link(root) => {
                 let record = self.page.modules().record(root);
                 let record = record.expect("a loaded script has a module");
                 if let Err(error) = E::link_module_from_call(self.cx, record) {
@@ -437,6 +454,30 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
                 ScriptResult::Module(root)
             },
         };
-        scripts::ready(self, node, result);
+        match owner {
+            Owner::Element(node) => scripts::ready(self, node, result),
+            Owner::Worker => worker::script::run(self, result),
+            Owner::Host(run) => host::ready(self, run, result),
+        }
+    }
+}
+
+impl Page {
+    pub(crate) fn load_worker(&self, url: url::Url, credentials: Credentials, outside: Client) {
+        let outside = Some(Rc::new(outside));
+        let goal = Goal::Script(Owner::Worker);
+        let load = self.modules().open(goal, outside.clone());
+        let options = FetchOptions {
+            credentials,
+            ..FetchOptions::default()
+        };
+        let want = Want {
+            key: (url, ModuleType::JavaScript),
+            options,
+            integrity: String::new(),
+            referrer: None,
+            outside,
+        };
+        self.obtain(want, Waiter::Root(load));
     }
 }

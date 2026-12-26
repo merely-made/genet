@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use script_engine_api::{RealmId, ScriptOrigin};
+use serde::{Deserialize, Serialize};
 use url::Url;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Credentials {
+    Omit,
     #[default]
     SameOrigin,
     Include,
@@ -14,6 +16,7 @@ pub(crate) enum Credentials {
 impl Credentials {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
+            Self::Omit => "omit",
             Self::SameOrigin => "same-origin",
             Self::Include => "include",
         }

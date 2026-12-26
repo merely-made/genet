@@ -13,7 +13,9 @@ pub(crate) mod facts;
 mod prepare;
 
 use classic::ClassicScript;
-pub(crate) use execute::execute;
+pub(crate) use execute::{
+    evaluate_module, execute, report, run_module, start_classic, watch_module,
+};
 use prepare::prepare;
 
 pub(crate) enum ScriptResult {

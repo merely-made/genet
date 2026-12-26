@@ -9,13 +9,16 @@ use script_engine_api::{
 use url::Url;
 
 use crate::fetch::FetchOutcome;
+use crate::request_client::Client;
 use crate::scripts::classic::ClassicFetch;
+use crate::worker::requests::ForWorker;
 use crate::{AgentState, NodeId, SharedHost};
 
 mod content;
 mod delivery;
 mod fetch;
 mod graph;
+mod host;
 pub(crate) mod import_map;
 mod imports;
 mod origin;
@@ -24,6 +27,8 @@ pub(crate) use delivery::{Delivery, abandon, owns_fetch};
 use fetch::ModuleFetch;
 pub(crate) use fetch::{Exchange, Unanswered};
 pub(crate) use graph::Loader;
+pub use host::ModuleRun;
+use host::{HostModule, Run, RunId};
 use import_map::{ImportMap, ResolvedSpecifiers, Warnings};
 pub(crate) use imports::{install, set_import_handler};
 pub(crate) use origin::{Credentials, FetchOptions, Origin, Origins};
@@ -48,6 +53,12 @@ impl Held {
     pub(crate) fn value<V: 'static>(&self) -> &V {
         self.0
             .downcast_ref()
+            .expect("a document holds values of its own engine")
+    }
+
+    fn share<V: 'static>(self) -> Rc<V> {
+        self.0
+            .downcast()
             .expect("a document holds values of its own engine")
     }
 }
@@ -89,13 +100,21 @@ struct ModuleScript {
     loaded: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    Element(NodeId),
+    Worker,
+    Host(RunId),
+}
+
 enum Goal {
     Import(ImportToken, ImportPhase),
-    Element(NodeId),
+    Script(Owner),
 }
 
 struct GraphLoad {
     goal: Goal,
+    outside: Option<Rc<Client>>,
     root: Option<ScriptIndex>,
     visited: HashSet<ScriptIndex>,
     pending: usize,
@@ -124,7 +143,7 @@ enum Entry {
     Ready(ScriptIndex),
 }
 
-pub(crate) enum ElementEnd {
+pub(crate) enum ScriptEnd {
     Link(ScriptIndex),
     Ready(ScriptIndex),
     Missing(String),
@@ -133,8 +152,12 @@ pub(crate) enum ElementEnd {
 pub(crate) enum Step {
     Classic(Box<ClassicFetch>),
     Module(Box<ModuleFetch>),
+    Worker(Box<Exchange>),
+    ForWorker(Box<ForWorker>),
+    Host(Box<HostModule>),
+    Watch(ScriptIndex, Held),
     Root(LoadId, ScriptIndex),
-    Element(NodeId, ElementEnd),
+    Ended(Owner, ScriptEnd),
     Settled(u64, FetchOutcome),
     Advance,
 }
@@ -150,6 +173,7 @@ pub(crate) struct ModuleState {
     bytes: Vec<u8>,
     loads: BTreeMap<LoadId, GraphLoad>,
     last_load: LoadId,
+    runs: BTreeMap<RunId, Run>,
     steps: BTreeMap<StepId, Step>,
 }
 
@@ -194,12 +218,13 @@ impl ModuleState {
         self.scripts.len() - 1
     }
 
-    fn open(&mut self, goal: Goal) -> LoadId {
+    fn open(&mut self, goal: Goal, outside: Option<Rc<Client>>) -> LoadId {
         self.last_load += 1;
         self.loads.insert(
             self.last_load,
             GraphLoad {
                 goal,
+                outside,
                 root: None,
                 visited: HashSet::new(),
                 pending: 1,
@@ -291,31 +316,45 @@ impl ModuleState {
         None
     }
 
-    fn is_waited_for(&self, step: &Step, element: NodeId) -> bool {
+    fn is_waited_for(&self, step: &Step, owner: Owner) -> bool {
         let wants = |load: &LoadId| {
             self.loads
                 .get(load)
-                .is_some_and(|load| matches!(load.goal, Goal::Element(node) if node == element))
+                .is_some_and(|load| matches!(load.goal, Goal::Script(known) if known == owner))
         };
         match step {
             Step::Root(load, _) => wants(load),
-            Step::Element(node, _) => *node == element,
-            Step::Classic(fetch) => fetch.node == element,
+            Step::Ended(known, _) => *known == owner,
+            Step::Classic(fetch) => Owner::Element(fetch.node) == owner,
             Step::Module(fetch) => match self.map.get(&fetch.key) {
                 Some(Entry::Fetching(waiters)) => {
                     waiters.iter().any(|waiter| wants(&waiter.load()))
                 },
                 _ => false,
             },
-            Step::Settled(..) | Step::Advance => false,
+            Step::Worker(_)
+            | Step::ForWorker(_)
+            | Step::Host(_)
+            | Step::Watch(..)
+            | Step::Settled(..)
+            | Step::Advance => false,
         }
     }
 
-    pub(crate) fn step_for(&self, element: NodeId) -> Option<StepId> {
+    fn steps_for(&self, owner: Owner) -> impl Iterator<Item = StepId> + '_ {
         self.steps
             .iter()
-            .find(|(_, step)| self.is_waited_for(step, element))
+            .filter(move |(_, step)| self.is_waited_for(step, owner))
             .map(|(&id, _)| id)
+    }
+
+    pub(crate) fn step_for(&self, element: NodeId) -> Option<StepId> {
+        self.steps_for(Owner::Element(element)).next()
+    }
+
+    fn answered_step_for(&self, owner: Owner) -> Option<StepId> {
+        self.steps_for(owner)
+            .find(|&id| self.unanswered(id).is_none())
     }
 }
 

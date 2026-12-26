@@ -159,6 +159,22 @@ fn load_error<'gc>(agent: &mut Agent, message: &str, gc: NoGcScope<'gc, '_>) -> 
     agent.throw_exception(ExceptionType::Error, message.to_owned(), gc)
 }
 
+pub(super) fn refuse_request<'gc>(
+    agent: &mut Agent,
+    referrer: Referrer<'gc>,
+    request: ModuleRequest<'gc>,
+    payload: &mut GraphLoadingStateRecord<'gc>,
+    gc: NoGcScope<'gc, '_>,
+) {
+    let specifier = request.specifier(agent);
+    let message = format!(
+        "Failed to load \"{}\": this host loads no modules",
+        specifier.to_string_lossy(agent)
+    );
+    let error = agent.throw_exception(ExceptionType::TypeError, message, gc);
+    finish_loading_imported_module(agent, referrer, request, payload, Err(error), gc);
+}
+
 pub(super) fn answer_request<'gc>(
     agent: &mut Agent,
     record: &ModuleRecord,
@@ -500,7 +516,7 @@ pub(super) fn run_script(
         Ok(script) => script.unbind(),
         Err(errors) => {
             let message = errors.first().map(|error| error.message.to_string());
-            return Err(syntax_error(cx, message));
+            return Err(syntax_error(cx, message).before_running());
         },
     };
     let result = script_evaluation(cx.agent, script, cx.gc.reborrow()).unbind();

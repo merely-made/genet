@@ -94,6 +94,7 @@ pub use dom::{
 };
 pub use fetch::{FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
+pub use modules::ModuleRun;
 pub use parse::{LoadedScript, NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
@@ -239,6 +240,7 @@ pub struct HostState {
     pub(crate) early_referrer_policy: String,
     pub(crate) about_asks_as: Option<String>,
     pub(crate) srcdoc_embedder: Option<String>,
+    pub(crate) inherited_policy: policy::DocumentPolicy,
     document_base_cache: RefCell<DocumentBaseCache>,
     pub storage: Vec<(String, String)>,
     pub local_storage: Option<std::rc::Rc<dyn StorageProvider>>,
@@ -260,7 +262,6 @@ pub struct HostState {
     #[cfg(not(target_arch = "wasm32"))]
     worker_process_launcher: Option<std::sync::Arc<WorkerProcessLauncher>>,
     pub(crate) worker_wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
-    pub(crate) worker_resource_wake: Option<std::sync::Arc<dyn Fn(String) + Send + Sync>>,
     worker_events: std::collections::VecDeque<String>,
     port_routes: Vec<(String, usize)>,
     worker_spawn: Option<fn(worker::WorkerBoot)>,
@@ -1071,9 +1072,6 @@ impl<E: ScriptEngine> Runtime<E> {
             if host.worker_wake.is_none() {
                 host.worker_wake = parent.worker_wake.clone();
             }
-            if host.worker_resource_wake.is_none() {
-                host.worker_resource_wake = parent.worker_resource_wake.clone();
-            }
         }
         host.agent = Rc::downgrade(&self.agent);
         let shared = Rc::new(RefCell::new(host));
@@ -1215,16 +1213,6 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn value_to_string(&mut self, value: &E::Value) -> Result<String, E::Error> {
         self.engine.value_to_string(value)
-    }
-
-    #[allow(clippy::type_complexity)]
-    pub fn eval_module(
-        &mut self,
-        source: &str,
-        base_url: &str,
-        resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
-    ) -> Result<Option<E::Value>, E::Error> {
-        self.engine.eval_module(source, base_url, resolve)
     }
 
     pub fn load_dom<D: layout_dom_api::LayoutDom>(&mut self, src: &D) {
@@ -1950,10 +1938,6 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn set_worker_wake(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         self.host.borrow_mut().worker_wake = Some(wake);
-    }
-
-    pub fn set_worker_resource_wake(&mut self, wake: std::sync::Arc<dyn Fn(String) + Send + Sync>) {
-        self.host.borrow_mut().worker_resource_wake = Some(wake);
     }
 
     pub fn pump_workers(&mut self) -> usize {

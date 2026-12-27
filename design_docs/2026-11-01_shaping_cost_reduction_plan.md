@@ -2,7 +2,7 @@
 
 > **For agentic workers:** use superpowers:subagent-driven-development. Preserve the worktree and evidence. Steps use checkbox syntax.
 
-**Status (2026-11-16):** selected cost reductions and borrowed validation landed in main history; whole-workload cold equivalence and experimental long-buffer follow-up remain open. Publication reconciliation is recorded in the [archived borrowed validation plan](archive_docs/2026-11-16/2026-11-02_borrowed_shaping_validation_plan.md#publication-reconciliation-2026-11-03). Earlier isolation restrictions below describe the historical stages.
+**Status (2026-12-26):** a paragraph now has one shaped form for all its widths and colours, kept in Livery's own arrays; see [the section on it](#one-shaped-form-per-paragraph-2026-12-26). That settles the long-buffer question. The selected cost reductions and the borrowed validation of November are in main history; a tolerance for the whole-workload cold comparison is still open. Publication reconciliation is recorded in the [archived borrowed validation plan](archive_docs/2026-11-16/2026-11-02_borrowed_shaping_validation_plan.md#publication-reconciliation-2026-11-03). Earlier isolation restrictions below describe the historical stages.
 
 **Goal:** remove the measured cold-layout regression and make retained layout memory understood and controllable while preserving resize reuse, changed-key edits, and parallel gains.
 
@@ -72,6 +72,52 @@ The non-headline default cold controls also remain relevant: final cached-serial
 ## Remaining follow-up, 2026-11-16
 
 - [ ] Resolve the whole-workload cold-equivalence goal against the original controls with an agreed acceptance tolerance and source-bound evidence.
-- [ ] If selected, develop and review a selective long-buffer ownership design from the isolated shared-buffer experiment before production adoption. Preserve mutable tab and justification semantics and compare complete output and measured performance.
+- [x] Long-buffer ownership: no longer needed since 2026-12-26. A width doesn't copy the shaped form any more, and tabs and justification never write into it.
 
 Current-source WPT, browser/GPU and platform runtime, sanitizer and fresh MSRV were not qualified by the shaping publication pass; consumer repins were excluded. The historical external receipt and publication report are unavailable in this local checkout; their existing paths are retained. The historical receipt remains in Git at `0856bc77b18^`.
+
+## One shaped form per paragraph, 2026-12-26
+
+Until now each width laid out its own copy of Parley's `Layout`, and the cache key held whatever
+Parley's builder was given: colours, wrapping, line heights, tab sizes, the sizes of inline-blocks.
+With Livery's own line breaker (see the
+[line breaking plan](2026-10-02_livery_line_breaking_plan.md)) none of that reaches Parley.
+
+- **What is kept.** `ShapeWorker::shape` builds, shapes and calls `break_all_lines(None)` once, then
+  reads runs, clusters and glyphs into three flat arrays (`ShapedText`, `src/text/shaped.rs`). Parley's
+  `Layout` doesn't outlive that call. The arrays are shared behind an `Arc` and never written to.
+- **What the key holds** (`ShapeInput`, `ShapeStyle`): the text, and for each stretch of it the font
+  with its features and variations, kerning, letter- and word-spacing and orientation; the places where
+  inline boxes cut the text; the base level and which baseline the line uses. An alignment, a width or a
+  colour can't cause a second shaping, because the key has no place for them.
+- **What a layout does.** Break opportunities, bidirectional order, breaking, alignment and placement
+  read the arrays. ICU's marks for a text (grapheme clusters, and break opportunities for each pair of
+  `line-break` and `word-break`) stay with the shaped form, one byte per byte of text. The gauges don't
+  count them.
+- **Batches.** All paragraphs of a page are collected first and shaped in one batch, so a pool sees
+  them together. 2,048 different paragraphs are one batch with 2,048 misses, and measuring them for
+  min-content, max-content and the final width adds none
+  (`the_benchmark_fixtures_shape_every_paragraph_once_in_one_batch`).
+
+`examples/measure_text_shaping.rs` on the M4 iMac, release, serial, Arial, whole frames in milliseconds.
+Median of three rounds of medians; main is `590e56822c6`:
+
+| Fixture | Change | main | now |
+| --- | --- | ---: | ---: |
+| 2,048 short paragraphs | first frame | 61.81 | 52.28 |
+| 256 article paragraphs | first frame | 9.14 | 8.97 |
+| 256 paragraphs of mixed scripts | first frame | 9.21 | 9.36 |
+| one paragraph of 129 KB | first frame | 19.38 | 22.02 |
+| 256 paragraphs with inline boxes | first frame | 24.36 | 15.90 |
+| 2,048 short paragraphs, 4,096 kept | new width | 56.87 | 49.65 |
+| 256 article paragraphs | new width | 7.03 | 5.82 |
+| one paragraph of 129 KB | new width | 10.10 | 8.72 |
+| 256 paragraphs with inline boxes | new width | 25.34 | 14.88 |
+| 256 article paragraphs | one letter | 5.87 | 4.67 |
+| one paragraph of 129 KB | one letter | 22.60 | 24.69 |
+
+Only the shaping of one very long paragraph is slower, by 2.6 ms. In a profile about one of them went into
+reading the arrays out of Parley; the rest isn't explained yet.
+
+With 4,096 paragraphs kept, 2,048 short ones take nearly as long at a new width as on the first frame:
+in such a page shaping is a small part of the frame. The default of 512 stays.

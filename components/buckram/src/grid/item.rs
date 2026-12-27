@@ -2,13 +2,13 @@ use std::ops::Range;
 
 use css_flow::LogicalAxis;
 
-use crate::alignment::{SelfAlignment, SelfPosition};
-pub use super::item_box::ItemBox;
-use super::item_box::{add, resolve_size, uses_percentage};
-pub(crate) use super::item_box::{apply_ratio, clamp, is_sizing_keyword, or_zero};
+pub use super::item_box::{ItemBox, ItemRatio};
+pub(crate) use super::item_box::{ItemArea, clamp, is_sizing_keyword, or_zero};
+use super::item_box::{follows_area, resolve_size};
 use super::lines::{LinePair, OriginZeroLine, PerAxis, other_axis};
 use super::measure::{Available, ItemMeasure, SizeQuery};
 use super::tracks::{Calc, GridTrack};
+use crate::alignment::{SelfAlignment, SelfPosition};
 use crate::block::{BlockSizeValue, FlowLengthAuto};
 
 #[derive(Clone, Debug)]
@@ -82,7 +82,7 @@ impl GridItem {
     }
 
     fn has_cyclic_block_size(&self) -> bool {
-        uses_percentage(self.boxed.size.block)
+        follows_area(self.boxed.size.block)
             && (self.crosses_intrinsic.block || self.crosses_flexible.block)
     }
 
@@ -92,10 +92,20 @@ impl GridItem {
             && !self.has_cyclic_block_size()
     }
 
-    fn is_stretched(&self, axis: LogicalAxis) -> bool {
+    fn fills(&self, axis: LogicalAxis) -> bool {
+        let boxed = &self.boxed;
+        let margin = boxed.margin.get(axis);
+        if is_sizing_keyword(boxed.size.copied(axis))
+            || matches!(margin.start, FlowLengthAuto::Auto)
+            || matches!(margin.end, FlowLengthAuto::Auto)
+        {
+            return false;
+        }
         match self.alignment.get(axis).position {
             SelfPosition::Stretch => true,
-            SelfPosition::Normal => !self.boxed.replaced,
+            SelfPosition::Normal => {
+                !boxed.replaced && (axis == LogicalAxis::Inline || boxed.ratio.is_none())
+            },
             _ => false,
         }
     }
@@ -137,10 +147,10 @@ impl GridItem {
         )
     }
 
-    fn limits(&self, area: PerAxis<Option<f32>>) -> [PerAxis<Option<f32>>; 2] {
+    pub(crate) fn limits(&self, area: ItemArea) -> [PerAxis<Option<f32>>; 2] {
         let boxed = &self.boxed;
-        let pb = boxed.padding_border(area.inline);
-        let adjustment = boxed.sizing_adjustment(area.inline);
+        let pb = boxed.padding_border(area.size.inline);
+        let adjustment = boxed.sizing_adjustment(area.size.inline);
         let min = boxed.border_box(boxed.min_size, area, adjustment);
         let min = PerAxis::new(
             Some(min.inline.unwrap_or(pb.inline).max(pb.inline)),
@@ -149,45 +159,146 @@ impl GridItem {
         [min, boxed.border_box(boxed.max_size, area, adjustment)]
     }
 
-    fn known_sizes(&self, area: PerAxis<Option<f32>>) -> PerAxis<Option<f32>> {
-        let boxed = &self.boxed;
-        let margins = self.margin_sums(area.inline);
-        let adjustment = boxed.sizing_adjustment(area.inline);
-        let inherent = boxed.border_box(boxed.size, area, adjustment);
-        let [min, max] = self.limits(area);
+    fn has_keyword_limits(&self, axis: LogicalAxis) -> bool {
+        [self.boxed.min_size, self.boxed.max_size]
+            .iter()
+            .any(|limit| is_sizing_keyword(limit.copied(axis)))
+    }
+
+    fn keyword_limits(
+        &self,
+        measure: &mut impl ItemMeasure,
+        axis: LogicalAxis,
+        area: ItemArea,
+        across: Option<f32>,
+    ) -> [Option<f32>; 2] {
         let room = |axis: LogicalAxis| {
-            area.copied(axis)
-                .map(|size| (size - margins.copied(axis)).max(0.0))
+            let room = area
+                .size
+                .copied(axis)
+                .map(|size| size - area.margins.copied(axis));
+            room.map_or(Available::MinContent, |room| {
+                Available::Definite(room.max(0.0))
+            })
         };
-        let stretch = |axis: LogicalAxis| {
-            let size = boxed.size.copied(axis);
-            let margin = boxed.margin.get(axis);
-            (!is_sizing_keyword(size)
-                && !matches!(margin.start, FlowLengthAuto::Auto)
-                && !matches!(margin.end, FlowLengthAuto::Auto)
-                && self.is_stretched(axis))
-            .then(|| room(axis))
-            .flatten()
+        let mut known = PerAxis::default();
+        *known.get_mut(other_axis(axis)) = across;
+        let query = SizeQuery {
+            known,
+            basis: area.size,
+            available: PerAxis::new(room(LogicalAxis::Inline), room(LogicalAxis::Block)),
+            content_sized: PerAxis::default(),
         };
-        let inline = inherent.inline.or_else(|| stretch(LogicalAxis::Inline));
-        let size = apply_ratio(PerAxis::new(inline, inherent.block), boxed.aspect_ratio);
-        let block = size.block.or_else(|| stretch(LogicalAxis::Block));
-        let size = apply_ratio(PerAxis::new(size.inline, block), boxed.aspect_ratio);
+        let [min, max] = measure.keyword_limits(self.index, axis, query);
+        let is_keyword = |limit: PerAxis<BlockSizeValue>| is_sizing_keyword(limit.copied(axis));
+        [
+            min.filter(|_| is_keyword(self.boxed.min_size)),
+            max.filter(|_| is_keyword(self.boxed.max_size)),
+        ]
+    }
+
+    fn inline_by_ratio(
+        &self,
+        measure: &mut impl ItemMeasure,
+        area: ItemArea,
+        known: PerAxis<Option<f32>>,
+    ) -> Option<f32> {
+        self.boxed.ratio.and(known.block)?;
+        let query = SizeQuery {
+            known: PerAxis::new(None, known.block),
+            basis: area.size,
+            available: PerAxis::new(Available::MaxContent, Available::MaxContent),
+            content_sized: PerAxis::default(),
+        };
+        Some(measure.measure(self.index, LogicalAxis::Inline, query))
+    }
+
+    pub(crate) fn known_sizes(
+        &self,
+        measure: &mut impl ItemMeasure,
+        area: ItemArea,
+    ) -> (PerAxis<Option<f32>>, [PerAxis<Option<f32>>; 2]) {
+        let mut limits = self.limits(area);
+        let mut known = self.sizes_within(area, limits);
+        let keywords = [LogicalAxis::Inline, LogicalAxis::Block]
+            .into_iter()
+            .filter(|axis| self.has_keyword_limits(*axis));
+        for axis in keywords.clone() {
+            if area.size.copied(axis).is_none() {
+                continue;
+            }
+            let across = known
+                .copied(other_axis(axis))
+                .or_else(|| self.inline_by_ratio(measure, area, known));
+            let settled = self.keyword_limits(measure, axis, area, across);
+            for (limit, settled) in limits.iter_mut().zip(settled) {
+                let limit = limit.get_mut(axis);
+                *limit = settled.or(*limit);
+            }
+            known = self.sizes_within(area, limits);
+        }
+        for axis in keywords {
+            if area.size.copied(axis).is_none() {
+                *known.get_mut(axis) = None;
+            }
+        }
+        (known, limits)
+    }
+
+    fn sizes_within(
+        &self,
+        area: ItemArea,
+        [min, max]: [PerAxis<Option<f32>>; 2],
+    ) -> PerAxis<Option<f32>> {
+        let boxed = &self.boxed;
+        let padding_border = boxed.padding_border(area.size.inline);
+        let adjustment = boxed.sizing_adjustment(area.size.inline);
+        let preferred = boxed.border_box(boxed.size, area, adjustment);
+        let room = |axis: LogicalAxis| {
+            let room = area.size.copied(axis)? - area.margins.copied(axis);
+            self.fills(axis).then_some(room.max(0.0))
+        };
+        let block = (preferred.block)
+            .or_else(|| room(LogicalAxis::Block))
+            .map(|size| clamp(size, min.block, max.block));
+        let by_ratio = |block: f32| boxed.by_ratio(LogicalAxis::Inline, block, padding_border);
+        let inline = preferred.inline.or_else(|| {
+            let room = room(LogicalAxis::Inline)?;
+            if self.alignment.inline.position == SelfPosition::Stretch {
+                return Some(room);
+            }
+            if boxed.ratio.is_some() && block.is_some() {
+                return None;
+            }
+            let limits = [min.block, max.block].map(|limit| limit.and_then(by_ratio));
+            Some(clamp(room, limits[0], limits[1]))
+        });
         PerAxis::new(
-            size.inline.map(|size| clamp(size, min.inline, max.inline)),
-            size.block.map(|size| clamp(size, min.block, max.block)),
+            inline.map(|size| clamp(size, min.inline, max.inline)),
+            block,
         )
     }
 
-    fn known_sizes_cached(&mut self, area: PerAxis<Option<f32>>) -> PerAxis<Option<f32>> {
+    fn known_sizes_cached(
+        &mut self,
+        measure: &mut impl ItemMeasure,
+        area: PerAxis<Option<f32>>,
+    ) -> PerAxis<Option<f32>> {
         if let Some((cached_area, known)) = self.known_cache
             && cached_area == area
         {
             return known;
         }
-        let known = self.known_sizes(area);
+        let (known, _) = self.known_sizes(measure, self.item_area(area));
         self.known_cache = Some((area, known));
         known
+    }
+
+    fn item_area(&self, size: PerAxis<Option<f32>>) -> ItemArea {
+        ItemArea {
+            size,
+            margins: self.margin_sums(size.inline),
+        }
     }
 
     pub(crate) fn forget_known_sizes(&mut self) {
@@ -257,12 +368,10 @@ impl GridItem {
             let space = match self.boxed.size.copied(axis) {
                 BlockSizeValue::MinContent => Some(Available::MinContent),
                 BlockSizeValue::MaxContent => Some(Available::MaxContent),
-                BlockSizeValue::FitContent(limit) if limit.percentage == 0.0 => {
-                    Some(Available::Definite(limit.px))
-                },
-                BlockSizeValue::FitContent(limit) => area
-                    .copied(axis)
-                    .map(|basis| Available::Definite(limit.resolve(basis))),
+                BlockSizeValue::FitContentWithin(limit) => limit
+                    .definite_px()
+                    .or_else(|| area.copied(axis).map(|basis| limit.resolve(basis)))
+                    .map(Available::Definite),
                 _ => None,
             };
             if let Some(space) = space {
@@ -280,7 +389,7 @@ impl GridItem {
         available: PerAxis<Option<f32>>,
         indefinite: Available,
     ) -> f32 {
-        let mut known = self.known_sizes_cached(area);
+        let mut known = self.known_sizes_cached(measure, area);
         if let Some(size) = known.copied(axis) {
             return size;
         }
@@ -301,7 +410,7 @@ impl GridItem {
                 content_sized: PerAxis::default(),
             };
             let inline = measure.measure(self.index, LogicalAxis::Inline, query);
-            let [min, max] = self.limits(area);
+            let [min, max] = self.limits(self.item_area(area));
             known.inline = Some(clamp(inline, min.inline, max.inline));
         }
         let query = SizeQuery {
@@ -380,32 +489,31 @@ impl GridItem {
         let boxed = self.boxed;
         let pb = boxed.padding_border(area.inline);
         let adjustment = boxed.sizing_adjustment(area.inline);
-        if let Some(size) = boxed.border_box(boxed.size, area, adjustment).copied(axis) {
-            let min = boxed.min_size.copied(axis);
-            let max = boxed.max_size.copied(axis);
-            if matches!(min, BlockSizeValue::Auto) && matches!(max, BlockSizeValue::None) {
-                return size;
-            }
-            let basis = area.copied(axis);
-            let max_basis = if boxed.replaced {
-                basis.or(Some(0.0))
-            } else {
-                basis
-            };
-            let extra = adjustment.copied(axis);
-            return clamp(
-                size,
-                add(resolve_size(min, basis), extra),
-                add(resolve_size(max, max_basis), extra),
-            );
+        let own = self.item_area(area);
+        let zeroed = ItemArea {
+            size: PerAxis::new(
+                Some(area.inline.unwrap_or(0.0)),
+                Some(area.block.unwrap_or(0.0)),
+            ),
+            ..own
+        };
+        let has_keyword_limits = self.has_keyword_limits(axis);
+        let preferred = boxed.border_box(boxed.size, own, adjustment).copied(axis);
+        if let Some(size) = preferred.filter(|_| !has_keyword_limits) {
+            let max_area = if boxed.replaced { zeroed } else { own };
+            let min = boxed.border_box(boxed.min_size, own, adjustment);
+            let max = boxed.border_box(boxed.max_size, max_area, adjustment);
+            return clamp(size, min.copied(axis), max.copied(axis));
         }
-        if is_sizing_keyword(boxed.size.copied(axis)) {
+        if preferred.is_some() || is_sizing_keyword(boxed.size.copied(axis)) {
             return self.min_content_cached(measure, axis, area, area);
         }
-        let zeroed = PerAxis::new(
-            Some(area.inline.unwrap_or(0.0)),
-            Some(area.block.unwrap_or(0.0)),
-        );
+        if is_sizing_keyword(boxed.min_size.copied(axis)) {
+            let across = self.known_sizes_cached(measure, area);
+            let across = across.copied(other_axis(axis));
+            let [minimum, _] = self.keyword_limits(measure, axis, own, across);
+            return minimum.unwrap_or(0.0);
+        }
         if let Some(size) = boxed
             .border_box(boxed.min_size, zeroed, adjustment)
             .copied(axis)

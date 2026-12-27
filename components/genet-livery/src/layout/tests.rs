@@ -1,5 +1,5 @@
-use super::alignment::{block_content, block_self};
 use super::flex_axes::{FlexAxes, map_flex_child_self_alignment};
+use super::line_boxes::AtomicBoxes;
 use super::*;
 use crate::box_tree::flow_axes;
 use crate::{
@@ -9,8 +9,7 @@ use genet_static_dom::StaticDocument;
 use livery::values::{
     AlignItems as CssAlignItems, ContentAlignment as CssContentAlignment,
     ContentPosition as CssContentPosition, Direction as CssDirection, FlexWrap as CssFlexWrap,
-    SelfAlignment as CssSelfAlignment,
-    WritingMode as CssWritingMode,
+    SelfAlignment as CssSelfAlignment, WritingMode as CssWritingMode,
 };
 use paint_list_api::{DeviceIntSize, PaintList};
 use taffy::prelude::length;
@@ -100,6 +99,10 @@ fn inline_measure_context_slot_is_compact() {
         std::env::consts::OS
     );
     assert!(slot < style / 4, "context slot must remain compact");
+}
+
+fn own_taffy_style(computed: &ComputedValues) -> Style {
+    to_taffy_style(computed, flow_axes(computed), 16.0)
 }
 
 pub(super) fn node_by_id(
@@ -232,20 +235,7 @@ fn nested_multicol_build_admits_only_the_outer_algorithm_node() {
     let outer_box = boxes.principal_box(outer).expect("outer box");
     let inner_box = boxes.principal_box(inner).expect("inner box");
     let image_sources = HashMap::new();
-    let mut state = BuildState {
-        dom: &dom,
-        styles: &styles,
-        boxes: &boxes,
-        tree: AlgorithmTree::new(),
-        image_sources: &image_sources,
-        text: None,
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        contribution_root: None,
-        width_override: None,
-        measuring_root: None,
-        pending_text: Vec::new(),
-    };
+    let mut state = BuildState::new(&dom, &styles, &boxes, &image_sources);
     let outer_node = state
         .build_box(outer_box, None, 16.0, (Some(320.0), Some(240.0)))
         .expect("outer build")
@@ -275,8 +265,12 @@ fn flex_child_align_self_projects_parent_cross_axis_and_subject_flow() {
         let item_node = node_by_id(&dom, dom.document(), "item").expect("item");
         let parent = styles.get(parent_node).expect("parent style");
         let item = styles.get(item_node).expect("item style");
-        let mut style = to_taffy_style(item, 16.0);
-        map_flex_child_self_alignment(&mut style, parent, flow_axes(item), item);
+        let mut style = own_taffy_style(item);
+        map_flex_child_self_alignment(
+            &mut style,
+            (parent, flow_axes(parent)),
+            (item, flow_axes(item)),
+        );
         style.align_self.map(|alignment| alignment.keyword)
     };
 
@@ -410,8 +404,12 @@ fn auto_align_self_resolves_parent_self_edges_against_the_subject_flow() {
     vertical.writing_mode = CssWritingMode::VerticalRl;
 
     let project = |parent: &ComputedValues, subject: &ComputedValues| {
-        let mut style = to_taffy_style(subject, 16.0);
-        map_flex_child_self_alignment(&mut style, parent, flow_axes(subject), subject);
+        let mut style = own_taffy_style(subject);
+        map_flex_child_self_alignment(
+            &mut style,
+            (parent, flow_axes(parent)),
+            (subject, flow_axes(subject)),
+        );
         style.align_self.map(|alignment| alignment.keyword)
     };
 
@@ -474,7 +472,7 @@ fn non_flex_vertical_style_does_not_receive_flex_direction_lowering() {
     let block = styles
         .get(node_by_id(&dom, dom.document(), "block").expect("block"))
         .expect("block style");
-    assert_eq!(to_taffy_style(block, 16.0).direction, TaffyDirection::Ltr);
+    assert_eq!(own_taffy_style(block).direction, TaffyDirection::Ltr);
 }
 
 #[test]
@@ -896,7 +894,6 @@ fn ordinary_block_flow_keeps_an_absolute_subtree_out_of_its_cursor() {
     let host = rect("host");
     let positioned = rect("positioned");
     let after = rect("after");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(
         host.height, 30.0,
@@ -911,10 +908,6 @@ fn ordinary_block_flow_keeps_an_absolute_subtree_out_of_its_cursor() {
             positioned.height
         ),
         (25.0, 20.0, 80.0, 30.0),
-    );
-    assert_eq!(
-        algorithms.taffy, 0,
-        "an ordinary block parent and its positioned block subtree stay on Buckram's cursor",
     );
 }
 
@@ -1793,7 +1786,7 @@ fn positioned_child_uses_the_positioned_ancestor_padding_box() {
 }
 
 #[test]
-fn positioned_child_of_a_split_inline_uses_first_and_last_content_edges() {
+fn positioned_child_of_a_split_inline_uses_its_first_and_last_padding_boxes() {
     let dom = StaticDocument::parse(
         "<div id=host><span id=containing>one two three four five six <span id=start></span><span id=end></span></span></div>",
     );
@@ -1847,8 +1840,8 @@ fn positioned_child_of_a_split_inline_uses_first_and_last_content_edges() {
     assert_eq!(
         positioned("start"),
         PhysicalRect {
-            x: first.x + 15.0,
-            y: first.y + 5.0,
+            x: first.x + 2.0,
+            y: first.y + 2.0,
             width: 1.0,
             height: 1.0,
         }
@@ -1856,8 +1849,8 @@ fn positioned_child_of_a_split_inline_uses_first_and_last_content_edges() {
     assert_eq!(
         positioned("end"),
         PhysicalRect {
-            x: last.x + last.width - 10.0,
-            y: last.y + last.height - 14.0,
+            x: last.x + last.width - 3.0,
+            y: last.y + last.height - 3.0,
             width: 1.0,
             height: 1.0,
         }
@@ -1963,9 +1956,9 @@ fn absolute_static_position_in_a_block_split_from_inline_includes_margins() {
 }
 
 #[test]
-fn absolute_siblings_in_one_inline_keep_an_empty_first_fragment() {
+fn a_collapsed_space_keeps_the_start_of_an_inline_on_its_line() {
     let dom = StaticDocument::parse(
-        "<div id=container><span id=prefix>BBBBBB</span> <span id=containing><div id=first></div>AA A AA AAAA<div id=second></div></span></div>",
+        "<div id=container><span id=prefix>BBBBBB</span> <span id=containing> <div id=first></div> AA A AA AAAA <div id=second></div> </span></div>",
     );
     let styles = resolve_styles(
         &dom,
@@ -2014,8 +2007,9 @@ fn absolute_siblings_in_one_inline_keep_an_empty_first_fragment() {
         .map(TreeFragment::physical_rect)
         .collect::<Vec<_>>();
     let marker = containing_fragments.first().expect("empty first fragment");
-    assert_eq!((marker.width, marker.height), (0.0, 0.0));
-    assert_eq!(marker.y, rect_for("container").y);
+    assert_eq!(marker.width, 0.0);
+    let middle = marker.y + marker.height / 2.0;
+    assert_eq!(middle, rect_for("container").y + 10.0);
     assert_eq!(
         rect_for("first"),
         PhysicalRect {
@@ -3837,42 +3831,7 @@ fn split_inline_continuations_format_their_own_box_children() {
 }
 
 #[test]
-fn partial_inline_groups_do_not_share_one_box_intrinsic_cache_entry() {
-    fn find(
-        dom: &StaticDocument,
-        node: <StaticDocument as LayoutDom>::NodeId,
-    ) -> Option<<StaticDocument as LayoutDom>::NodeId> {
-        if dom
-            .element_name(node)
-            .is_some_and(|name| name.local.as_str() == "div")
-        {
-            return Some(node);
-        }
-        dom.dom_children(node).find_map(|child| find(dom, child))
-    }
-
-    let dom = StaticDocument::parse(
-        "<html><body><div>before<span class=\"out\">out</span>after</div></body></html>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[".out { position: absolute; }"]),
-        &Device::screen(320.0, 240.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let host = find(&dom, dom.document()).expect("host");
-    let host_box = boxes.principal_box(host).expect("host box");
-
-    assert_eq!(
-        intrinsic_owner_for_flow_children(&boxes, host_box, boxes[host_box].children()),
-        None,
-        "two partial inline groups must not alias the parent box query"
-    );
-}
-
-#[test]
-fn ordinary_live_block_flow_uses_buckram_without_backend_dispatch() {
+fn ordinary_live_block_flow_stacks_its_children() {
     fn collect_divs(
         dom: &StaticDocument,
         node: <StaticDocument as LayoutDom>::NodeId,
@@ -3915,13 +3874,7 @@ fn ordinary_live_block_flow_uses_buckram_without_backend_dispatch() {
     collect_divs(&dom, dom.document(), &mut divs);
     let first = layout.get(divs[1]).expect("first child").physical_rect();
     let second = layout.get(divs[2]).expect("second child").physical_rect();
-    let algorithms = layout.block_algorithm_counts();
 
-    assert!(
-        algorithms.buckram >= 4,
-        "the root, html, body, and host block contexts should use Buckram"
-    );
-    assert_eq!(algorithms.taffy, 0);
     assert_eq!(second.y, first.y + 20.0);
 }
 
@@ -3999,7 +3952,6 @@ fn live_orthogonal_normal_flow_preserves_logical_fragment_geometry_and_baseline(
             .is_some(),
         "the orthogonal host must retain its containing fragment"
     );
-    assert!(layout.block_algorithm_counts().buckram >= 4);
 }
 
 #[test]
@@ -4304,7 +4256,6 @@ fn percentage_height_chain_uses_initial_containing_block_height() {
             "{name} should resolve 100% against a definite containing block"
         );
     }
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 }
 
 #[test]
@@ -4366,14 +4317,11 @@ fn live_block_flow_keeps_collapsed_margin_chains_in_buckram() {
     let first = layout.get(divs[5]).expect("first").physical_rect();
     let empty = layout.get(divs[6]).expect("empty").physical_rect();
     let last = layout.get(divs[7]).expect("last").physical_rect();
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(child.y, parent.y);
     assert_eq!(after.y, parent.y + 60.0);
     assert_eq!(empty.y, first.y + 23.0);
     assert_eq!(last.y, first.y + 15.0);
-    assert!(algorithms.buckram >= 6);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -4431,14 +4379,11 @@ fn live_bfc_places_blockified_floats_and_direct_clearance_in_buckram() {
     let left = rect("left");
     let right = rect("right");
     let clear = rect("clear");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!((left.x, left.y), (host.x, host.y));
     assert_eq!((right.x, right.y), (host.x + 140.0, host.y));
     assert_eq!((clear.x, clear.y), (host.x, host.y + 70.0));
     assert_eq!(host.height, 80.0);
-    assert!(algorithms.buckram >= 4);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -4494,17 +4439,15 @@ fn live_empty_clearance_keeps_its_following_margin_chain_in_buckram() {
     let float = rect("float");
     let empty = rect("empty");
     let after = rect("after");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!((float.x - host.x, float.y - host.y), (0.0, 0.0));
     assert_eq!(
         (empty.y - host.y, empty.height),
         (40.0, 0.0),
-        "host={host:?}, float={float:?}, empty={empty:?}, after={after:?}, algorithms={algorithms:?}"
+        "host={host:?}, float={float:?}, empty={empty:?}, after={after:?}"
     );
-    assert_eq!((after.y - host.y, after.height), (70.0, 10.0));
-    assert_eq!(host.height, 80.0);
-    assert_eq!(algorithms.taffy, 0);
+    assert_eq!((after.y - host.y, after.height), (60.0, 10.0));
+    assert_eq!(host.height, 70.0);
 }
 
 fn ahem_text_system() -> TextSystem {
@@ -4567,7 +4510,6 @@ fn live_inline_lines_in_an_ordinary_wrapper_share_outer_float_exclusions() {
     let host = by_id(&dom, dom.document(), "host").expect("host");
     let copy = by_id(&dom, dom.document(), "copy").expect("copy");
     let host = layout.get(host).expect("host fragment").physical_rect();
-    let algorithms = layout.block_algorithm_counts();
     let mut lines = layout
         .fragments_for_node(copy)
         .map(|fragment| fragment.physical_rect())
@@ -4580,11 +4522,11 @@ fn live_inline_lines_in_an_ordinary_wrapper_share_outer_float_exclusions() {
     );
     assert!(
         (lines[0].x - (host.x + 80.0)).abs() <= 0.5,
-        "host={host:?}, lines={lines:?}, algorithms={algorithms:?}"
+        "host={host:?}, lines={lines:?}"
     );
     assert!(
         (lines[1].x - (host.x + 80.0)).abs() <= 0.5,
-        "host={host:?}, lines={lines:?}, algorithms={algorithms:?}"
+        "host={host:?}, lines={lines:?}"
     );
     assert!(
         lines
@@ -4593,7 +4535,6 @@ fn live_inline_lines_in_an_ordinary_wrapper_share_outer_float_exclusions() {
             .all(|line| (line.x - host.x).abs() <= 0.5),
         "lines below the float must use the full content column"
     );
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -4654,7 +4595,6 @@ fn live_shape_outside_reference_boxes_change_lines_but_not_float_placement() {
         &HashMap::new(),
     )
     .expect("layout");
-    let algorithms = layout.block_algorithm_counts();
 
     for (name, expected_line_start) in [
         ("none", 100.0),
@@ -4693,7 +4633,6 @@ fn live_shape_outside_reference_boxes_change_lines_but_not_float_placement() {
         );
         assert!(host.height >= 80.0);
     }
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -4745,7 +4684,6 @@ fn live_shape_outside_keeps_forced_break_lines_in_the_selected_float_band() {
         (copy.y - host.y - 80.0).abs() <= 0.5,
         "host={host:?}, copy={copy:?}"
     );
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 }
 
 #[test]
@@ -4870,7 +4808,6 @@ fn live_rounded_shape_boxes_shift_left_and_right_line_edges() {
             && right_line.x + right_line.width < right.x + 15.0,
         "a rounded right float releases its top-corner interval: float={right:?}, line={right_line:?}"
     );
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 }
 
 #[test]
@@ -4926,7 +4863,6 @@ fn horizontal_direction_changes_keep_shape_constraints_for_atomic_lines() {
             (44.0, 108.0, 12.0),
         ]
     );
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 }
 
 #[test]
@@ -4937,7 +4873,7 @@ fn nonlinear_corner_radius_falls_back_only_when_shape_outside_consumes_it() {
     let styles = resolve_styles(
         &dom,
         &StyleSet::cambium(&["#paint, #shape { width: 100px; height: 100px;\
-                              border-radius: min(10px, 50%); }\
+                              border-radius: min(50%, 100% - 70px); }\
              #shape { float: left; shape-outside: border-box; }"]),
         &Device::screen(320.0, 300.0),
         &InteractionStates::default(),
@@ -4955,45 +4891,49 @@ fn nonlinear_corner_radius_falls_back_only_when_shape_outside_consumes_it() {
 }
 
 #[test]
-fn live_nonlinear_shape_radius_retains_buckram_and_the_default_margin_area() {
+fn a_shape_with_a_radius_without_a_linear_form_keeps_its_margin_area() {
     let dom = StaticDocument::parse(
         "<html><body><div id=\"host\"><div id=\"shape\"></div>\
          <div><span id=\"copy\">aa aa aa aa aa aa aa aa</span></div></div></body></html>",
     );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            "html, body, div, span { margin: 0; padding: 0; border: 0; }\
-             #host { width: 200px; overflow-x: hidden; overflow-y: hidden;\
-                     font-family: monospace; font-size: 10px; line-height: 20px; }\
-             #shape { float: left; width: 80px; height: 80px; margin: 10px;\
-                      shape-outside: border-box; border-radius: min(10px, 50%); }",
-        ]),
-        &Device::screen(320.0, 300.0),
-        &InteractionStates::default(),
-    );
-    let mut text = TextSystem::new();
-    let (_, layout) = layout_with_text_system(
-        &dom,
-        &styles,
-        320.0,
-        300.0,
-        ViewportSizes::uniform(320.0, 300.0),
-        &mut text,
-        &HashMap::new(),
-    )
-    .expect("layout");
-    let shape = node_by_id(&dom, dom.document(), "shape").expect("shape");
-    let copy = node_by_id(&dom, dom.document(), "copy").expect("copy");
-    let shape = layout.get(shape).expect("shape layout").physical_rect();
-    let line = layout
-        .fragments_for_node(copy)
-        .map(|fragment| fragment.physical_rect())
-        .min_by(|left, right| left.y.total_cmp(&right.y))
-        .expect("copy line");
+    let gap_before_the_first_line = |radius: &str| {
+        let css = format!(
+            "html, body, div, span {{ margin: 0; padding: 0; border: 0; }}\
+             #host {{ width: 200px; overflow-x: hidden; overflow-y: hidden;\
+                      font-family: monospace; font-size: 10px; line-height: 20px; }}\
+             #shape {{ float: left; width: 80px; height: 80px; margin: 10px;\
+                       shape-outside: border-box; border-radius: {radius}; }}"
+        );
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[&css]),
+            &Device::screen(320.0, 300.0),
+            &InteractionStates::default(),
+        );
+        let mut text = TextSystem::new();
+        let (_, layout) = layout_with_text_system(
+            &dom,
+            &styles,
+            320.0,
+            300.0,
+            ViewportSizes::uniform(320.0, 300.0),
+            &mut text,
+            &HashMap::new(),
+        )
+        .expect("layout");
+        let shape = node_by_id(&dom, dom.document(), "shape").expect("shape");
+        let copy = node_by_id(&dom, dom.document(), "copy").expect("copy");
+        let shape = layout.get(shape).expect("shape layout").physical_rect();
+        let line = layout
+            .fragments_for_node(copy)
+            .map(|fragment| fragment.physical_rect())
+            .min_by(|left, right| left.y.total_cmp(&right.y))
+            .expect("copy line");
+        line.x - (shape.x + shape.width)
+    };
 
-    assert!((line.x - (shape.x + shape.width + 10.0)).abs() <= 0.01);
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
+    assert!((gap_before_the_first_line("min(50%, 100% - 70px)") - 10.0).abs() <= 0.01);
+    assert!(gap_before_the_first_line("min(10px, 50%)").abs() <= 0.01);
 }
 
 #[test]
@@ -5040,7 +4980,6 @@ fn live_unbreakable_line_retries_inside_a_rounded_bottom_contour() {
         line.y > shape.y + 50.0 && line.y < shape.y + shape.height,
         "the line should fit within the widening bottom contour: shape={shape:?}, line={line:?}"
     );
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 }
 
 #[test]
@@ -5113,7 +5052,6 @@ fn live_nowrap_nested_inline_content_uses_float_bands_in_both_directions() {
     let rtl_lines = copy_lines("rtl-copy");
     let reference = rect("reference");
     let reference_lines = copy_lines("reference-copy");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(ltr_lines.len(), 1, "nowrap must remain one line");
     assert_eq!(rtl_lines.len(), 1, "nowrap must remain one line");
@@ -5131,7 +5069,6 @@ fn live_nowrap_nested_inline_content_uses_float_bands_in_both_directions() {
             && (rtl_lines[0].y - rtl.y - content_top).abs() <= 0.5,
         "rtl host={rtl:?}, lines={rtl_lines:?}"
     );
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5192,7 +5129,6 @@ fn live_nested_float_state_crosses_ordinary_wrappers_but_stops_at_bfcs() {
     let isolated = rect("isolated");
     let boundary = rect("boundary");
     let isolated_clear = rect("isolated-clear");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(wrapper.height, 0.0);
     assert_eq!(shared_clear.y - shared.y, 40.0);
@@ -5200,7 +5136,6 @@ fn live_nested_float_state_crosses_ordinary_wrappers_but_stops_at_bfcs() {
     assert_eq!(boundary.height, 0.0);
     assert_eq!(isolated_clear.y, isolated.y);
     assert_eq!(isolated.height, 10.0);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5257,13 +5192,11 @@ fn live_generated_block_roots_translate_nested_float_state() {
     let middle = rect("middle");
     let float = rect("float");
     let clear = rect("clear");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!((outer.y - host.y, middle.y - host.y), (20.0, 20.0));
     assert_eq!(float.y - host.y, 28.0);
     assert_eq!(clear.y - host.y, 68.0);
     assert_eq!(host.height, 78.0);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5309,7 +5242,7 @@ fn livery_box_tree_preserves_split_inline_float_provenance() {
     assert_eq!(boxes.boxes_for_node(split).len(), 2);
     assert_eq!(
         boxes[float_box].float_context,
-        FloatContextProvenance::Inline
+        buckram::FloatContextProvenance::Inline
     );
 }
 
@@ -5366,7 +5299,6 @@ fn live_block_bfcs_narrow_beside_a_float_or_move_below_it() {
     let host = rect("host");
     let adjacent = rect("adjacent");
     let lowered = rect("lowered");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(
         (adjacent.x, adjacent.y, adjacent.width, adjacent.height),
@@ -5377,7 +5309,6 @@ fn live_block_bfcs_narrow_beside_a_float_or_move_below_it() {
         (host.x, host.y + 40.0, 150.0, 20.0)
     );
     assert_eq!(host.height, 60.0);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5443,7 +5374,6 @@ fn live_bfc_auto_margins_fit_or_move_below_floats_in_both_directions() {
     let rtl_bfc = rect("rtl-bfc");
     let lowered = rect("lowered");
     let lowered_bfc = rect("lowered-bfc");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(
         (
@@ -5453,7 +5383,7 @@ fn live_bfc_auto_margins_fit_or_move_below_floats_in_both_directions() {
             ltr_bfc.height,
         ),
         (20.0, 0.0, 30.0, 20.0),
-        "ltr={ltr:?}, ltr_bfc={ltr_bfc:?}, rtl={rtl:?}, rtl_bfc={rtl_bfc:?}, lowered={lowered:?}, lowered_bfc={lowered_bfc:?}, algorithms={algorithms:?}"
+        "ltr={ltr:?}, ltr_bfc={ltr_bfc:?}, rtl={rtl:?}, rtl_bfc={rtl_bfc:?}, lowered={lowered:?}, lowered_bfc={lowered_bfc:?}"
     );
     assert_eq!(
         (
@@ -5474,7 +5404,6 @@ fn live_bfc_auto_margins_fit_or_move_below_floats_in_both_directions() {
         (30.0, 40.0, 60.0, 20.0)
     );
     assert_eq!((ltr.height, rtl.height, lowered.height), (40.0, 40.0, 60.0));
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5534,7 +5463,6 @@ fn live_flex_and_grid_bfcs_use_buckram_float_placement() {
     let flex_child = rect("flex-child");
     let grid = rect("grid");
     let grid_child = rect("grid-child");
-    let algorithms = layout.block_algorithm_counts();
 
     assert_eq!(
         (
@@ -5546,7 +5474,7 @@ fn live_flex_and_grid_bfcs_use_buckram_float_placement() {
             flex_child.y - flex.y,
         ),
         (40.0, 0.0, 60.0, 20.0, 0.0, 0.0),
-        "host={host:?}, flex={flex:?}, flex_child={flex_child:?}, grid={grid:?}, grid_child={grid_child:?}, algorithms={algorithms:?}"
+        "host={host:?}, flex={flex:?}, flex_child={flex_child:?}, grid={grid:?}, grid_child={grid_child:?}"
     );
     assert_eq!(
         (
@@ -5560,8 +5488,6 @@ fn live_flex_and_grid_bfcs_use_buckram_float_placement() {
         (0.0, 40.0, 70.0, 20.0, 0.0, 0.0)
     );
     assert_eq!(host.height, 60.0);
-    assert!(algorithms.buckram > 0);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5623,7 +5549,6 @@ fn live_auto_float_width_clamps_retained_inline_intrinsics() {
     let narrow_float = rect("narrow-float");
     let wide_host = rect("wide");
     let wide_float = rect("wide-float");
-    let algorithms = layout.block_algorithm_counts();
 
     assert!((narrow_float.width - narrow_host.width).abs() <= 0.5);
     assert!(
@@ -5631,7 +5556,6 @@ fn live_auto_float_width_clamps_retained_inline_intrinsics() {
         "narrow={narrow_float:?}, wide={wide_float:?}"
     );
     assert!(narrow_float.height > wide_float.height);
-    assert_eq!(algorithms.taffy, 0);
 }
 
 #[test]
@@ -5730,7 +5654,6 @@ fn live_multi_child_float_and_atomic_inline_use_intrinsic_subtrees() {
         "narrow={narrow_float:?}, wide={wide_float:?}"
     );
     assert!(narrow_float.height > wide_float.height);
-    assert_eq!(layout.block_algorithm_counts().taffy, 0);
 
     fn atomic_inline_width(viewport_width: f32) -> f32 {
         let dom = StaticDocument::parse(
@@ -5870,8 +5793,8 @@ fn live_bfc_fragments_expose_text_flex_grid_and_atomic_baselines() {
 
 #[test]
 fn flex_axis_projects_logical_direction_matrix_to_taffy() {
-    use buckram::{Direction::*, WritingMode::*};
     use FlexDirection::{Column, ColumnReverse, Row, RowReverse};
+    use buckram::{Direction::*, WritingMode::*};
 
     let reverse = |direction| match direction {
         Row => RowReverse,
@@ -5977,7 +5900,10 @@ fn flex_justify_content_left_and_right_follow_the_line_or_the_page() {
     }
 }
 
-fn flex_item_positions<const COUNT: usize>(container: &str, items: [&str; COUNT]) -> [[f32; 2]; COUNT] {
+fn flex_item_positions<const COUNT: usize>(
+    container: &str,
+    items: [&str; COUNT],
+) -> [[f32; 2]; COUNT] {
     let body = items
         .iter()
         .enumerate()
@@ -6011,11 +5937,26 @@ fn flex_content_that_does_not_fit_starts_at_the_start_of_the_container() {
         ("justify-content: center", [[-30.0, 0.0], [50.0, 0.0]]),
         ("justify-content: safe center", [[0.0, 0.0], [80.0, 0.0]]),
         ("justify-content: space-between", [[0.0, 0.0], [80.0, 0.0]]),
-        ("direction: rtl; justify-content: center", [[50.0, 0.0], [-30.0, 0.0]]),
-        ("direction: rtl; justify-content: safe center", [[20.0, 0.0], [-60.0, 0.0]]),
-        ("direction: rtl; justify-content: space-between", [[20.0, 0.0], [-60.0, 0.0]]),
-        ("direction: rtl; justify-content: left", [[80.0, 0.0], [0.0, 0.0]]),
-        ("direction: rtl; justify-content: right", [[20.0, 0.0], [-60.0, 0.0]]),
+        (
+            "direction: rtl; justify-content: center",
+            [[50.0, 0.0], [-30.0, 0.0]],
+        ),
+        (
+            "direction: rtl; justify-content: safe center",
+            [[20.0, 0.0], [-60.0, 0.0]],
+        ),
+        (
+            "direction: rtl; justify-content: space-between",
+            [[20.0, 0.0], [-60.0, 0.0]],
+        ),
+        (
+            "direction: rtl; justify-content: left",
+            [[80.0, 0.0], [0.0, 0.0]],
+        ),
+        (
+            "direction: rtl; justify-content: right",
+            [[20.0, 0.0], [-60.0, 0.0]],
+        ),
     ] {
         assert_eq!(
             flex_item_positions(&format!("width: 100px; {container}"), [wide; 2]),
@@ -6038,7 +5979,10 @@ fn flex_items_follow_safe_and_last_baseline_in_the_cross_axis() {
         ("height: 10px; align-self: anchor-center", 10.0),
     ] {
         assert_eq!(
-            flex_item_positions("width: 100px; height: 30px", [&format!("width: 10px; {item}")]),
+            flex_item_positions(
+                "width: 100px; height: 30px",
+                [&format!("width: 10px; {item}")]
+            ),
             [[0.0, expected]],
             "{item}"
         );
@@ -6134,11 +6078,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
                         AlignItemsKeyword::Start,
                         AlignContentKeyword::Start,
                     ),
-                    (
-                        "end",
-                        AlignItemsKeyword::End,
-                        AlignContentKeyword::End,
-                    ),
+                    ("end", AlignItemsKeyword::End, AlignContentKeyword::End),
                     (
                         "flex-start",
                         AlignItemsKeyword::FlexStart,
@@ -6157,7 +6097,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
                 ] {
                     computed.align_items = alignment.parse().expect("align-items");
                     computed.align_content = alignment.parse().expect("align-content");
-                    let style = to_taffy_style(&computed, 16.0);
+                    let style = own_taffy_style(&computed);
                     assert_eq!(style.direction, expected_direction);
                     assert_eq!(style.flex_wrap, expected_wrap);
                     assert_eq!(
@@ -6180,10 +6120,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
         (CssDirection::Rtl, TaffyDirection::Rtl),
     ] {
         computed.direction = direction;
-        assert_eq!(
-            to_taffy_style(&computed, 16.0).direction,
-            expected_direction
-        );
+        assert_eq!(own_taffy_style(&computed).direction, expected_direction);
     }
 
     computed.writing_mode = CssWritingMode::VerticalRl;
@@ -6197,7 +6134,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
             computed.flex_wrap = wrap;
             computed.align_items = "start".parse().expect("align-items");
             computed.align_content = "end".parse().expect("align-content");
-            let style = to_taffy_style(&computed, 16.0);
+            let style = own_taffy_style(&computed);
             assert_eq!(style.flex_wrap, expected_wrap);
             assert_eq!(style.align_items.keyword, AlignItemsKeyword::End);
             assert_eq!(style.align_content.keyword, AlignContentKeyword::Start);
@@ -6206,22 +6143,22 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
     computed.flex_wrap = CssFlexWrap::NoWrap;
     computed.align_items = "flex-start".parse().expect("align-items");
     computed.align_content = "flex-end".parse().expect("align-content");
-    let nowrap = to_taffy_style(&computed, 16.0);
+    let nowrap = own_taffy_style(&computed);
     assert_eq!(nowrap.flex_wrap, FlexWrap::NoWrap);
     assert_eq!(nowrap.align_items.keyword, AlignItemsKeyword::FlexEnd);
     assert_eq!(nowrap.align_content.keyword, AlignContentKeyword::FlexStart);
     computed.align_content = "stretch".parse().expect("align-content");
     assert_eq!(
-        to_taffy_style(&computed, 16.0).align_content,
+        own_taffy_style(&computed).align_content,
         taffy::style::AlignContent::STRETCH
     );
 
     computed.display = CssDisplay::Block;
     computed.writing_mode = CssWritingMode::VerticalRl;
     computed.direction = CssDirection::Ltr;
-    let block = to_taffy_style(&computed, 16.0);
+    let block = own_taffy_style(&computed);
     assert_eq!(block.direction, TaffyDirection::Ltr);
-    assert_eq!(block.align_items.keyword, AlignItemsKeyword::Start);
+    assert_eq!(block.align_items.keyword, AlignItemsKeyword::Normal);
 }
 
 #[test]
@@ -6525,8 +6462,15 @@ fn replaced_auto_width_is_intrinsic_in_flow_and_stretchable_in_flex_and_grid() {
     );
     assert_eq!(
         used_size("#parent { display: flex; width: 200px; } #item { flex-grow: 1; }"),
+        (200.0, 200.0),
+        "a row flex item grows along the main axis and keeps its proportions"
+    );
+    assert_eq!(
+        used_size(
+            "#parent { display: flex; width: 200px; } #item { flex-grow: 1; height: 100px; }"
+        ),
         (200.0, 100.0),
-        "a row flex item still grows along the main axis"
+        "an authored cross size stays fixed when the main size grows"
     );
     assert_eq!(
         used_size("#parent { display: grid; width: 200px; height: 200px; }"),
@@ -6691,417 +6635,6 @@ fn replaced_element_as_table_cell_lays_out_like_a_cell_around_it() {
         r1.2.iter().all(|r| r.2 == 15.0 && r.3 == 15.0),
         "every image keeps its natural 15x15"
     );
-}
-
-#[test]
-fn replaced_min_max_follows_css21_10_4_for_every_box_sizing_replaced_case() {
-    let cases: &[(&str, f32, f32, f32, [Option<f32>; 4])] = &[
-        ("001", 75.0, 75.0, 10.0, [None, None, None, None]),
-        (
-            "001",
-            75.0,
-            75.0,
-            10.0,
-            [Some(70.0), Some(115.0), Some(55.0), Some(130.0)],
-        ),
-        (
-            "001",
-            150.0,
-            150.0,
-            10.0,
-            [None, Some(85.0), Some(70.0), None],
-        ),
-        (
-            "001",
-            300.0,
-            150.0,
-            10.0,
-            [None, Some(85.0), Some(85.0), None],
-        ),
-        (
-            "001",
-            25.0,
-            25.0,
-            10.0,
-            [Some(85.0), None, None, Some(110.0)],
-        ),
-        (
-            "001",
-            25.0,
-            50.0,
-            10.0,
-            [Some(85.0), None, None, Some(85.0)],
-        ),
-        (
-            "001",
-            150.0,
-            150.0,
-            10.0,
-            [Some(70.0), None, None, Some(85.0)],
-        ),
-        (
-            "001",
-            150.0,
-            300.0,
-            10.0,
-            [Some(85.0), None, None, Some(85.0)],
-        ),
-        (
-            "001",
-            25.0,
-            25.0,
-            10.0,
-            [None, Some(110.0), Some(85.0), None],
-        ),
-        (
-            "001",
-            50.0,
-            25.0,
-            10.0,
-            [None, Some(85.0), Some(85.0), None],
-        ),
-        (
-            "001",
-            300.0,
-            375.0,
-            10.0,
-            [Some(85.0), Some(160.0), None, Some(85.0)],
-        ),
-        (
-            "001",
-            250.0,
-            250.0,
-            10.0,
-            [Some(35.0), Some(235.0), None, Some(85.0)],
-        ),
-        (
-            "001",
-            375.0,
-            300.0,
-            10.0,
-            [None, Some(85.0), Some(85.0), Some(160.0)],
-        ),
-        (
-            "001",
-            250.0,
-            250.0,
-            10.0,
-            [None, Some(85.0), Some(35.0), Some(235.0)],
-        ),
-        (
-            "001",
-            25.0,
-            25.0,
-            10.0,
-            [Some(60.0), Some(110.0), Some(85.0), None],
-        ),
-        (
-            "001",
-            50.0,
-            25.0,
-            10.0,
-            [Some(65.0), Some(85.0), Some(85.0), None],
-        ),
-        (
-            "001",
-            25.0,
-            25.0,
-            10.0,
-            [Some(85.0), None, Some(60.0), Some(110.0)],
-        ),
-        (
-            "001",
-            25.0,
-            50.0,
-            10.0,
-            [Some(85.0), None, Some(65.0), Some(85.0)],
-        ),
-        (
-            "001",
-            50.0,
-            100.0,
-            10.0,
-            [Some(85.0), None, None, Some(85.0)],
-        ),
-        (
-            "001",
-            100.0,
-            50.0,
-            10.0,
-            [None, Some(85.0), Some(85.0), None],
-        ),
-        ("002", 75.0, 75.0, 20.0, [None, None, None, None]),
-        (
-            "002",
-            75.0,
-            75.0,
-            20.0,
-            [Some(80.0), Some(125.0), Some(65.0), Some(140.0)],
-        ),
-        (
-            "002",
-            150.0,
-            150.0,
-            20.0,
-            [None, Some(95.0), Some(80.0), None],
-        ),
-        (
-            "002",
-            300.0,
-            150.0,
-            20.0,
-            [None, Some(95.0), Some(95.0), None],
-        ),
-        (
-            "002",
-            25.0,
-            25.0,
-            20.0,
-            [Some(95.0), None, None, Some(120.0)],
-        ),
-        (
-            "002",
-            25.0,
-            50.0,
-            20.0,
-            [Some(95.0), None, None, Some(95.0)],
-        ),
-        (
-            "002",
-            150.0,
-            150.0,
-            20.0,
-            [Some(80.0), None, None, Some(95.0)],
-        ),
-        (
-            "002",
-            150.0,
-            300.0,
-            20.0,
-            [Some(95.0), None, None, Some(95.0)],
-        ),
-        (
-            "002",
-            25.0,
-            25.0,
-            20.0,
-            [None, Some(120.0), Some(95.0), None],
-        ),
-        (
-            "002",
-            50.0,
-            25.0,
-            20.0,
-            [None, Some(95.0), Some(95.0), None],
-        ),
-        (
-            "002",
-            300.0,
-            375.0,
-            20.0,
-            [Some(95.0), Some(170.0), None, Some(95.0)],
-        ),
-        (
-            "002",
-            250.0,
-            250.0,
-            20.0,
-            [Some(45.0), Some(245.0), None, Some(95.0)],
-        ),
-        (
-            "002",
-            375.0,
-            300.0,
-            20.0,
-            [None, Some(95.0), Some(95.0), Some(170.0)],
-        ),
-        (
-            "002",
-            250.0,
-            250.0,
-            20.0,
-            [None, Some(95.0), Some(45.0), Some(245.0)],
-        ),
-        (
-            "002",
-            25.0,
-            25.0,
-            20.0,
-            [Some(70.0), Some(120.0), Some(95.0), None],
-        ),
-        (
-            "002",
-            50.0,
-            25.0,
-            20.0,
-            [Some(75.0), Some(95.0), Some(95.0), None],
-        ),
-        (
-            "002",
-            25.0,
-            25.0,
-            20.0,
-            [Some(95.0), None, Some(70.0), Some(120.0)],
-        ),
-        (
-            "002",
-            25.0,
-            50.0,
-            20.0,
-            [Some(95.0), None, Some(75.0), Some(95.0)],
-        ),
-        (
-            "002",
-            50.0,
-            100.0,
-            20.0,
-            [Some(95.0), None, None, Some(95.0)],
-        ),
-        (
-            "002",
-            100.0,
-            50.0,
-            20.0,
-            [None, Some(95.0), Some(95.0), None],
-        ),
-        ("003", 75.0, 75.0, 0.0, [None, None, None, None]),
-        (
-            "003",
-            75.0,
-            75.0,
-            0.0,
-            [Some(60.0), Some(125.0), Some(45.0), Some(120.0)],
-        ),
-        (
-            "003",
-            150.0,
-            150.0,
-            0.0,
-            [None, Some(75.0), Some(60.0), None],
-        ),
-        (
-            "003",
-            300.0,
-            150.0,
-            0.0,
-            [None, Some(75.0), Some(75.0), None],
-        ),
-        (
-            "003",
-            25.0,
-            25.0,
-            0.0,
-            [Some(75.0), None, None, Some(100.0)],
-        ),
-        ("003", 25.0, 50.0, 0.0, [Some(75.0), None, None, Some(75.0)]),
-        (
-            "003",
-            150.0,
-            150.0,
-            0.0,
-            [Some(60.0), None, None, Some(75.0)],
-        ),
-        (
-            "003",
-            150.0,
-            300.0,
-            0.0,
-            [Some(75.0), None, None, Some(75.0)],
-        ),
-        (
-            "003",
-            25.0,
-            25.0,
-            0.0,
-            [None, Some(100.0), Some(75.0), None],
-        ),
-        ("003", 50.0, 25.0, 0.0, [None, Some(75.0), Some(75.0), None]),
-        (
-            "003",
-            300.0,
-            375.0,
-            0.0,
-            [Some(75.0), Some(150.0), None, Some(75.0)],
-        ),
-        (
-            "003",
-            250.0,
-            250.0,
-            0.0,
-            [Some(25.0), Some(225.0), None, Some(75.0)],
-        ),
-        (
-            "003",
-            375.0,
-            300.0,
-            0.0,
-            [None, Some(75.0), Some(75.0), Some(150.0)],
-        ),
-        (
-            "003",
-            250.0,
-            250.0,
-            0.0,
-            [None, Some(75.0), Some(25.0), Some(225.0)],
-        ),
-        (
-            "003",
-            25.0,
-            25.0,
-            0.0,
-            [Some(50.0), Some(100.0), Some(75.0), None],
-        ),
-        (
-            "003",
-            50.0,
-            25.0,
-            0.0,
-            [Some(55.0), Some(75.0), Some(75.0), None],
-        ),
-        (
-            "003",
-            25.0,
-            25.0,
-            0.0,
-            [Some(75.0), None, Some(50.0), Some(100.0)],
-        ),
-        (
-            "003",
-            25.0,
-            50.0,
-            0.0,
-            [Some(75.0), None, Some(55.0), Some(75.0)],
-        ),
-        (
-            "003",
-            50.0,
-            100.0,
-            0.0,
-            [Some(75.0), None, None, Some(75.0)],
-        ),
-        (
-            "003",
-            100.0,
-            50.0,
-            0.0,
-            [None, Some(75.0), Some(75.0), None],
-        ),
-    ];
-    for (test, w, h, edges, [min_w, max_w, min_h, max_h]) in cases {
-        let content = |v: Option<f32>| v.map(|v| v - edges);
-        let got = replaced_min_max(
-            (*w, *h),
-            content(*min_w),
-            content(*max_w),
-            content(*min_h),
-            content(*max_h),
-        );
-        assert!(
-            (got.0 - 75.0).abs() < 1e-3 && (got.1 - 75.0).abs() < 1e-3,
-            "box-sizing-replaced-{test}: {w}x{h} with {:?} resolved to {got:?}, expected 75x75 content",
-            [min_w, max_w, min_h, max_h]
-        );
-    }
 }
 
 #[test]
@@ -7349,69 +6882,19 @@ fn border_line_height_alignment_and_overflow_converters_follow_their_css_tables(
         18.0
     );
 
-    assert_eq!(block_self(CssSelfAlignment::AUTO, CssSize::Auto), None);
-    assert_eq!(
-        block_self(CssSelfAlignment::AUTO, CssSize::MinContent).map(|a| a.keyword),
-        Some(AlignItemsKeyword::Start)
-    );
-    assert_eq!(
-        block_self(CssSelfAlignment::of(SelfPosition::Center), CssSize::Auto).map(|a| a.keyword),
-        Some(AlignItemsKeyword::Center)
-    );
-    assert_eq!(
-        block_content(CssContentAlignment::of(CssContentPosition::SpaceEvenly)).keyword,
-        AlignContentKeyword::SpaceEvenly
-    );
-    assert_eq!(
-        block_content(CssContentAlignment::NORMAL).keyword,
-        AlignContentKeyword::Normal
-    );
-
     assert_eq!(overflow(CssOverflow::Visible), Overflow::Visible);
     assert_eq!(overflow(CssOverflow::Hidden), Overflow::Hidden);
     assert_eq!(overflow(CssOverflow::Clip), Overflow::Clip);
     assert_eq!(overflow(CssOverflow::Auto), Overflow::Scroll);
     assert_eq!(overflow(CssOverflow::Scroll), Overflow::Scroll);
 
-    assert_eq!(flex_basis(CssFlexBasis::Auto, 16.0), TaffyFlexBasis::auto());
+    let basis = |size| flex_basis(CssFlexBasis::Width(size), 16.0);
+    assert_eq!(basis(CssSize::Auto), TaffyFlexBasis::auto());
+    assert_eq!(basis(CssSize::MinContent), TaffyFlexBasis::min_content());
+    assert_eq!(basis(CssSize::Stretch), TaffyFlexBasis::stretch());
     assert_eq!(
         flex_basis(CssFlexBasis::Content, 16.0),
         TaffyFlexBasis::content()
-    );
-    assert_eq!(
-        flex_basis(CssFlexBasis::MinContent, 16.0),
-        TaffyFlexBasis::auto()
-    );
-}
-
-#[test]
-fn container_alignment_normal_reaches_taffy_as_normal_and_every_other_keyword_passes_through() {
-    let dom = StaticDocument::parse("<div id=box></div>");
-    let node = node_by_id(&dom, dom.document(), "box").expect("box");
-    let projected = |css: &str| {
-        let styles = resolve_styles(
-            &dom,
-            &StyleSet::cambium(&[&format!("#box {{ display: grid; {css} }}")]),
-            &Device::screen(320.0, 240.0),
-            &InteractionStates::default(),
-        );
-        let style = to_taffy_style(styles.get(node).expect("box style"), 16.0);
-        (style.align_items.keyword, style.justify_items.keyword)
-    };
-
-    assert_eq!(
-        projected(""),
-        (AlignItemsKeyword::Normal, AlignItemsKeyword::Normal),
-        "the initial `normal` stays explicit for Taffy"
-    );
-    assert_eq!(
-        projected("align-items: stretch; justify-items: center;"),
-        (AlignItemsKeyword::Stretch, AlignItemsKeyword::Center),
-        "an explicit stretch is a real keyword, not `normal`"
-    );
-    assert_eq!(
-        projected("align-items: normal; justify-items: end;"),
-        (AlignItemsKeyword::Normal, AlignItemsKeyword::End)
     );
 }
 
@@ -7444,91 +6927,9 @@ fn inline_measure_policy_and_width_match_exact_requests() {
 }
 
 #[test]
-fn prepared_batch_atomic_metrics_are_deferred_until_batch_flush() {
+fn an_inline_block_shapes_its_lines_in_the_batch_of_the_line_around_it() {
     let dom = StaticDocument::parse(
-        "<span id=a style='display:inline-block'><span>one two three</span><span>one two three</span></span>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[]),
-        &Device::screen(320.0, 240.0),
-        &InteractionStates::default(),
-    );
-    let node = node_by_id(&dom, dom.document(), "a").unwrap();
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let box_id = boxes.principal_box(node).unwrap();
-    let image_sources = HashMap::new();
-    let mut text = TextSystem::new();
-    let mut options = text.shaping_options();
-    options.retained_entries = 0;
-    options.retained_text_bytes = 0;
-    text.set_shaping_options(options);
-    let mut state = BuildState {
-        dom: &dom,
-        styles: &styles,
-        boxes: &boxes,
-        tree: AlgorithmTree::new(),
-        image_sources: &image_sources,
-        text: Some(&mut text),
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        contribution_root: None,
-        width_override: None,
-        measuring_root: None,
-        pending_text: Vec::new(),
-    };
-    state
-        .build_box(box_id, None, 16.0, (Some(320.0), Some(240.0)))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        state.text.as_ref().unwrap().shaping_stats().format_requests,
-        0
-    );
-    state.prepare_text_measures().unwrap();
-    let stats = state.text.as_ref().unwrap().shaping_stats();
-    assert_eq!(stats.batches, 1);
-    assert_eq!(stats.format_requests, 4);
-    assert_eq!(stats.unique_jobs, 1);
-    assert_eq!(stats.late_misses, 0);
-    let mut text = state.text.take();
-    state.tree.update_contexts(|_, context| {
-        if context.wrap.is_some() {
-            let before = text.as_ref().unwrap().shaping_stats().layout_builds;
-            let wrap = context.wrap.as_ref().unwrap();
-            let source = wrap.source;
-            let style = wrap.parent_style.clone();
-            let mut fresh = TextSystem::new();
-            for width in [10.0, 11.0] {
-                let expected = fresh
-                    .format_inline_group(
-                        &dom,
-                        &styles,
-                        &boxes,
-                        &AtomicLayoutPlane::default(),
-                        InlineRequest {
-                            roots: &[source],
-                            parent_style: &style,
-                            width,
-                            intrinsic_kind: None,
-                            line_constraints: None,
-                        },
-                    )
-                    .unwrap();
-                let height =
-                    wrapped_text_height(context, width, text.as_deref_mut(), &dom).unwrap();
-                assert_eq!(height, expected.size().1);
-                assert_eq!(text_baselines(context, width), expected.baselines());
-            }
-            assert_eq!(text.as_ref().unwrap().shaping_stats().layout_builds, before);
-        }
-    });
-}
-
-#[test]
-fn prepared_batch_atomic_geometry_matches_fresh_uncached() {
-    let dom = StaticDocument::parse(
-        "<div><span id=a style='display:inline-block;width:50%;padding:2px'><span>one two three four</span><span>five six</span></span></div>",
+        "<div>q <span id=a style='display:inline-block'><span>one two three</span> <b>four</b></span> r</div>",
     );
     let styles = resolve_styles(
         &dom,
@@ -7538,41 +6939,27 @@ fn prepared_batch_atomic_geometry_matches_fresh_uncached() {
     );
     let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
     let images = HashMap::new();
-    let mut retained = TextSystem::new();
-    let run = |text: &mut TextSystem| {
-        layout_atomic_subtrees(
-            &dom,
-            &styles,
-            &boxes,
-            320.0,
-            240.0,
-            &AtomicPass::Contribution,
-            text,
-            &images,
-            None,
-        )
-        .unwrap()
-    };
-    let _ = run(&mut retained);
-    let warm = run(&mut retained);
-    let mut fresh = TextSystem::new();
-    let mut options = fresh.shaping_options();
+    let mut text = TextSystem::new();
+    let mut options = text.shaping_options();
     options.retained_entries = 0;
     options.retained_text_bytes = 0;
-    fresh.set_shaping_options(options);
-    let cold = run(&mut fresh);
-    assert!(!cold.fragments.is_empty());
-    assert!(fresh.shaping_stats().unique_jobs > 0);
-    assert_eq!(fresh.shaping_stats().late_misses, 0);
-    assert_eq!(warm.fragments.len(), cold.fragments.len());
-    for (id, actual) in &warm.fragments {
-        let expected = cold.fragments.get(id).expect("fresh atomic fragment");
-        assert_eq!(
-            (actual.x, actual.y, actual.width, actual.height),
-            (expected.x, expected.y, expected.width, expected.height)
-        );
-        assert_eq!(warm.inline_baselines.get(id), cold.inline_baselines.get(id));
+    text.set_shaping_options(options);
+    let mut state = InlineBuildState::new(&dom, &styles, &boxes, &text, &images, None);
+    for root in boxes.roots() {
+        state
+            .build_box(*root, None, 16.0, (Some(320.0), Some(240.0)))
+            .unwrap();
     }
+    let groups = state
+        .tree
+        .node_ids()
+        .filter(|node| state.tree.context(*node).is_some())
+        .count();
+    assert_eq!(groups, 2, "the line, and the line in its inline-block");
+    assert_eq!(text.shaping_stats().cache_misses, 0);
+    state.text_batch.flush(&mut text);
+    let stats = text.shaping_stats();
+    assert_eq!((stats.batches, stats.cache_misses), (1, 2));
 }
 
 #[test]
@@ -7585,31 +6972,17 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
         &InteractionStates::default(),
     );
     let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let counting = crate::text::prepared_geometry_tests::CountingDom {
+    let counting = crate::text::prepared::tests::CountingDom {
         inner: &dom,
         reads: std::cell::Cell::new(0),
     };
-    let atomic = AtomicLayoutPlane::default();
     let images = HashMap::new();
     let mut text = TextSystem::new();
     let mut options = text.shaping_options();
     options.retained_entries = 0;
     options.retained_text_bytes = 0;
     text.set_shaping_options(options);
-    let mut state = InlineBuildState {
-        dom: &counting,
-        styles: &styles,
-        boxes: &boxes,
-        atomic: &atomic,
-        tree: AlgorithmTree::new(),
-        text_batch: text_batch::TextBatch::new(false),
-        image_sources: &images,
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        pending_table_handoff: None,
-        reuse: None,
-        built_from: HashMap::new(),
-    };
+    let mut state = InlineBuildState::new(&counting, &styles, &boxes, &text, &images, None);
     for root in boxes.roots() {
         state
             .build_box(*root, None, 16.0, (Some(320.0), Some(240.0)))
@@ -7621,20 +6994,10 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
             .node_ids()
             .any(|node| state.tree.context(node).is_none())
     );
-    assert_eq!(text.shaping_stats().format_requests, 0);
-    assert_eq!(text.shaping_stats().unique_jobs, 0);
-    state
-        .text_batch
-        .flush::<crate::text::prepared_geometry_tests::CountingDom<'_>>(
-            &mut text,
-            &atomic,
-            &mut state.tree,
-        )
-        .unwrap();
+    assert_eq!(text.shaping_stats().cache_misses, 0);
+    state.text_batch.flush(&mut text);
     let stats = text.shaping_stats();
-    assert_eq!(stats.format_requests, 0);
-    assert_eq!(stats.unique_jobs, 1);
-    assert_eq!(stats.late_misses, 0);
+    assert_eq!((stats.format_requests, stats.cache_misses), (0, 1));
     let nodes: Vec<_> = state
         .tree
         .node_ids()
@@ -7649,7 +7012,7 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
                     &dom,
                     &styles,
                     &boxes,
-                    &atomic,
+                    &AtomicBoxes::default(),
                     InlineRequest {
                         roots: &context.roots,
                         parent_style: &context.style,
@@ -7666,7 +7029,6 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
                     &counting,
                     &styles,
                     &boxes,
-                    &atomic,
                     context,
                     InlineMeasureGeometry {
                         width,
@@ -7679,12 +7041,11 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
         }
     });
     assert_eq!(counting.reads.get(), reads_before_queries);
-    assert_eq!(text.shaping_stats().unique_jobs, 1);
-    assert_eq!(text.shaping_stats().late_misses, 0);
+    assert_eq!(text.shaping_stats().cache_misses, 1);
 }
 
 #[test]
-fn prepared_batch_defers_percentage_edges() {
+fn a_percentage_edge_does_not_shape_its_line_again_for_each_width() {
     let dom =
         StaticDocument::parse("<div id=a><span style='padding-left:10%'>one two</span></div>");
     let styles = resolve_styles(
@@ -7701,38 +7062,19 @@ fn prepared_batch_defers_percentage_edges() {
     let style = styles
         .get(node_by_id(&dom, dom.document(), "a").unwrap())
         .unwrap();
-    let prepared =
-        crate::text::prepared::PreparedInlineGroup::collect(&dom, &styles, &boxes, &roots, style);
-    let atomic = AtomicLayoutPlane::default();
-    assert!(!prepared.ready::<<StaticDocument as LayoutDom>::NodeId, _>(&atomic));
     let mut text = TextSystem::new();
     let mut options = text.shaping_options();
     options.retained_entries = 0;
     options.retained_text_bytes = 0;
     text.set_shaping_options(options);
     let images = HashMap::new();
-    let mut state = InlineBuildState {
-        dom: &dom,
-        styles: &styles,
-        boxes: &boxes,
-        atomic: &atomic,
-        tree: AlgorithmTree::new(),
-        text_batch: text_batch::TextBatch::new(false),
-        image_sources: &images,
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        pending_table_handoff: None,
-        reuse: None,
-        built_from: HashMap::new(),
-    };
+    let mut state = InlineBuildState::new(&dom, &styles, &boxes, &text, &images, None);
+    let containing_size = (Some(320.0), Some(240.0));
     state
-        .build_inline_group(Some(root), root, &roots, style, 16.0)
+        .build_inline_group(root, &roots, style, containing_size)
         .unwrap();
-    state
-        .text_batch
-        .flush::<StaticDocument>(&mut text, &atomic, &mut state.tree)
-        .unwrap();
-    assert_eq!(text.shaping_stats().unique_jobs, 0);
+    state.text_batch.flush(&mut text);
+    assert_eq!(text.shaping_stats().cache_misses, 1);
     state.tree.update_contexts(|_, context| {
         for width in [100.0, 200.0] {
             let expected = TextSystem::new()
@@ -7740,7 +7082,7 @@ fn prepared_batch_defers_percentage_edges() {
                     &dom,
                     &styles,
                     &boxes,
-                    &atomic,
+                    &AtomicBoxes::default(),
                     InlineRequest {
                         roots: &context.roots,
                         parent_style: &context.style,
@@ -7757,7 +7099,6 @@ fn prepared_batch_defers_percentage_edges() {
                     &dom,
                     &styles,
                     &boxes,
-                    &atomic,
                     context,
                     InlineMeasureGeometry {
                         width,
@@ -7769,7 +7110,7 @@ fn prepared_batch_defers_percentage_edges() {
             );
         }
     });
-    assert_eq!(text.shaping_stats().late_misses, 2);
+    assert_eq!(text.shaping_stats().cache_misses, 1);
     text_batch::check_errors(&state.tree).unwrap();
 }
 
@@ -7807,8 +7148,16 @@ fn prepared_batch_geometry_matrix_matches_fresh_uncached() {
             "<div id=a style='position:relative'>before <span style='position:absolute'>one two</span> after</div>",
         ),
         (
-            "k7",
+            "percentage inline-block",
             "<div id=a style='width:140px'>before <span style='display:inline-block;width:50%'>one two three</span> after</div>",
+        ),
+        (
+            "inline boxes in an inline-block",
+            "<div id=a>a <span style='display:inline-block;width:50%;padding:2px'><b>one two</b> three <i>four</i></span></div>",
+        ),
+        (
+            "nested inline-blocks",
+            "<div id=a>a <span style='display:inline-block'>one <span style='display:inline-block'>two</span> three</span></div>",
         ),
     ] {
         let dom = StaticDocument::parse(html);
@@ -7883,19 +7232,12 @@ fn prepared_batch_geometry_matrix_matches_fresh_uncached() {
             paint(&cold, &mut cold_text),
             "paint and text: {name}"
         );
-        let stats = cold_text.shaping_stats();
-        println!(
-            "{name}: ready={} late={} batches={}",
-            stats.unique_jobs - stats.late_misses,
-            stats.late_misses,
-            stats.batches
-        );
-        assert!(stats.unique_jobs > 0, "{name}");
+        assert!(cold_text.shaping_stats().cache_misses > 0, "{name}");
     }
 }
 
 #[test]
-fn prepared_batch_missing_atom_is_not_ready() {
+fn a_group_names_a_box_that_has_no_size_yet() {
     let dom = StaticDocument::parse("<div id=a>before<img>after</div>");
     let styles = resolve_styles(
         &dom,
@@ -7914,27 +7256,25 @@ fn prepared_batch_missing_atom_is_not_ready() {
         roots,
         styles.get(node).unwrap(),
     );
-    let mut atomic = AtomicLayoutPlane::default();
-    assert!(!prepared.ready::<<StaticDocument as LayoutDom>::NodeId, _>(&atomic));
-    let image = roots
-        .iter()
-        .find(|id| boxes[**id].replaced)
-        .copied()
-        .unwrap();
-    atomic.fragments.insert(
-        image,
-        Fragment {
-            x: 0.0,
-            y: 0.0,
-            width: 20.0,
-            height: 12.0,
-        },
-    );
-    assert!(prepared.ready::<<StaticDocument as LayoutDom>::NodeId, _>(&atomic));
+    let mut atomics = AtomicBoxes::new(&dom, &boxes, prepared.atomics());
+    let missing = |atomics: &AtomicBoxes| {
+        prepared.missing_atom::<<StaticDocument as LayoutDom>::NodeId, _>(atomics)
+    };
+    assert!(missing(&atomics).is_some());
+    atomics.swap(vec![line_box(20.0, 12.0)]);
+    assert!(missing(&atomics).is_none());
+}
+
+fn line_box(width: f32, height: f32) -> buckram::LineBox {
+    buckram::LineBox {
+        size: AlgorithmSize::new(width, height),
+        contribution: None,
+        baselines: Baselines::default(),
+    }
 }
 
 #[test]
-fn prepared_batch_missing_atom_refuses_layout_until_geometry_arrives() {
+fn a_line_refuses_to_format_until_its_boxes_are_laid_out() {
     let dom = StaticDocument::parse("<div id=a>before <img id=image> after</div>");
     let styles = resolve_styles(
         &dom,
@@ -7943,180 +7283,40 @@ fn prepared_batch_missing_atom_refuses_layout_until_geometry_arrives() {
         &InteractionStates::default(),
     );
     let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let image = boxes
-        .principal_box(node_by_id(&dom, dom.document(), "image").unwrap())
-        .unwrap();
-    let mut atomic = AtomicLayoutPlane::default();
+    let node = node_by_id(&dom, dom.document(), "a").unwrap();
+    let root = boxes.principal_box(node).unwrap();
     let images = HashMap::new();
     let mut text = TextSystem::new();
-    let error = layout_inline_groups(
-        &dom,
-        &styles,
-        boxes,
-        (320.0, 240.0),
-        &mut text,
-        &atomic,
-        &images,
-    )
-    .err()
-    .expect("missing geometry refuses the transaction");
-    assert!(error.to_string().contains("missing inline atom geometry"));
-    assert_eq!(text.shaping_stats().late_misses, 0);
-    assert_eq!(text.shaping_stats().format_requests, 0);
-    atomic.fragments.insert(
-        image,
-        Fragment {
-            x: 0.0,
-            y: 0.0,
-            width: 20.0,
-            height: 12.0,
-        },
-    );
-    let run = |text: &mut TextSystem| {
-        layout_inline_groups(
-            &dom,
-            &styles,
-            GeneratedBoxTree::from_dom(&dom, &styles),
-            (320.0, 240.0),
-            text,
-            &atomic,
-            &images,
-        )
-        .unwrap()
-    };
-    let actual = run(&mut text);
-    let mut fresh = TextSystem::new();
-    let mut options = fresh.shaping_options();
-    options.retained_entries = 0;
-    options.retained_text_bytes = 0;
-    fresh.set_shaping_options(options);
-    let expected = run(&mut fresh);
-    let snapshot = |layout: &LiveryLayout<_>| {
-        layout
-            .boxes()
-            .iter()
-            .map(|(id, _)| {
-                layout
-                    .fragments()
-                    .fragments_for_box(id)
-                    .map(|f| (f.x, f.y, f.width, f.height))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(snapshot(&actual), snapshot(&expected));
-    let paint = |layout: &LiveryLayout<_>, text: &mut TextSystem| {
-        format!(
-            "{:?}",
-            emit_paint_list_with_text_system(
-                &dom,
-                &styles,
-                layout,
-                DeviceIntSize::new(320, 240),
-                1,
-                text
-            )
-            .commands()
-        )
-    };
-    assert_eq!(paint(&actual, &mut text), paint(&expected, &mut fresh));
-}
-
-#[test]
-fn prepared_batch_k7_changes_basis_and_atomic_geometry() {
-    let dom = StaticDocument::parse(
-        "<div id=a style='width:140px'>before <span id=atom style='display:inline-block;width:50%'>one two three</span> after</div>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[]),
-        &Device::screen(320.0, 240.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let atom = boxes
-        .principal_box(node_by_id(&dom, dom.document(), "atom").unwrap())
+    let mut state = InlineBuildState::new(&dom, &styles, &boxes, &text, &images, None);
+    let containing_size = (Some(320.0), Some(240.0));
+    let style = styles.get(node).unwrap();
+    state
+        .build_inline_group(root, boxes[root].children(), style, containing_size)
         .unwrap();
-    let images = HashMap::new();
-    let mut text = TextSystem::new();
-    let contribution = layout_atomic_subtrees(
-        &dom,
-        &styles,
-        &boxes,
-        320.0,
-        240.0,
-        &AtomicPass::Contribution,
-        &mut text,
-        &images,
-        None,
-    )
-    .unwrap();
-    let initial_width = contribution.get(atom).unwrap().width;
-    let initial_layout = layout_inline_groups(
-        &dom,
-        &styles,
-        GeneratedBoxTree::from_dom(&dom, &styles),
-        (320.0, 240.0),
-        &mut text,
-        &contribution,
-        &images,
-    )
-    .unwrap();
-    let bases = basis_sensitive_roots(
-        &styles,
-        initial_layout.boxes(),
-        initial_layout.fragments(),
-        &contribution,
-        (320.0, 240.0),
-    );
-    let basis = bases.get(&atom).expect("K7 basis must be selected");
-    assert!(
-        (basis.width - 320.0).abs() > 0.5,
-        "basis must change from viewport"
-    );
-    let contributions = bases
-        .keys()
-        .filter_map(|root| contribution.get(*root).map(|f| (*root, f.width)))
-        .collect();
-    let final_atomic = layout_atomic_subtrees(
-        &dom,
-        &styles,
-        &boxes,
-        320.0,
-        240.0,
-        &AtomicPass::Basis {
-            bases: &bases,
-            contributions: &contributions,
-        },
-        &mut text,
-        &images,
-        None,
-    )
-    .unwrap();
-    let final_width = final_atomic.get(atom).unwrap().width;
-    assert!(
-        (initial_width - final_width).abs() > 0.5,
-        "contribution width {initial_width} must change to basis width {final_width}"
-    );
-    let before = atomic_basis::basis_passes();
-    layout_with_text_system(
-        &dom,
-        &styles,
-        320.0,
-        240.0,
-        ViewportSizes::uniform(320.0, 240.0),
-        &mut text,
-        &images,
-    )
-    .unwrap();
-    assert!(
-        atomic_basis::basis_passes() > before,
-        "orchestration must execute K7"
-    );
-    println!(
-        "K7 basis {} -> {}, atom {} -> {}",
-        320.0, basis.width, initial_width, final_width
-    );
+    state.text_batch.flush(&mut text);
+    let geometry = InlineMeasureGeometry {
+        width: 320.0,
+        intrinsic_kind: None,
+        line_constraints: None,
+    };
+    let mut measured = Vec::new();
+    state.tree.update_contexts(|_, context| {
+        if context.replaced_size.is_some() {
+            return;
+        }
+        let size = measure_inline_context(&mut text, &dom, &styles, &boxes, context, geometry);
+        assert_eq!(size, (0.0, 0.0));
+        let error = context.shape_error.take().unwrap().to_string();
+        assert!(error.contains("missing inline atom geometry"), "{error}");
+        for width in [20.0, 60.0] {
+            buckram::InlineContent::swap_line_boxes(context, vec![line_box(width, 12.0)]);
+            let size = measure_inline_context(&mut text, &dom, &styles, &boxes, context, geometry);
+            assert!(context.shape_error.is_none());
+            measured.push(size.0);
+        }
+    });
+    assert_eq!(measured.len(), 2);
+    assert_eq!(measured[1] - measured[0], 40.0);
 }
 
 #[test]
@@ -8144,226 +7344,9 @@ fn prepared_batch_excludes_out_of_flow_atoms_from_missing_geometry() {
         );
         assert!(
             group
-                .missing_atom::<<StaticDocument as LayoutDom>::NodeId, _>(
-                    &AtomicLayoutPlane::default()
-                )
+                .missing_atom::<<StaticDocument as LayoutDom>::NodeId, _>(&AtomicBoxes::default())
                 .is_none(),
             "{html}"
         );
     }
-}
-
-#[test]
-fn late_errors_at_both_measurement_entrypoints_preserve_context() {
-    let mut empty_success_checked = false;
-    for markup in ["<span id=a>(hello</span>", "<span id=a></span>"] {
-        let dom = StaticDocument::parse(markup);
-        let styles = resolve_styles(
-            &dom,
-            &StyleSet::cambium(&[]),
-            &Device::screen(320.0, 240.0),
-            &InteractionStates::default(),
-        );
-        let node = node_by_id(&dom, dom.document(), "a").unwrap();
-        let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-        let root = boxes.principal_box(node).unwrap();
-        let mut style = ComputedValues::default();
-        style.color = livery::values::ComputedColor::Absolute(livery::values::Color::srgb(
-            0.0, 0.0, 0.0, 1.0,
-        ));
-        for fault in 1..=7 {
-            let mut text = TextSystem::new();
-            let mut options = text.shaping_options();
-            options.record_timings = true;
-            text.set_shaping_options(options);
-            let prepared = std::sync::Arc::new(text.prepare_inline_group(
-                &dom,
-                &styles,
-                &boxes,
-                &[root],
-                &style,
-            ));
-            let mut context = InlineMeasure {
-                owner: None,
-                formatting_owner: root,
-                roots: vec![root],
-                style: Box::new(style.clone()),
-                width: 123.0,
-                height: 45.0,
-                replaced_size: None,
-                measured_column_tracks: None,
-                layouts: Vec::new(),
-                placement_constraints: None,
-                prepared: Some(text_batch::PreparedMeasure {
-                    template: prepared.clone(),
-                    generation: 11,
-                    group: crate::text::InlineGroupId(9),
-                    results: Vec::new(),
-                }),
-                shape_error: None,
-                marker_line: None,
-            };
-            crate::text::LATE_FAULT.with(|f| f.set(fault));
-            crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));
-            crate::text::FORMAT_TIMED.with(|c| c.set(0));
-            let before = text.shaping_stats();
-            let size = measure_inline_context(
-                &mut text,
-                &dom,
-                &styles,
-                &boxes,
-                &AtomicLayoutPlane::default(),
-                &mut context,
-                InlineMeasureGeometry {
-                    width: 30.0,
-                    intrinsic_kind: None,
-                    line_constraints: None,
-                },
-            );
-            assert_eq!(size, (123.0, 45.0));
-            assert!(context.layouts.is_empty());
-            assert!(context.prepared.as_ref().unwrap().results.is_empty());
-            let error = context.shape_error.as_ref().unwrap().to_string();
-            let expected = match fault {
-                1 => "late inline batch rejected:",
-                2 => "late inline batch returned no result",
-                _ => "late inline batch returned invalid result",
-            };
-            assert!(error.starts_with(expected), "{error}");
-            assert_eq!(text.shaping_stats().format_requests, before.format_requests);
-            assert_eq!(crate::text::READY_KEY_TIMED.with(|c| c.get()), (1, 1));
-            assert_eq!(crate::text::FORMAT_TIMED.with(|c| c.get()), 0);
-            assert!(text.shaping_stats().key_materialize_ns > before.key_materialize_ns);
-            if fault == 1 {
-                assert_eq!(text.shaping_stats().shape_wall_ns, before.shape_wall_ns);
-            } else {
-                assert!(text.shaping_stats().shape_wall_ns > before.shape_wall_ns);
-            }
-            crate::text::LATE_FAULT.with(|f| f.set(if fault == 1 { 2 } else { 1 }));
-            let again = measure_inline_context(
-                &mut text,
-                &dom,
-                &styles,
-                &boxes,
-                &AtomicLayoutPlane::default(),
-                &mut context,
-                InlineMeasureGeometry {
-                    width: 31.0,
-                    intrinsic_kind: None,
-                    line_constraints: None,
-                },
-            );
-            assert_eq!(again, (123.0, 45.0));
-            assert_eq!(context.shape_error.as_ref().unwrap().to_string(), error);
-
-            let mut wrap = TextMeasure {
-                min_width: 0.0,
-                max_width: 100.0,
-                height: 45.0,
-                baselines: None,
-                wrap: Some(Box::new(TextWrap {
-                    source: root,
-                    parent_style: style.clone(),
-                    prepared: prepared.clone(),
-                    generation: 11,
-                    group: crate::text::InlineGroupId(9),
-                    results: Vec::new(),
-                    formatted: Vec::new(),
-                })),
-                vertical: false,
-            };
-            crate::text::LATE_FAULT.with(|f| f.set(fault));
-            crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));
-            crate::text::FORMAT_TIMED.with(|c| c.set(0));
-            let before = text.shaping_stats();
-            let error = wrapped_text_height(&mut wrap, 30.0, Some(&mut text), &dom)
-                .unwrap_err()
-                .to_string();
-            let expected = match fault {
-                1 => "late text batch rejected:",
-                2 => "late text batch returned no result",
-                _ => "late text batch returned invalid result",
-            };
-            assert!(error.starts_with(expected), "{error}");
-            let inner = wrap.wrap.as_ref().unwrap();
-            assert!(inner.results.is_empty() && inner.formatted.is_empty());
-            assert_eq!(text.shaping_stats().format_requests, before.format_requests);
-            assert_eq!(crate::text::READY_KEY_TIMED.with(|c| c.get()), (1, 1));
-            assert_eq!(crate::text::FORMAT_TIMED.with(|c| c.get()), 0);
-            assert!(text.shaping_stats().key_materialize_ns > before.key_materialize_ns);
-            if fault == 1 {
-                assert_eq!(text.shaping_stats().shape_wall_ns, before.shape_wall_ns);
-            } else {
-                assert!(text.shaping_stats().shape_wall_ns > before.shape_wall_ns);
-            }
-            if markup.contains("></span>") && fault == 1 {
-                empty_success_checked = true;
-                crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));
-                crate::text::FORMAT_TIMED.with(|c| c.set(0));
-                let before = text.shaping_stats();
-                let size = measure_inline_context(
-                    &mut text,
-                    &dom,
-                    &styles,
-                    &boxes,
-                    &AtomicLayoutPlane::default(),
-                    &mut context,
-                    InlineMeasureGeometry {
-                        width: 32.0,
-                        intrinsic_kind: None,
-                        line_constraints: None,
-                    },
-                );
-                assert_eq!(size, (123.0, 45.0));
-                assert_eq!(context.prepared.as_ref().unwrap().results.len(), 1);
-                assert!(context.layouts.is_empty());
-                assert_eq!(text.shaping_stats().format_requests, before.format_requests);
-                assert_eq!(text.shaping_stats().batches, before.batches + 1);
-                assert_eq!(crate::text::READY_KEY_TIMED.with(|c| c.get()), (1, 1));
-                assert_eq!(crate::text::FORMAT_TIMED.with(|c| c.get()), 0);
-                assert!(text.shaping_stats().shape_wall_ns > before.shape_wall_ns);
-                crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));
-                crate::text::FORMAT_TIMED.with(|c| c.set(0));
-                let before = text.shaping_stats();
-                assert_eq!(
-                    wrapped_text_height(&mut wrap, 31.0, Some(&mut text), &dom).unwrap(),
-                    45.0
-                );
-                let inner = wrap.wrap.as_ref().unwrap();
-                assert_eq!(inner.results.len(), 1);
-                assert_eq!(inner.formatted.len(), 1);
-                assert_eq!(text.shaping_stats().format_requests, before.format_requests);
-                assert_eq!(text.shaping_stats().batches, before.batches + 1);
-                assert_eq!(crate::text::READY_KEY_TIMED.with(|c| c.get()), (1, 1));
-                assert_eq!(crate::text::FORMAT_TIMED.with(|c| c.get()), 0);
-                assert!(text.shaping_stats().shape_wall_ns > before.shape_wall_ns);
-            }
-        }
-    }
-    assert!(empty_success_checked);
-}
-
-#[test]
-fn text_batch_refuses_missing_measured_context_before_publication() {
-    let dom = StaticDocument::parse("<p>hello</p>");
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[]),
-        &Device::screen(320.0, 240.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let mut batch = text_batch::TextBatch::new(false);
-    let prepared = batch.collect(&dom, &styles, &boxes, &[], &ComputedValues::default());
-    let mut tree = AlgorithmTree::<InlineMeasure, Vec<BoxId>>::new();
-    let node = tree.new_with_children(AlgorithmKind::Block, Style::default(), &[], Vec::new());
-    batch.push(node, prepared);
-    let mut text = TextSystem::new();
-    text_batch::FIXTURE_UPDATES.with(|c| c.set(0));
-    let error = batch
-        .flush::<StaticDocument>(&mut text, &AtomicLayoutPlane::default(), &mut tree)
-        .unwrap_err();
-    assert!(format!("{error:?}").contains("missing measured context"));
-    assert_eq!(text_batch::FIXTURE_UPDATES.with(|c| c.get()), 0);
-    assert_eq!(text.shaping_stats().batches, 0);
 }

@@ -54,7 +54,7 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
                     && !node.has_context
                     && !style.establishes_bfc
                     && !policy(self.source(id)).0);
-            pending.extend(node.children.iter().map(|child| (*child, passes)));
+            pending.extend(node.block_children().iter().map(|child| (*child, passes)));
             if passes && id != owner {
                 ancestors.push(id);
             }
@@ -76,6 +76,7 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
         let parent = self.nodes[id.index()].parent.expect("intervening block");
         let children = std::mem::take(&mut self.nodes[id.index()].children);
         let original = self.nodes[id.index()].block_style;
+        let lowered = self.nodes[id.index()].style.clone();
         let avoidance = self.nodes[id.index()].column_break_avoidance;
         let mut parts = Vec::new();
         let mut previous = None;
@@ -95,10 +96,19 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
                 start = end + 1;
                 continue;
             }
-            let style = slice_style(original, previous.is_some(), span.is_some(), clone_edges);
+            let ends = SliceEnds {
+                before: previous.is_some(),
+                after: span.is_some(),
+                clone_edges,
+            };
+            let style = ends.block_style(original);
+            let lowered = ends.lowered(original.flow, lowered.clone());
             let piece = if previous.is_none() {
-                self.nodes[id.index()].block_style = style;
-                self.nodes[id.index()].children = slice.to_vec();
+                let node = &mut self.nodes[id.index()];
+                node.block_style = style;
+                node.style = lowered;
+                node.children = slice.to_vec();
+                self.note_basis_use(id);
                 id
             } else {
                 for child in slice {
@@ -107,7 +117,7 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
                 self.new_with_children_and_block_style(
                     AlgorithmKind::Block,
                     style,
-                    self.nodes[id.index()].style.clone(),
+                    lowered,
                     slice,
                     self.source(id).clone(),
                 )
@@ -134,39 +144,87 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
             .position(|&child| child == id)
             .expect("attached ancestor");
         siblings.splice(index..=index, parts);
+        self.note_basis_use(parent);
     }
 }
 
-fn slice_style(mut style: BlockStyle, before: bool, after: bool, clone_edges: bool) -> BlockStyle {
-    let flow = style.flow;
-    let mut margin = flow.logical_sides(style.margin);
-    let mut padding = flow.logical_sides(style.padding);
-    let mut border = flow.logical_sides(style.border);
-    if before {
-        margin.block_start = FlowLengthAuto::ZERO;
-        if !clone_edges {
-            padding.block_start = FlowLength::ZERO;
-            border.block_start = 0.0;
+#[derive(Clone, Copy)]
+struct SliceEnds {
+    before: bool,
+    after: bool,
+    clone_edges: bool,
+}
+
+impl SliceEnds {
+    fn cut<T>(
+        self,
+        flow: FlowAxes,
+        sides: PhysicalSides<T>,
+        zero: T,
+        edges: bool,
+    ) -> PhysicalSides<T>
+    where
+        T: Copy,
+    {
+        let mut sides = flow.logical_sides(sides);
+        let cuts = !edges || !self.clone_edges;
+        if self.before && cuts {
+            sides.block_start = zero;
         }
+        if self.after && cuts {
+            sides.block_end = zero;
+        }
+        flow.physical_sides(sides)
     }
-    if after {
-        margin.block_end = FlowLengthAuto::ZERO;
-        if !clone_edges {
-            padding.block_end = FlowLength::ZERO;
-            border.block_end = 0.0;
+
+    fn block_style(self, mut style: BlockStyle) -> BlockStyle {
+        let flow = style.flow;
+        style.margin = self.cut(flow, style.margin, FlowLengthAuto::ZERO, false);
+        style.padding = self.cut(flow, style.padding, FlowLength::ZERO, true);
+        style.border = self.cut(flow, style.border, 0.0, true);
+        if self.after {
+            let (size, minimum, maximum) = if flow.is_horizontal() {
+                (
+                    &mut style.size.height,
+                    &mut style.min_size.height,
+                    &mut style.max_size.height,
+                )
+            } else {
+                (
+                    &mut style.size.width,
+                    &mut style.min_size.width,
+                    &mut style.max_size.width,
+                )
+            };
+            *size = BlockSizeValue::Auto;
+            *minimum = BlockSizeValue::Auto;
+            *maximum = BlockSizeValue::None;
         }
-        if flow.is_horizontal() {
-            style.size.height = BlockSizeValue::Auto;
-            style.min_size.height = BlockSizeValue::Auto;
-            style.max_size.height = BlockSizeValue::None;
-        } else {
-            style.size.width = BlockSizeValue::Auto;
-            style.min_size.width = BlockSizeValue::Auto;
-            style.max_size.width = BlockSizeValue::None;
-        }
+        style
     }
-    style.margin = flow.physical_sides(margin);
-    style.padding = flow.physical_sides(padding);
-    style.border = flow.physical_sides(border);
-    style
+
+    fn lowered(self, flow: FlowAxes, mut style: Style) -> Style {
+        let zero = taffy::LengthPercentage::length(0.0);
+        style.margin = to_taffy_rect(self.cut(
+            flow,
+            from_taffy_rect(style.margin),
+            taffy::LengthPercentageAuto::length(0.0),
+            false,
+        ));
+        style.padding = to_taffy_rect(self.cut(flow, from_taffy_rect(style.padding), zero, true));
+        style.border = to_taffy_rect(self.cut(flow, from_taffy_rect(style.border), zero, true));
+        if self.after {
+            let auto = taffy::LengthPercentageAuto::auto();
+            if flow.is_horizontal() {
+                style.size.height = taffy::Dimension::auto();
+                style.min_size.height = auto;
+                style.max_size.height = auto;
+            } else {
+                style.size.width = taffy::Dimension::auto();
+                style.min_size.width = auto;
+                style.max_size.width = auto;
+            }
+        }
+        style
+    }
 }

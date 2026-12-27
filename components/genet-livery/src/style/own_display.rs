@@ -21,7 +21,11 @@ pub(super) fn settle<D: LayoutDom>(
     }
     let shown = match name {
         "button" => whole(own, Display::FlowRoot),
-        "input" | "meter" | "progress" | "select" | "textarea" => whole(own, Display::InlineBlock),
+        "input" | "meter" | "progress" | "select" | "textarea" => match own {
+            Display::Flex | Display::Grid => Display::FlowRoot,
+            Display::InlineGrid => Display::InlineBlock,
+            _ => whole(own, Display::InlineBlock),
+        },
         _ => own,
     };
     (shown, (shown != own).then_some(own))

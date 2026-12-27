@@ -8,21 +8,97 @@ use livery::values::{
 };
 use parley::fontique::Attributes;
 use parley::setting::Tag;
-use parley::{AllowedSynthesis, FontVariation, FontWidth, StyleSynthesis};
+use parley::{AllowedSynthesis, FontVariation, FontVariations, FontWidth, StyleSynthesis};
 
 use std::collections::BTreeMap;
 
-use super::prepared::{Property, PropertyRef};
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct FontKey(Vec<Property>);
+pub(crate) struct FontKey {
+    size: u32,
+    family: CssFontFamily,
+    weight: u32,
+    slant: Slant,
+    width: u32,
+    synthesis: AllowedSynthesis,
+    optical_sizing: bool,
+    variations: Vec<([u8; 4], u32)>,
+    language_system: Option<[u8; 4]>,
+}
 
 impl FontKey {
     pub(crate) fn of(style: &ComputedValues) -> Self {
-        let mut properties = Vec::with_capacity(9);
-        visit(style, |property| properties.push(property.owned()));
-        Self(properties)
+        Self {
+            size: crate::paint::used_font_size(style).to_bits(),
+            family: style.font_family.clone(),
+            weight: style.font_weight.value(400.0).to_bits(),
+            slant: Slant::of(style.font_style),
+            width: style.font_width.fraction().to_bits(),
+            synthesis: synthesis(style),
+            optical_sizing: style.font_optical_sizing == FontOpticalSizing::Auto,
+            variations: style
+                .font_variation_settings
+                .settings()
+                .iter()
+                .map(|setting| (setting.tag, setting.value.to_bits()))
+                .collect(),
+            language_system: style.font_language_override.system().map(language_tag),
+        }
+    }
+
+    pub(super) fn properties(&self) -> [StyleProperty<'_, ()>; 9] {
+        [
+            StyleProperty::FontSize(self.size()),
+            StyleProperty::FontFamily(self.family()),
+            StyleProperty::FontWeight(self.weight()),
+            StyleProperty::FontStyle(self.slant.parley()),
+            StyleProperty::FontWidth(self.width()),
+            StyleProperty::FontSynthesis(self.synthesis),
+            StyleProperty::FontOpticalSizing(self.optical_sizing),
+            StyleProperty::FontVariations(FontVariations::List(self.variations().collect())),
+            StyleProperty::FontLanguageSystem(self.language_system.map(Tag::from_bytes)),
+        ]
+    }
+
+    pub(super) fn first_available(&self, fonts: &mut FontSet) -> Option<FontMetrics> {
+        let attributes = Attributes {
+            width: self.width(),
+            style: self.slant.parley(),
+            weight: self.weight(),
+            synthesis: self.synthesis,
+            optical_size: self.optical_sizing.then_some(self.size()),
+        };
+        let variations = self.variations().collect::<Vec<_>>();
+        fonts.first_available(&self.family(), attributes, self.size(), &variations)
+    }
+
+    fn size(&self) -> f32 {
+        f32::from_bits(self.size)
+    }
+
+    fn weight(&self) -> FontWeight {
+        FontWeight::new(f32::from_bits(self.weight))
+    }
+
+    fn width(&self) -> FontWidth {
+        FontWidth::from_ratio(f32::from_bits(self.width))
+    }
+
+    fn family(&self) -> FontFamily<'_> {
+        match &self.family {
+            CssFontFamily::UserAgentDefault => FontFamily::from(GenericFamily::SansSerif),
+            CssFontFamily::SystemUi => FontFamily::from(GenericFamily::SystemUi),
+            CssFontFamily::Named(name) | CssFontFamily::List(name) => {
+                FontFamily::Source(Cow::Borrowed(name))
+            },
+        }
+    }
+
+    fn variations(&self) -> impl Iterator<Item = FontVariation> {
+        self.variations
+            .iter()
+            .map(|(tag, value)| FontVariation::new(Tag::from_bytes(*tag), f32::from_bits(*value)))
     }
 }
 
@@ -48,55 +124,6 @@ impl Slant {
             Self::Italic => FontStyle::Italic,
             Self::Oblique(angle) => FontStyle::Oblique(Some(f32::from_bits(angle))),
         }
-    }
-}
-
-pub(super) fn visit<'a>(style: &'a ComputedValues, mut visit: impl FnMut(PropertyRef<'a>)) {
-    let size = crate::paint::used_font_size(style);
-    let weight = style.font_weight.value(400.0);
-    let language_system = style.font_language_override.system().map(language_tag);
-    visit(PropertyRef::Value(Property::Size(size.to_bits())));
-    visit(PropertyRef::Family(&style.font_family));
-    visit(PropertyRef::Value(Property::Weight(weight.to_bits())));
-    visit(PropertyRef::Value(Property::Style(Slant::of(
-        style.font_style,
-    ))));
-    visit(PropertyRef::Value(Property::Width(
-        style.font_width.fraction().to_bits(),
-    )));
-    visit(PropertyRef::Value(Property::Synthesis(synthesis(style))));
-    visit(PropertyRef::Value(Property::OpticalSizing(
-        style.font_optical_sizing == FontOpticalSizing::Auto,
-    )));
-    visit(PropertyRef::Variations(
-        style.font_variation_settings.settings(),
-    ));
-    visit(PropertyRef::Value(Property::LanguageSystem(
-        language_system,
-    )));
-}
-
-pub(super) fn first_available(fonts: &mut FontSet, style: &ComputedValues) -> Option<FontMetrics> {
-    let size = crate::paint::used_font_size(style);
-    let attributes = Attributes {
-        width: FontWidth::from_ratio(style.font_width.fraction()),
-        style: Slant::of(style.font_style).parley(),
-        weight: FontWeight::new(style.font_weight.value(400.0)),
-        synthesis: synthesis(style),
-        optical_size: (style.font_optical_sizing == FontOpticalSizing::Auto).then_some(size),
-    };
-    let variations = style.font_variation_settings.settings().iter();
-    let variations = variations.map(variation).collect::<Vec<_>>();
-    fonts.first_available(&family(style), attributes, size, &variations)
-}
-
-fn family(style: &ComputedValues) -> FontFamily<'_> {
-    match &style.font_family {
-        CssFontFamily::UserAgentDefault => FontFamily::from(GenericFamily::SansSerif),
-        CssFontFamily::SystemUi => FontFamily::from(GenericFamily::SystemUi),
-        CssFontFamily::Named(name) | CssFontFamily::List(name) => {
-            FontFamily::Source(Cow::Borrowed(name))
-        },
     }
 }
 

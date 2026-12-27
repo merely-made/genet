@@ -1,0 +1,213 @@
+css: body { font: 10px/10px a }
+== width 10, min-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 30 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="width: 10px; min-width: min-content">xxx xx</div><div class=b>x</div></div>
+== width 10, min-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 10
+.box a 8 8 60 10
+.box b 58 8 100 10
+.text 8 8 30 10 | 48 8 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="width: 10px; min-width: max-content">xxx xx</div><div class=b>x</div></div>
+== width 200, max-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 30 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="width: 200px; max-width: min-content">xxx xx</div><div class=b>x</div></div>
+== width 200, max-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 10
+.box a 8 8 60 10
+.box b 58 8 100 10
+.text 8 8 30 10 | 48 8 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="width: 200px; max-width: max-content">xxx xx</div><div class=b>x</div></div>
+== width 200, max-width fit-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 50 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="width: 200px; max-width: fit-content">xxx xx</div><div class=b>x</div></div>
+== stretched, max-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 50 20
+.box b 58 8 30 20
+.text 8 8 10 10
+.text 58 8 30 10 | 58 18 20 10
+<div class=g><div class=a>x</div><div class=b style="max-width: min-content">xxx xx</div></div>
+== stretched, min-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 10
+.box a 8 8 70 10
+.box b 58 8 100 10
+.text 8 8 30 10 | 48 8 30 10
+.text 58 8 10 10
+<div class=g><div class=a style="min-width: max-content">xxx xxx</div><div class=b>x</div></div>
+== auto columns, max-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 40 20
+.box a 8 8 30 20
+.box b 38 8 10 20
+.text 8 8 30 10 | 8 18 20 10
+.text 38 8 10 10
+<div class=g style="grid-template-columns: auto auto; width: max-content"><div class=a style="max-width: min-content">xxx xx</div><div class=b>x</div></div>
+== auto columns, min-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 70 10
+.box a 8 8 60 10
+.box b 68 8 10 10
+.text 8 8 30 10 | 48 8 20 10
+.text 68 8 10 10
+<div class=g style="grid-template-columns: auto auto; width: min-content"><div class=a style="min-width: max-content">xxx xx</div><div class=b>x</div></div>
+== auto columns, width 10, min-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 70 10
+.box a 8 8 60 10
+.box b 68 8 10 10
+.text 8 8 30 10 | 48 8 20 10
+.text 68 8 10 10
+<div class=g style="grid-template-columns: auto auto; width: min-content"><div class=a style="width: 10px; min-width: max-content">xxx xx</div><div class=b>x</div></div>
+== height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 50 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== height 50, max-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 20
+.box a 8 8 50 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="height: 50px; max-height: min-content">xxx xx</div><div class=b>x</div></div>
+== height 50, max-height fit-content, stretched neighbour
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 70
+.box a 8 8 50 20
+.box b 58 8 100 70
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="max-height: fit-content">xxx xx</div><div class=b style="height: 70px">x</div></div>
+== vertical item, height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 30
+.box a 8 8 50 30
+.box b 58 8 100 30
+.text 8 8 10 10 | 8 18 10 10 | 8 28 10 10 | 18 8 10 10 | 18 18 10 10
+.text 58 8 10 10
+<div class=g><div class=a style="writing-mode: vertical-lr; height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== vertical item, height 100, max-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 30
+.box a 8 8 50 30
+.box b 58 8 100 30
+.text 8 8 10 10 | 8 18 10 10 | 8 28 10 10 | 18 8 10 10 | 18 18 10 10
+.text 58 8 10 10
+<div class=g><div class=a style="writing-mode: vertical-lr; height: 100px; max-height: min-content">xxx xx</div><div class=b>x</div></div>
+== ratio, height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 30
+.box a 8 8 30 30
+.box b 58 8 100 30
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class=a style="aspect-ratio: 1; height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== ratio, width 100, max-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 40
+.box a 8 8 40 40
+.box b 58 8 100 40
+.text 58 8 10 10
+<div class=g><div class=a style="aspect-ratio: 1; width: 40px; height: 100px; max-height: min-content"></div><div class=b>x</div></div>
+== ratio, height 40, width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 40
+.box a 8 8 40 40
+.box b 58 8 100 40
+.text 58 8 10 10
+<div class=g><div class=a style="aspect-ratio: 1; height: 40px; width: min-content"></div><div class=b>x</div></div>
+== ratio, height 40, max-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 40
+.box a 8 8 40 40
+.box b 58 8 100 40
+.text 58 8 10 10
+<div class=g><div class=a style="aspect-ratio: 1; height: 40px; width: 100px; max-width: min-content"></div><div class=b>x</div></div>
+== ratio, height 40, min-width max-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px }
+.box g 8 8 200 40
+.box a 8 8 40 40
+.box b 58 8 100 40
+.text 58 8 10 10
+<div class=g><div class=a style="aspect-ratio: 1; height: 40px; width: 10px; min-width: max-content"></div><div class=b>x</div></div>
+== flex row, plain item, height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 20
+.box a 8 8 40 20
+.box b 48 8 10 20
+.text 8 8 30 10 | 8 18 20 10
+.text 48 8 10 10
+<div class=g style="display: flex; width: 50px"><div class=a style="height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== flex row, plain item, height 50, max-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 20
+.box a 8 8 40 20
+.box b 48 8 10 20
+.text 8 8 30 10 | 8 18 20 10
+.text 48 8 10 10
+<div class=g style="display: flex; width: 50px"><div class=a style="height: 50px; max-height: min-content">xxx xx</div><div class=b>x</div></div>
+== flex row, plain item, height 50, max-height min-content, end
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 20
+.box a 8 8 40 20
+.box b 48 18 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 48 18 10 10
+<div class=g style="display: flex; width: 50px; align-items: end"><div class=a style="height: 50px; max-height: min-content">xxx xx</div><div class=b>x</div></div>
+== flex row, plain item, automatic, max-height min-content, high neighbour
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 60
+.box a 8 8 40 20
+.box b 48 8 10 60
+.text 8 8 30 10 | 8 18 20 10
+.text 48 8 10 10
+<div class=g style="display: flex; width: 50px"><div class=a style="max-height: min-content">xxx xx</div><div class=b style="height: 60px">x</div></div>
+== flex row, plain item, automatic, min-height max-content, fixed container
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 10
+.box a 8 8 40 20
+.box b 48 8 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 48 8 10 10
+<div class=g style="display: flex; width: 50px; height: 10px"><div class=a style="min-height: max-content">xxx xx</div><div class=b>x</div></div>
+== flex row wraps, height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 50 30
+.box a 8 8 50 20
+.box b 8 28 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 8 28 10 10
+<div class=g style="display: flex; width: 50px; flex-wrap: wrap"><div class=a style="height: 5px; min-height: min-content; width: 50px">xxx xx</div><div class=b>x</div></div>
+== vertical flex column, width 5, min-width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 20 50
+.box a 8 8 20 40
+.box b 8 48 20 10
+.text 8 8 10 10 | 8 18 10 10 | 8 28 10 10 | 18 8 10 10 | 18 18 10 10
+.text 8 48 10 10
+<div class=g style="writing-mode: vertical-lr; display: flex; flex-direction: row; height: 50px; width: auto"><div class=a style="width: 5px; min-width: min-content">xxx xx</div><div class=b>x</div></div>

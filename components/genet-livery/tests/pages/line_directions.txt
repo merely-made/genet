@@ -1,0 +1,174 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .P { padding: 0 15px 0 5px } .R { direction: rtl } .T { direction: ltr } .I { display: inline-block; width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px }
+== rtl span in ltr, one line
+.box b 30 0 50 10
+.text 0 0 20 10
+.text 35 0 30 10
+.text 90 0 20 10
+<div>xx <b class="b P R">xxx</b> xx</div>
+== rtl span in ltr, two lines
+.box b 0 0 45 20
+.text 0 0 30 10 | 5 10 30 10
+<div style="width: 60px"><b class="b P R">xxx xxx</b></div>
+== rtl span in ltr, three lines
+.box b 0 0 45 30
+.text 0 0 30 10 | 0 10 30 10 | 5 20 30 10
+<div style="width: 60px"><b class="b P R">xxx xxx xxx</b></div>
+== inherited in rtl, one line
+.box b 120 0 50 10
+.text 90 0 20 10
+.text 125 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b P">xxx</b> xx</div>
+== inherited in rtl, two lines
+.box b 15 0 45 20
+.text 15 0 30 10 | 30 10 30 10
+<div class="R" style="width: 60px"><b class="b P">xxx xxx</b></div>
+== ltr span in rtl, one line
+.box b 120 0 50 10
+.text 90 0 20 10
+.text 125 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b P T">xxx</b> xx</div>
+== ltr span in rtl, two lines
+.box b 15 0 45 20
+.text 30 0 30 10 | 15 10 30 10
+<div class="R" style="width: 60px"><b class="b P T">xxx xxx</b></div>
+== overridden text in a span in ltr
+.box b 30 0 80 10
+.text 0 0 20 10
+.text 85 0 10 10 | 75 0 10 10 | 65 0 10 10 | 45 0 10 10 | 35 0 10 10
+.text 120 0 20 10
+<div>xx <b class="b P">&#x202E;xxx xx&#x202C;</b> xx</div>
+== a span over the end of overridden text
+.box b 30 0 100 10
+.text 0 0 20 10 | 85 0 10 10 | 75 0 10 10 | 65 0 10 10
+.text 45 0 10 10 | 35 0 10 10 | 105 0 10 10
+.text 140 0 40 10
+<div>xx &#x202E;xxx <b class="b P">xx&#x202C; x</b> xxxx</div>
+== a span over the start of overridden text
+.box b 30 0 100 10
+.text 0 0 20 10
+.text 35 0 10 10 | 105 0 10 10 | 95 0 10 10 | 85 0 10 10
+.text 65 0 10 10 | 55 0 10 10 | 140 0 40 10
+<div>xx <b class="b P">x &#x202E;xxx</b> xx&#x202C; xxxx</div>
+== a rtl span over the end of overridden text
+.box b 30 0 100 10
+.text 0 0 20 10 | 85 0 10 10 | 75 0 10 10 | 65 0 10 10
+.text 45 0 10 10 | 35 0 10 10 | 105 0 10 10
+.text 140 0 40 10
+<div>xx &#x202E;xxx <b class="b P R">xx&#x202C; x</b> xxxx</div>
+== nested in rtl
+.box b 90 0 80 10
+.box i 105 0 50 10
+.text 60 0 20 10
+.text 95 0 10 10
+.text 110 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b P">x<i class="i P">xxx</i></b> xx</div>
+== nested with a ltr outer
+.box b 90 0 80 10
+.box i 105 0 50 10
+.text 60 0 20 10
+.text 95 0 10 10
+.text 110 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b P T">x<i class="i P R">xxx</i></b> xx</div>
+== empty in rtl between words
+.box b 150 0 20 10
+.text 120 0 20 10
+.text 170 0 30 10
+<div class="R">xx <b class="b P"></b> xxx</div>
+== empty in overridden text
+.box b 50 0 20 10
+.text 0 0 10 10 | 80 0 10 10 | 70 0 10 10
+.text 40 0 10 10 | 30 0 10 10 | 20 0 10 10 | 100 0 10 10
+<div>x &#x202E;xx<b class="b P"></b>xxx&#x202C; x</div>
+== empty after overridden text
+.box b 50 0 20 10
+.text 0 0 10 10 | 40 0 10 10 | 30 0 10 10 | 20 0 10 10
+.text 80 0 10 10
+<div>x &#x202E;xxx&#x202C;<b class="b P"></b> x</div>
+== empty before overridden text
+.box b 50 0 20 10
+.text 0 0 10 10
+.text 40 0 10 10 | 30 0 10 10 | 20 0 10 10 | 80 0 10 10
+<div>x <b class="b P"></b>&#x202E;xxx&#x202C; x</div>
+== empty without edges after overridden text
+.box b 50 0 0 10
+.text 0 0 10 10 | 40 0 10 10 | 30 0 10 10 | 20 0 10 10
+.text 60 0 10 10
+<div>x &#x202E;xxx&#x202C;<b class="b"></b> x</div>
+== inline-block in overridden text
+.box i 50 0 20 10
+.text 0 2 10 10 | 80 2 10 10 | 70 2 10 10
+.text 40 2 10 10 | 30 2 10 10 | 20 2 10 10 | 100 2 10 10
+<div>x &#x202E;xx<i class="i I"></i>xxx&#x202C; x</div>
+== inline-block between digits in rtl
+.box i 160 0 20 10
+.text 180 2 20 10
+.text 130 2 30 10
+<div class="R">11<i class="i I"></i>222</div>
+== two inline-blocks in rtl
+.box i 180 0 20 10
+.box j 150 0 30 10
+<div class="R"><i class="i I"></i><i class="j I" style="width: 30px"></i></div>
+== inline-blocks in a span in rtl
+.box i 165 0 20 10
+.box j 135 0 30 10
+.box b 130 2 70 10
+<div class="R"><b class="b P"><i class="i I"></i><i class="j I" style="width: 30px"></i></b></div>
+== margins in rtl
+.box b 125 0 30 10
+.text 90 0 20 10
+.text 125 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b" style="margin-left: 5px; margin-right: 15px">xxx</b> xx</div>
+== margins and padding in rtl
+.box b 113 0 50 10
+.text 80 0 20 10
+.text 118 0 30 10
+.text 180 0 20 10
+<div class="R">xx <b class="b P" style="margin-left: 3px; margin-right: 7px">xxx</b> xx</div>
+== trailing space before the closing edge in rtl
+.box b 10 0 50 10
+.text 15 0 30 10
+.text 30 10 30 10
+<div class="R" style="width: 60px"><b class="b P">xxx </b>xxx</div>
+== overridden text over two lines
+.box b 0 10 50 10
+.text 20 0 10 10 | 10 0 10 10 | 0 0 10 10
+.text 25 10 10 10 | 15 10 10 10 | 5 10 10 10
+.text 10 20 10 10 | 0 20 10 10
+<div style="width: 60px">&#x202E;xxx <b class="b P">xxx</b> xx&#x202C;</div>
+== overridden text in a span over two lines
+.box b 0 0 45 20
+.text 25 0 10 10 | 15 0 10 10 | 5 0 10 10 | 20 10 10 10 | 10 10 10 10 | 0 10 10 10
+<div style="width: 60px"><b class="b P">&#x202E;xxx xxx&#x202C;</b></div>
+== a rtl span with overridden text over two lines
+.box b 0 0 45 20
+.text 20 0 10 10 | 10 0 10 10 | 0 0 10 10 | 25 10 10 10 | 15 10 10 10 | 5 10 10 10
+<div style="width: 60px"><b class="b P R">&#x202E;xxx xxx&#x202C;</b></div>
+== abs in rtl
+.differs the static position of a box in the middle of a line
+.box i 170 0 5 5
+.text 140 0 30 10
+.text 180 0 20 10
+<div class="R">xxx<i class="i A"></i> xx</div>
+== abs at the end in rtl
+.differs the static position of a box in the middle of a line
+.box i 165 0 5 5
+.text 170 0 30 10
+<div class="R">xxx<i class="i A"></i></div>
+== abs in overridden text
+.differs the static position of a box in the middle of a line
+.box i 45 0 5 5
+.text 0 0 10 10 | 60 0 10 10 | 50 0 10 10
+.text 40 0 10 10 | 30 0 10 10 | 20 0 10 10 | 80 0 10 10
+<div>x &#x202E;xx<i class="i A"></i>xxx&#x202C; x</div>
+== empty span at the end in rtl
+.box b 150 0 20 10
+.text 170 0 30 10
+<div class="R">xxx<b class="b P"></b></div>
+== empty span alone in rtl
+.box b 180 0 20 10
+<div class="R"><b class="b P"></b></div>

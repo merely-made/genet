@@ -1,0 +1,433 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .t { display: table; border-spacing: 0; table-layout: fixed } .r { display: table-row } .r > * { display: table-cell; padding: 0 }
+== auto then 30: fit-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== auto then 30: min-content
+.box t 0 0 30 20
+.box a 0 0 0 20
+.box b 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 0 0 20 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== auto then 30: max-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== auto then 30: stretch
+.box t 0 0 300 10
+.box a 0 0 270 10
+.box b 270 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 270 0 20 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== auto then 30: auto
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== auto then 30: fit-content(100px)
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== wide second row: fit-content
+.box t 0 0 40 30
+.box a 0 0 10 10
+.box b 10 0 30 10
+.text 0 0 10 10
+.text 10 0 20 10
+.text 0 10 40 10 | 0 20 40 10
+.text 10 10 60 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== wide second row: min-content
+.box t 0 0 30 30
+.box a 0 0 0 10
+.box b 0 0 30 10
+.text 0 0 10 10
+.text 0 0 20 10
+.text 0 10 40 10 | 0 20 40 10
+.text 0 10 60 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== wide second row: max-content
+.box t 0 0 150 20
+.box a 0 0 90 10
+.box b 90 0 60 10
+.text 0 0 10 10
+.text 90 0 20 10
+.text 0 10 40 10 | 50 10 40 10
+.text 90 10 60 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== wide second row: stretch
+.box t 0 0 300 20
+.box a 0 0 270 10
+.box b 270 0 30 10
+.text 0 0 10 10
+.text 270 0 20 10
+.text 0 10 40 10 | 50 10 40 10
+.text 270 10 60 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== wide second row: auto
+.box t 0 0 150 20
+.box a 0 0 90 10
+.box b 90 0 60 10
+.text 0 0 10 10
+.text 90 0 20 10
+.text 0 10 40 10 | 50 10 40 10
+.text 90 10 60 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== wide second row: fit-content(100px)
+.differs WPT's fixed-layout-2 has fixed tables with every width but auto and max-content
+.box t 0 0 150 20
+.box a 0 0 90 10
+.box b 90 0 60 10
+.text 0 0 10 10
+.text 90 0 20 10
+.text 0 10 40 10 | 50 10 40 10
+.text 90 10 60 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== 50 with wide content: fit-content
+.box t 0 0 130 10
+.box a 0 0 50 10
+.box b 50 0 80 10
+.text 0 0 80 10
+.text 50 0 40 10 | 100 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== 50 with wide content: min-content
+.box t 0 0 50 20
+.box a 0 0 50 20
+.box b 50 0 0 20
+.text 0 0 80 10
+.text 50 0 40 10 | 50 10 30 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== 50 with wide content: max-content
+.box t 0 0 160 10
+.box a 0 0 80 10
+.box b 80 0 80 10
+.text 0 0 80 10
+.text 80 0 40 10 | 130 0 30 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== 50 with wide content: stretch
+.box t 0 0 300 10
+.box a 0 0 50 10
+.box b 50 0 250 10
+.text 0 0 80 10
+.text 50 0 40 10 | 100 0 30 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== 50 with wide content: auto
+.box t 0 0 160 10
+.box a 0 0 80 10
+.box b 80 0 80 10
+.text 0 0 80 10
+.text 80 0 40 10 | 130 0 30 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== 50 with wide content: fit-content(100px)
+.differs WPT's fixed-layout-2 has fixed tables with every width but auto and max-content
+.box t 0 0 160 10
+.box a 0 0 80 10
+.box b 80 0 80 10
+.text 0 0 80 10
+.text 80 0 40 10 | 130 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="width: 50px">xxxxxxxx</div><div class=b style="">yyyy yyy</div></div></div></div>
+== percentage: fit-content
+.box t 0 0 60 10
+.box a 0 0 30 10
+.box b 30 0 30 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage: min-content
+.box t 0 0 30 10
+.box a 0 0 0 10
+.box b 0 0 30 10
+.text 0 0 20 10
+.text 0 0 20 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage: max-content
+.box t 0 0 50 10
+.box a 0 0 25 10
+.box b 25 0 25 10
+.text 0 0 20 10
+.text 25 0 20 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage: stretch
+.box t 0 0 300 10
+.box a 0 0 150 10
+.box b 150 0 150 10
+.text 0 0 20 10
+.text 150 0 20 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage: auto
+.box t 0 0 60 10
+.box a 0 0 30 10
+.box b 30 0 30 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage: fit-content(100px)
+.box t 0 0 60 10
+.box a 0 0 30 10
+.box b 30 0 30 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="width: 50%">xx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== all auto: fit-content
+.box t 0 0 80 20
+.box a 0 0 40 20
+.box b 40 0 40 20
+.text 0 0 20 10 | 0 10 20 10
+.text 40 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== all auto: min-content
+.box t 0 0 0 20
+.box a 0 0 0 20
+.box b 0 0 0 20
+.text 0 0 20 10 | 0 10 20 10
+.text 0 0 30 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== all auto: max-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== all auto: stretch
+.box t 0 0 300 10
+.box a 0 0 150 10
+.box b 150 0 150 10
+.text 0 0 20 10 | 30 0 20 10
+.text 150 0 30 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== all auto: auto
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== all auto: fit-content(100px)
+.differs WPT's fixed-layout-2 has fixed tables with every width but auto and max-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== padding: fit-content
+.box t 0 0 100 10
+.box a 0 0 60 10
+.box b 60 0 40 10
+.text 5 0 20 10 | 35 0 20 10
+.text 65 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== padding: min-content
+.box t 0 0 40 20
+.box a 0 0 0 20
+.box b 0 0 40 20
+.text 5 0 20 10 | 5 10 20 10
+.text 5 0 30 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== padding: max-content
+.box t 0 0 100 10
+.box a 0 0 60 10
+.box b 60 0 40 10
+.text 5 0 20 10 | 35 0 20 10
+.text 65 0 30 10
+<div style="width: 300px"><div class=t style="width: max-content"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== padding: stretch
+.box t 0 0 300 10
+.box a 0 0 260 10
+.box b 260 0 40 10
+.text 5 0 20 10 | 35 0 20 10
+.text 265 0 30 10
+<div style="width: 300px"><div class=t style="width: stretch"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== padding: auto
+.box t 0 0 100 10
+.box a 0 0 60 10
+.box b 60 0 40 10
+.text 5 0 20 10 | 35 0 20 10
+.text 65 0 30 10
+<div style="width: 300px"><div class=t style="width: auto"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== padding: fit-content(100px)
+.box t 0 0 100 10
+.box a 0 0 60 10
+.box b 60 0 40 10
+.text 5 0 20 10 | 35 0 20 10
+.text 65 0 30 10
+<div style="width: 300px"><div class=t style="width: fit-content(100px)"><div class=r><div class=a style="padding: 0 5px">xx xx</div><div class=b style="width: 30px; padding: 0 5px">zzz</div></div></div></div>
+== narrow: auto then 30: fit-content
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 20 10
+<div style="width: 50px"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== narrow: wide second row: fit-content
+.box t 0 0 40 30
+.box a 0 0 10 10
+.box b 10 0 30 10
+.text 0 0 10 10
+.text 10 0 20 10
+.text 0 10 40 10 | 0 20 40 10
+.text 10 10 60 10
+<div style="width: 50px"><div class=t style="width: fit-content"><div class=r><div class=a style="">x</div><div class=b style="width: 30px">zz</div></div><div class=r><div class=c style="">xxxx yyyy</div><div class=d style="">zzzzzz</div></div></div></div>
+== narrow: all auto: fit-content
+.box t 0 0 50 20
+.box a 0 0 25 20
+.box b 25 0 25 20
+.text 0 0 20 10 | 0 10 20 10
+.text 25 0 30 10
+<div style="width: 50px"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== zero: all auto: fit-content
+.box t 0 0 0 20
+.box a 0 0 0 20
+.box b 0 0 0 20
+.text 0 0 20 10 | 0 10 20 10
+.text 0 0 30 10
+<div style="width: 0"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx xx</div><div class=b style="">zzz</div></div></div></div>
+== zero: auto then 30: fit-content
+.box t 0 0 30 20
+.box a 0 0 0 20
+.box b 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 0 0 20 10
+<div style="width: 0"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== float: auto then 30: fit-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="float: left"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== float: auto then 30: min-content
+.box t 0 0 30 20
+.box a 0 0 0 20
+.box b 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 0 0 20 10
+<div style="float: left"><div class=t style="width: min-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage with wide content: fit-content
+.box t 0 0 200 10
+.box a 0 0 100 10
+.box b 100 0 100 10
+.text 0 0 100 10
+.text 100 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="width: 50%">xxxxxxxxxx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage alone: fit-content
+.box t 0 0 200 10
+.box a 0 0 100 10
+.box b 100 0 100 10
+.text 0 0 100 10
+.text 100 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="width: 50%">xxxxxxxxxx</div><div class=b style="">zz</div></div></div></div>
+== limits: fit-content
+.differs the least width of a cell counts in a fixed table
+.box t 0 0 40 10
+.box a 0 0 20 10
+.box b 20 0 20 10
+.text 0 0 100 10
+.text 20 0 20 10
+<div style="width: 300px"><div class=t style="width: fit-content"><div class=r><div class=a style="max-width: 20px">xxxxxxxxxx</div><div class=b style="min-width: 40px">zz</div></div></div></div>
+== percentage with wide content: min-content
+.box t 0 0 30 10
+.box a 0 0 0 10
+.box b 0 0 30 10
+.text 0 0 100 10
+.text 0 0 20 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="width: 50%">xxxxxxxxxx</div><div class=b style="width: 30px">zz</div></div></div></div>
+== percentage alone: min-content
+.box t 0 0 0 10
+.box a 0 0 0 10
+.box b 0 0 0 10
+.text 0 0 100 10
+.text 0 0 20 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="width: 50%">xxxxxxxxxx</div><div class=b style="">zz</div></div></div></div>
+== limits: min-content
+.box t 0 0 0 10
+.box a 0 0 0 10
+.box b 0 0 0 10
+.text 0 0 100 10
+.text 0 0 20 10
+<div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="max-width: 20px">xxxxxxxxxx</div><div class=b style="min-width: 40px">zz</div></div></div></div>
+== float with content: stretch
+.differs tables are sized before their container
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="float: left"><div class=t style="width: stretch"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== float with content: 200px
+.box t 0 0 200 10
+.box a 0 0 170 10
+.box b 170 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 170 0 20 10
+<div style="float: left"><div class=t style="width: 200px"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== float with content: 50%
+.box t 0 0 400 10
+.box a 0 0 370 10
+.box b 370 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 370 0 20 10
+<div style="float: left"><div class=t style="width: 50%"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== float with content: fit-content
+.box t 0 0 80 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 20 10
+<div style="float: left"><div class=t style="width: fit-content"><div class=r><div class=a style="">xx yy</div><div class=b style="width: 30px">zz</div></div></div></div>
+== spanning: fit-content
+.box t 0 0 110 22
+.box a 0 0 80 10
+.box b 80 0 30 10
+.box c 0 10 40 12
+.text 0 0 80 10
+.text 80 0 10 10
+.text 0 11 10 10
+.text 41 11 10 10
+.text 81 11 10 10
+<div style="width: 300px"><table class="t" style="table-layout: fixed; border-spacing: 0; width: fit-content"><tr><td class=a colspan=2 style="padding: 0">xxxxxxxx<td class=b style="padding: 0; width: 30px">z<tr><td class=c style="padding: 0">y<td>y<td>y</table></div>
+== a column with a width: fit-content
+.box t 0 0 80 22
+.box a 0 0 40 10
+.box b 40 0 40 10
+.box c 0 10 40 12
+.text 0 0 40 10
+.text 40 0 60 10
+.text 0 11 100 10
+.text 41 11 10 10
+<div style="width: 300px"><table class="t" style="table-layout: fixed; border-spacing: 0; width: fit-content"><col><col style="width: 40px"><tr><td class=a style="padding: 0">xxxx<td class=b style="padding: 0">zzzzzz<tr><td class=c style="padding: 0">yyyyyyyyyy<td>y</table></div>
+== spanning: min-content
+.box t 0 0 30 22
+.box a 0 0 0 10
+.box b 0 0 30 10
+.box c 0 10 0 12
+.text 0 0 80 10
+.text 0 0 10 10
+.text 0 11 10 10
+.text 1 11 10 10
+.text 1 11 10 10
+<div style="width: 300px"><table class="t" style="table-layout: fixed; border-spacing: 0; width: min-content"><tr><td class=a colspan=2 style="padding: 0">xxxxxxxx<td class=b style="padding: 0; width: 30px">z<tr><td class=c style="padding: 0">y<td>y<td>y</table></div>
+== a column with a width: min-content
+.box t 0 0 40 22
+.box a 0 0 0 10
+.box b 0 0 40 10
+.box c 0 10 0 12
+.text 0 0 40 10
+.text 0 0 60 10
+.text 0 11 100 10
+.text 1 11 10 10
+<div style="width: 300px"><table class="t" style="table-layout: fixed; border-spacing: 0; width: min-content"><col><col style="width: 40px"><tr><td class=a style="padding: 0">xxxx<td class=b style="padding: 0">zzzzzz<tr><td class=c style="padding: 0">yyyyyyyyyy<td>y</table></div>

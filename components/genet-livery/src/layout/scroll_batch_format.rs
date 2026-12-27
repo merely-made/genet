@@ -30,26 +30,8 @@ where
     if !(width.is_finite() && height.is_finite() && width >= 0.0 && height >= 0.0) {
         return Ok(None);
     }
-    let atomic = AtomicLayoutPlane::default();
-    let mut intrinsic_sizes = IntrinsicSizeCache::default();
-    let mut state = InlineBuildState {
-        dom,
-        styles,
-        boxes,
-        atomic: &atomic,
-        text_batch: text_batch::TextBatch::new(text.shaping_options().record_timings),
-        tree: {
-            let mut tree = AlgorithmTree::new();
-            tree.set_calc_resolver(resolve_taffy_calc);
-            tree
-        },
-        image_sources,
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        pending_table_handoff: None,
-        reuse: None,
-        built_from: HashMap::new(),
-    };
+    let mut state = InlineBuildState::new(dom, styles, boxes, text, image_sources, None);
+    state.set_viewport(viewport);
     let parent_font_size = inherited_font_size(boxes, styles, root_box);
     let Some(built) = state.build_box(
         root_box,
@@ -80,9 +62,7 @@ where
         &[built],
         Vec::new(),
     );
-    state
-        .text_batch
-        .flush::<D>(text, state.atomic, &mut state.tree)?;
+    state.text_batch.flush(text);
     text_batch::check_errors(&state.tree)?;
     state.tree.compute_layout_with_measure(
         formatter_root,
@@ -90,15 +70,12 @@ where
             AlgorithmAvailableSpace::Definite(width),
             AlgorithmAvailableSpace::Definite(height),
         ),
-        |known, available, _, context, line_constraints| {
+        |_, available, _, context, line_constraints| {
             measure_inline_algorithm_node(
                 text,
                 dom,
                 styles,
                 boxes,
-                &atomic,
-                &mut intrinsic_sizes,
-                known,
                 available,
                 context,
                 line_constraints,

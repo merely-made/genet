@@ -1,0 +1,138 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } i, b { font-style: normal; font-weight: normal } .n { width: min-content } .m { width: max-content } .s { float: left }
+== percentage indent in a float
+.box x 0 0 60 20
+.text 6 0 30 10 | 0 10 20 10
+<div class="s x" style="text-indent: 10%">xxx xx</div>
+== percentage indent in min-content
+.box x 0 0 30 20
+.text 3 0 30 10 | 0 10 20 10
+<div class="n x" style="text-indent: 10%">xxx xx</div>
+== percentage indent in max-content
+.box x 0 0 60 20
+.text 6 0 30 10 | 0 10 20 10
+<div class="m x" style="text-indent: 10%">xxx xx</div>
+== calc indent in max-content
+.box x 0 0 65 20
+.text 11.5 0 30 10 | 0 10 20 10
+<div class="m x" style="text-indent: calc(10% + 5px)">xxx xx</div>
+== calc indent in min-content
+.box x 0 0 35 20
+.text 8.5 0 30 10 | 0 10 20 10
+<div class="n x" style="text-indent: calc(10% + 5px)">xxx xx</div>
+== hanging percentage in max-content
+.box x 0 0 60 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="m x" style="text-indent: 10% hanging">xxx xx</div>
+== hanging in a float
+.box x 0 0 75 20
+.text 0 0 30 10 | 40 0 20 10
+.text 15 10 30 10 | 55 10 20 10
+<div class="s x" style="text-indent: 15px hanging">xxx xx<br>xxx xx</div>
+== hanging each-line in max-content
+.box x 0 0 60 20
+.text 0 0 30 10 | 40 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class="m x" style="text-indent: 15px hanging each-line">xxx xx<br>xxx xx</div>
+== hanging each-line in min-content
+.differs a hanging indent counts in min-content, Chromium leaves it out
+.box x 0 0 30 40
+.text 0 0 30 10 | 15 10 20 10
+.text 0 20 30 10 | 15 30 20 10
+<div class="n x" style="text-indent: 15px hanging each-line">xxx xx<br>xxx xx</div>
+== indent larger than negative content
+.box x 0 0 0 10
+.text -80 0 30 10 | -40 0 20 10
+<div class="m x" style="text-indent: -80px">xxx xx</div>
+== indent with only an inline block
+.box x 0 0 75 10
+.box y 15 0 60 10
+.text 15 0 30 10 | 55 0 20 10
+<div class="m x" style="text-indent: 15px"><b class=y style="display: inline-block; text-indent: 0">xxx xx</b></div>
+== indent with an empty line
+.box x 0 0 20 20
+.text 0 10 20 10
+<div class="m x" style="text-indent: 15px"><br>xx</div>
+== indent alone
+.box x 0 0 0 0
+<div class="m x" style="text-indent: 15px"></div>
+== indent with an empty span
+.differs an indent alone makes no width, Chromium counts it
+.box x 0 0 15 0
+.box y 15 0 0 0
+<div class="m x" style="text-indent: 15px"><i class=y></i></div>
+== indent rtl
+.box x 0 0 75 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="m x" dir=rtl style="text-indent: 15px">xxx xx</div>
+== trailing space before an empty span
+.box x 0 0 30 10
+.box y 30 0 0 10
+.text 0 0 30 10
+<div class="m x">xxx <i class=y></i></div>
+== trailing space before an empty span in min-content
+.box x 0 0 30 20
+.box y 20 10 0 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="n x">xxx xx <i class=y></i></div>
+== trailing spaces across spans
+.box x 0 0 30 10
+.text 0 0 30 10
+<div class="m x">xxx<i> </i></div>
+== trailing spaces across spans in min-content
+.box x 0 0 30 20
+.text 0 0 30 10
+.text
+.text 0 10 20 10
+<div class="n x">xxx<i> </i>xx<i> </i></div>
+== trailing space in pre-wrap span
+.box x 0 0 50 10
+.text 0 0 30 10
+<div class="m x">xxx<i style="white-space: pre-wrap">  </i></div>
+== trailing space in pre-wrap span min-content
+.box x 0 0 30 10
+.text 0 0 30 10
+<div class="n x">xxx<i style="white-space: pre-wrap">  </i></div>
+== trailing space in pre span min-content
+.differs the common ancestor decides about a break after a preserved space
+.box x 0 0 70 10
+.text 0 0 30 10
+.text
+.text 50 0 20 10
+<div class="n x">xxx<i style="white-space: pre">  </i>xx</div>
+== ideographic space at the end of a line
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.box x 0 0 40 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="n x">xxx&#x3000;xx</div>
+== ideographic space at the end
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.box x 0 0 40 10
+.text 0 0 30 10
+<div class="m x">xxx&#x3000;</div>
+== en space at the end of a line
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.box x 0 0 35 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="n x">xxx&#x2002;xx</div>
+== en space at the end
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.box x 0 0 35 10
+.text 0 0 30 10
+<div class="m x">xxx&#x2002;</div>
+== inline block after a space
+.box x 0 0 30 20
+.box y 0 10 10 10
+.text 0 0 30 10
+.text 0 10 10 10
+<div class="n x">xxx <b class=y style="display: inline-block">x</b></div>
+== space after an inline block
+.box x 0 0 40 20
+.box y 0 0 40 10
+.text 0 0 40 10
+.text 0 10 20 10
+<div class="n x"><b class=y style="display: inline-block">xxxx</b> xx</div>
+== space after an inline block at the end
+.box x 0 0 40 10
+.box y 0 0 40 10
+.text 0 0 40 10
+<div class="m x"><b class=y style="display: inline-block">xxxx</b> </div>

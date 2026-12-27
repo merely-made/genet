@@ -61,7 +61,11 @@ pub(super) fn place_cells(
                     inline_size: across.size,
                     block_size: down.size,
                 },
-                content_offset: content_offset.max(0.0),
+                content_offset: if style.is_unsafe {
+                    content_offset
+                } else {
+                    content_offset.max(0.0)
+                },
             }
         })
         .collect()

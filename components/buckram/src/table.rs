@@ -357,6 +357,7 @@ impl TableGrid {
 
     fn place_cells(&mut self, inputs: &TableGridInputs, pending: Vec<PendingCell>) {
         let mut occupancy = vec![vec![None; self.columns.len()]; self.rows.len()];
+        let (mut current_row, mut column) = (0, 0);
         for pending in pending {
             let input = inputs.cell(pending.source, &mut self.errors);
             let row_span = match input.row_span {
@@ -371,16 +372,13 @@ impl TableGrid {
                 self.row_groups[pending.group].start + self.row_groups[pending.group].span;
             let row_span = row_span.min(group_end.saturating_sub(pending.row).max(1));
             let column_span = self.valid_span(pending.source, input.column_span);
-            let mut column = 0usize;
-            loop {
-                self.ensure_columns(&mut occupancy, column + column_span);
-                if (pending.row..pending.row + row_span).all(|row| {
-                    (column..column + column_span).all(|column| occupancy[row][column].is_none())
-                }) {
-                    break;
-                }
+            if pending.row != current_row {
+                (current_row, column) = (pending.row, 0);
+            }
+            while matches!(occupancy[current_row].get(column), Some(Some(_))) {
                 column += 1;
             }
+            self.ensure_columns(&mut occupancy, column + column_span);
 
             let cell_index = self.cells.len();
             for (row, slots) in occupancy
@@ -410,6 +408,7 @@ impl TableGrid {
                 column_span,
                 keeps_width: input.keeps_width,
             });
+            column += column_span;
         }
 
         self.slots = occupancy

@@ -12,7 +12,7 @@ mod pen;
 use super::outlines::{Ink, Letters};
 use super::shadows::Pictures;
 use super::*;
-use crate::paint::{affine, is_blockified_item, used_font_size};
+use crate::paint::{Pixels, affine, is_blockified_item, used_font_size};
 use pen::{DrawnLines, Pen};
 
 /// Whose colour and visibility a text is painted with.
@@ -124,6 +124,7 @@ impl LineBase {
 /// What a run of text needs to have lines drawn on it, whichever box asks for them.
 #[derive(Clone, Debug)]
 pub(super) struct RunLines<Id> {
+    pub(super) baseline: f32,
     pub(super) from: f32,
     pub(super) to: f32,
     pub(super) said: Option<(f32, f32)>,
@@ -144,6 +145,7 @@ impl<Id: Copy> RunLines<Id> {
     ) -> RunLines<Node> {
         let placed = |&(id, base): &(Id, LineBase)| Some((node(id)?, base));
         RunLines {
+            baseline: self.baseline,
             from: self.from,
             to: self.to,
             said: self.said,
@@ -209,12 +211,11 @@ pub(super) fn leave_edge_spaces<Id>(line: &mut [ShapedItem<Id>]) {
         .iter()
         .filter_map(|item| match item {
             ShapedItem::Text(run) => run.lines.said,
-            ShapedItem::InlineBox {
-                edge: false,
-                line_fragment,
-                ..
-            } if line_fragment.width > 0.0 => {
-                Some((line_fragment.x, line_fragment.x + line_fragment.width))
+            ShapedItem::Box(shown)
+                if shown.kind == BoxKind::Atomic && shown.line_fragment.width > 0.0 =>
+            {
+                let line = shown.line_fragment;
+                Some((line.x, line.x + line.width))
             },
             _ => None,
         })
@@ -437,7 +438,7 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             source,
             made_up,
             dress,
-            rotation,
+            mut rotation,
             lines,
             glyph_origin,
             mut run,
@@ -454,17 +455,30 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             }
             run.color = given.color(style, &style.color);
         }
+        let pixels = Pixels::per_unit(given.styles.dots_per_pixel());
+        let letters = match &mut rotation {
+            Some(turn) => {
+                let transform = &mut turn.transform;
+                transform.m41 += pixels.shift_of(transform.m41 + transform.m21 * lines.baseline);
+                glyph_origin
+            },
+            None if lines.turn.is_some() => glyph_origin,
+            None => {
+                let across = pixels.shift_of(glyph_origin.1 as f32 + lines.baseline);
+                (glyph_origin.0, glyph_origin.1 + f64::from(across))
+            },
+        };
         let turned = rotation.is_some();
         let turn = rotation.or_else(|| lines.turn.clone());
         let origin = if turn.is_some() {
             (0.0, 0.0)
         } else {
-            glyph_origin
+            (letters.0, glyph_origin.1)
         };
         let place = match (turned, &turn) {
             (true, _) => Affine::IDENTITY,
-            (false, Some(turn)) => affine(turn).inverse() * Affine::translate(glyph_origin),
-            (false, None) => Affine::translate(glyph_origin),
+            (false, Some(turn)) => affine(turn).inverse() * Affine::translate(letters),
+            (false, None) => Affine::translate(letters),
         };
         let ink = Ink {
             run: &run,
@@ -490,7 +504,7 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             inside(drawn.under, commands);
         } else {
             inside(drawn.under, commands);
-            made_up.draw(moved_glyphs(run, glyph_origin), commands);
+            made_up.draw(moved_glyphs(run, letters), commands);
             inside(drawn.over, commands);
         }
         if let Some(style) = style {

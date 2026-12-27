@@ -16,9 +16,9 @@ its name. Marks follow, one to a line, and then the content of `body`:
 | `.box <class> <x> <y> <width> <height>` | The box of the first element with that class. `html` and `body` name those elements, and `none` means that there is no box. |
 | `.text <x> <y> <width> <height>` | The runs of one text node, separated by a bar. The text nodes of the page follow in tree order. |
 
-A box may be off by half a pixel. A run is compared by its left edge, its width
-and the line it is on. An element with several boxes counts as the rectangle
-around those that are not empty.
+A box and a run may be off by half a pixel. A run is as high as its font's
+content area, so it shows on which baseline the text stands. An element with
+several boxes counts as the rectangle around those that are not empty.
 
 To add a page, write its name, a `.box <class>` mark for each box to compare, and
 its content. Then let an installed Chromium or Edge fill in the numbers:

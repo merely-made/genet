@@ -1,0 +1,759 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .f { display: flex; flex-direction: column; flex-wrap: wrap } .f > div { min-width: 50px; min-height: 100px }
+== max-height in px in a max-content box
+.box t 0 0 100 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=t style="width: max-content"><div class=f style="max-height: 100px"><div class=i></div><div class=i></div></div></div>
+== max-height in px in a float
+.box t 0 0 100 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=t style="float: left"><div class=f style="max-height: 150px"><div class=i></div><div class=i></div></div></div>
+== a float itself with max-height in px
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=f style="float: left; max-height: 150px"><div class=i></div><div class=i></div></div>
+== a float itself with max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=t style="height: 100px"><div class=f style="float: left; max-height: 100%"><div class=i></div><div class=i></div></div></div>
+== max-height in px, a set height
+.box f 0 0 100 150
+.box i 0 0 50 100
+<div class=f style="float: left; height: 300px; max-height: 150px"><div class=i></div><div class=i></div></div>
+== max-height with paddings, border-box
+.differs Chromium takes a padding in percent off the height it wraps at
+.box t 0 0 106 200
+.box f 0 0 106 127.188
+.box i 13.594 13.594 50 100
+<div class=t style="float: left; height: 200px"><div class=f style="max-height: 100%; padding: 10%; border: 3px solid; box-sizing: border-box"><div class=i></div><div class=i></div></div></div>
+== max-height with paddings, content-box
+.box t 0 0 116 200
+.box f 0 0 116 116
+.box i 8 8 50 100
+<div class=t style="float: left; height: 200px"><div class=f style="max-height: 50%; padding: 5px; border: 3px solid"><div class=i></div><div class=i></div></div></div>
+== a percentage height inside, max-height in percent
+.box t 0 0 100 150
+.box f 0 0 100 100
+.box i 0 0 50 0
+<div class=t style="float: left; height: 150px"><div class=f style="max-height: 100%"><div class=i style="height: 50%; min-height: 0; width: 20px"></div><div class=i></div><div class=i></div></div></div>
+== a gap and max-height in percent
+.box t 0 0 110 205
+.box f 0 0 110 100
+.box i 0 0 50 100
+<div class=t style="float: left; height: 205px"><div class=f style="max-height: 100%; gap: 10px"><div class=i></div><div class=i></div></div></div>
+== a gap and max-height in percent, room enough
+.box t 0 0 50 210
+.box f 0 0 50 210
+.box i 0 0 50 100
+<div class=t style="float: left; height: 210px"><div class=f style="max-height: 100%; gap: 10px"><div class=i></div><div class=i></div></div></div>
+== a grid item with max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.text 100 0 10 10
+<div class=t style="display: grid; grid: 100px / max-content max-content"><div class=f style="max-height: 100%"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a flex item with max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.text 100 0 10 10
+<div class=t style="display: flex; height: 100px"><div class=f style="max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a flex item with a keyword width and max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=t style="display: flex; flex-direction: column; height: 100px"><div class=f style="max-height: 100%; width: max-content"><div class=i></div><div class=i></div></div></div>
+== a positioned box with max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+<div class=t style="position: relative; height: 100px"><div class=f style="position: absolute; max-height: 100%"><div class=i></div><div class=i></div></div></div>
+== a vertical row that wraps
+.box t 0 0 100 60
+.box f 0 0 80 60
+.box i 0 0 80 30
+<div class=t style="writing-mode: vertical-lr; float: left; width: 100px"><div class=f style="flex-direction: column; max-width: 100%"><div class=i style="min-width: 80px; min-height: 30px"></div><div class=i style="min-width: 80px; min-height: 30px"></div></div></div>
+== an inline-block with max-height in percent
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.text 100 92 10 10
+<div class=t style="height: 100px"><div style="display: inline-block; height: 100%"><div class=f style="max-height: 100%"><div class=i></div><div class=i></div></div></div>x</div>
+== start, max-height in percent
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 100%; flex: none; align-self: flex-start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== start, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 100px; flex: none; align-self: flex-start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== start, max-height 150
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 150px; flex: none; align-self: flex-start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== start, max-height, a width
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 120 100
+.box i 0 0 60 100
+.box j 60 0 60 100
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=t style=""><div class=f style="max-height: 100px; width: 120px; flex: none; align-self: flex-start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== center, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 100px; flex: none; align-self: center"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== float, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 10
+.text 100 0 10 10
+<div class=t style="display: block"><div class=f style="max-height: 100px; float: left"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== block, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 800 100
+.box i 0 0 400 100
+.box j 400 0 400 100
+.box x 0 100 10 10
+.text 0 100 10 10
+<div class=t style="display: block"><div class=f style="max-height: 100px"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== column, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 800 100
+.box i 0 0 400 100
+.box j 400 0 400 100
+.box x 0 100 800 10
+.text 0 100 10 10
+<div class=t style="flex-direction: column"><div class=f style="max-height: 100px; flex: none"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== column, start, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 0 100 800 10
+.text 0 100 10 10
+<div class=t style="flex-direction: column"><div class=f style="max-height: 100px; flex: none; align-self: flex-start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== wrapping row, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style="flex-wrap: wrap"><div class=f style="max-height: 100px; flex: none"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== grid, start, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 0 100 800 10
+.text 0 100 10 10
+<div class=t style="display: grid"><div class=f style="max-height: 100px; align-self: start; justify-self: start"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== positioned, max-height
+.css .t { display: flex; height: 100px }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box j 50 0 50 100
+.box x 0 0 10 10
+.text 0 0 10 10
+<div class=t style="position: relative; display: block"><div class=f style="max-height: 100px; position: absolute"><div class=i></div><div class=j></div></div><b class=x>x</b></div>
+== height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100px; max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== height and max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100px; max-height: 100px; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== height alone
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100px; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== height and a greater max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100px; max-height: 300px; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== greater height, max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 300px; max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== greater height, max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 300px; max-height: 100px; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a float, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 10
+.text 100 0 10 10
+<div class=t style="display: block; height: 100px"><div class=f style="height: 100px; max-height: 100%; float: left"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a float, greater height, max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 10
+.text 100 0 10 10
+<div class=t style="display: block; height: 100px"><div class=f style="height: 300px; max-height: 100%; float: left"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a float, height alone
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 10
+.text 100 0 10 10
+<div class=t style="display: block; height: 100px"><div class=f style="height: 100px; float: left"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== stretched, max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== stretched
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== start, max-height in percent, again
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="max-height: 100%; flex: none; align-self: flex-start"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== may shrink, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=t style=""><div class=f style="height: 100px; max-height: 100%"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a grid item, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 0 100 10 10
+.text 0 100 10 10
+<div class=t style="display: grid; justify-items: start; height: 100px"><div class=f style="height: 100px; max-height: 100%"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== a grid item, greater height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 50 300
+.box i 0 0 50 100
+.box x 0 300 10 10
+.text 0 300 10 10
+<div class=t style="display: grid; justify-items: start; height: 100px"><div class=f style="height: 300px; max-height: 100%"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== an item of a column, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 0 100 10 10
+.text 0 100 10 10
+<div class=t style="flex-direction: column; align-items: flex-start"><div class=f style="height: 100px; max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== an item of a column, greater height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 0 100 10 10
+.text 0 100 10 10
+<div class=t style="flex-direction: column; align-items: flex-start"><div class=f style="height: 300px; max-height: 100%; flex: none"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== an inline-block, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 50 100
+.box i 0 0 50 100
+.box x 0 100 10 10
+.text 0 100 10 10
+<div class=t style="display: block; height: 100px"><div class=f style="height: 100px; max-height: 100%; width: min-content"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== positioned, height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 0 0 10 100
+.text 0 0 10 10
+<div class=t style="position: relative; height: 100px"><div class=f style="height: 100px; max-height: 100%; position: absolute"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== positioned, greater height and max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box t 0 0 800 100
+.box f 0 0 100 100
+.box i 0 0 50 100
+.box x 0 0 10 100
+.text 0 0 10 10
+<div class=t style="position: relative; height: 100px"><div class=f style="height: 300px; max-height: 100%; position: absolute"><div class=i></div><div class=i></div></div><b class=x>x</b></div>
+== canvas in percent, no height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 200 100
+.box c 0 0 200 100
+.box x 200 0 10 100
+.text 200 0 10 10
+<div class=r style=""><div class=b style=""><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, no height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 200 100
+.box c 0 0 200 100
+.box x 200 0 10 100
+.text 200 0 10 10
+<div class=r style="width: 50px"><div class=b style=""><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style=""><div class=b style="height: 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a height, none
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style=""><div class=b style="height: 60px; flex: none"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a height, none
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; flex: none"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 100 50
+.box c 0 0 100 50
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=r style=""><div class=b style="height: 50%"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 100 50
+.box c 0 0 100 50
+.box x 100 0 10 100
+.text 100 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 50%"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a height, basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style=""><div class=b style="height: 60px; flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a height, basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 20 10
+.box c 0 0 20 10
+.box x 20 0 10 100
+.text 20 0 10 10
+<div class=r style=""><div class=b style="align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 20 10
+.box c 0 0 20 10
+.box x 20 0 10 100
+.text 20 0 10 10
+<div class=r style="width: 50px"><div class=b style="align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, start, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style=""><div class=b style="height: 60px; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, start, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 80 40
+.box c 0 0 80 40
+.box x 80 0 10 100
+.text 80 0 10 10
+<div class=r style=""><div class=b style="max-height: 40px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 80 40
+.box c 0 0 80 40
+.box x 80 0 10 100
+.text 80 0 10 10
+<div class=r style="width: 50px"><div class=b style="max-height: 40px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a height and max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 80 40
+.box c 0 0 80 40
+.box x 80 0 10 100
+.text 80 0 10 10
+<div class=r style=""><div class=b style="height: 60px; max-height: 40px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a height and max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 80 40
+.box c 0 0 80 40
+.box x 80 0 10 100
+.text 80 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; max-height: 40px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, min-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 20 60
+.box c 0 0 20 10
+.box x 20 0 10 100
+.text 20 0 10 10
+<div class=r style=""><div class=b style="align-self: flex-start; min-height: 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, min-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 20 60
+.box c 0 0 20 10
+.box x 20 0 10 100
+.text 20 0 10 10
+<div class=r style="width: 50px"><div class=b style="align-self: flex-start; min-height: 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, border-box
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 110 60
+.box c 5 5 100 50
+.box x 110 0 10 100
+.text 110 0 10 10
+<div class=r style=""><div class=b style="height: 60px; padding: 5px; box-sizing: border-box"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, border-box
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 110 60
+.box c 5 5 100 50
+.box x 110 0 10 100
+.text 110 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; padding: 5px; box-sizing: border-box"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, content-box
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 130 70
+.box c 5 5 120 60
+.box x 130 0 10 100
+.text 130 0 10 10
+<div class=r style=""><div class=b style="height: 60px; padding: 5px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, content-box
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 130 70
+.box c 5 5 120 60
+.box x 130 0 10 100
+.text 130 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; padding: 5px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a width
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 60
+.box c 0 0 120 60
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="height: 60px; width: 30px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a width
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 30 60
+.box c 0 0 120 60
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; width: 30px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, a width and basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style=""><div class=b style="height: 60px; width: 30px; flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, a width and basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; width: 30px; flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent, may not grow small
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 790 60
+.box c 0 0 120 60
+.box x 790 0 10 100
+.text 790 0 10 10
+<div class=r style=""><div class=b style="height: 60px; flex: 1 1 0; "><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a narrow row, may not grow small
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 50 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 120 0 10 100
+.text 120 0 10 10
+<div class=r style="width: 50px"><div class=b style="height: 60px; flex: 1 1 0; "><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, no height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 800 10
+.box c 0 0 20 10
+.box x 0 10 800 10
+.text 0 10 10 10
+<div class=r style="flex-direction: column"><div class=b style=""><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 800 60
+.box c 0 0 120 60
+.box x 0 60 800 10
+.text 0 60 10 10
+<div class=r style="flex-direction: column"><div class=b style="height: 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a height, basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 800 10
+.box c 0 0 20 10
+.box x 0 10 800 10
+.text 0 10 10 10
+<div class=r style="flex-direction: column"><div class=b style="height: 60px; flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, no height, basis content
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 800 10
+.box c 0 0 20 10
+.box x 0 10 800 10
+.text 0 10 10 10
+<div class=r style="flex-direction: column"><div class=b style="flex: 0 0 content"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a basis
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 800 60
+.box c 0 0 120 60
+.box x 0 60 800 10
+.text 0 60 10 10
+<div class=r style="flex-direction: column"><div class=b style="flex: 0 0 60px"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a basis, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 0 60 800 10
+.text 0 60 10 10
+<div class=r style="flex-direction: column"><div class=b style="flex: 0 0 60px; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a height, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 120 60
+.box c 0 0 120 60
+.box x 0 60 800 10
+.text 0 60 10 10
+<div class=r style="flex-direction: column"><div class=b style="height: 60px; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, a height, basis content, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 20 10
+.box c 0 0 20 10
+.box x 0 10 800 10
+.text 0 10 10 10
+<div class=r style="flex-direction: column"><div class=b style="height: 60px; flex: 0 0 content; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== canvas in percent in a column, grows, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 180 90
+.box c 0 0 180 90
+.box x 0 90 800 10
+.text 0 90 10 10
+<div class=r style="flex-direction: column"><div class=b style="flex: 1; align-self: flex-start"><canvas class=c width=20 height=10 style="height: 100%"></canvas></div><b class=x>x</b></div>
+== rows in percent, no height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 10 100
+.box c 0 0 10 100
+.box x 10 0 10 100
+.text 10 0 10 10
+<div class=r style=""><div class=b style=""><div class=c style="display: grid; height: 100%; grid: repeat(auto-fill, 20px) / auto-flow 10px"><i></i><i></i><i></i></div></div><b class=x>x</b></div>
+== rows in percent, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 10 60
+.box c 0 0 10 60
+.box x 10 0 10 100
+.text 10 0 10 10
+<div class=r style=""><div class=b style="height: 60px"><div class=c style="display: grid; height: 100%; grid: repeat(auto-fill, 20px) / auto-flow 10px"><i></i><i></i><i></i></div></div><b class=x>x</b></div>
+== rows in percent, a height, none
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 10 60
+.box c 0 0 10 60
+.box x 10 0 10 100
+.text 10 0 10 10
+<div class=r style=""><div class=b style="height: 60px; flex: none"><div class=c style="display: grid; height: 100%; grid: repeat(auto-fill, 20px) / auto-flow 10px"><i></i><i></i><i></i></div></div><b class=x>x</b></div>
+== rows in percent, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 20
+.box c 0 0 30 20
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="align-self: flex-start"><div class=c style="display: grid; height: 100%; grid: repeat(auto-fill, 20px) / auto-flow 10px"><i></i><i></i><i></i></div></div><b class=x>x</b></div>
+== rows in percent, start, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 10 60
+.box c 0 0 10 60
+.box x 10 0 10 100
+.text 10 0 10 10
+<div class=r style=""><div class=b style="height: 60px; align-self: flex-start"><div class=c style="display: grid; height: 100%; grid: repeat(auto-fill, 20px) / auto-flow 10px"><i></i><i></i><i></i></div></div><b class=x>x</b></div>
+== repeated rows, a height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 40
+.box c none
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; height: 40px"><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>
+== repeated rows, a height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 40
+.box c none
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; height: 40%"><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>
+== repeated rows, no height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 10 100
+.box c none
+.box x 10 0 10 100
+.text 10 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; "><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>
+== repeated rows, start
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 50 20
+.box c none
+.box x 50 0 10 100
+.text 50 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; align-self: flex-start"><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>
+== repeated rows, max-height
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 40
+.box c none
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; max-height: 40px"><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>
+== repeated rows, max-height in percent
+.css .t { display: flex; height: 100px } canvas { display: block; background: green } .r { display: flex; height: 100px } .b { background: silver }
+.box r 0 0 800 100
+.box b 0 0 30 40
+.box c none
+.box x 30 0 10 100
+.text 30 0 10 10
+<div class=r style=""><div class=b style="display: grid; grid: repeat(auto-fill, 20px) / auto-flow 10px; max-height: 40%"><i></i><i></i><i></i><i></i><i></i></div><b class=x>x</b></div>

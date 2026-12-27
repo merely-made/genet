@@ -7,6 +7,40 @@ pub(in crate::layout) fn table_flow<Id>(_: &PendingTable<Id>) -> FlowAxes {
     FlowAxes::HORIZONTAL_LTR
 }
 
+pub(in crate::layout) fn laid_out_flow<Id>(
+    boxes: &buckram::CssBoxTree<Id>,
+    box_id: BoxId,
+) -> FlowAxes {
+    let css_box = &boxes[box_id];
+    match css_box.display.internal_table {
+        None | Some(InternalTableRole::Cell | InternalTableRole::Caption) => css_box.flow,
+        Some(_) if css_box.flow.is_horizontal() => css_box.flow,
+        Some(_) => FlowAxes::HORIZONTAL_LTR,
+    }
+}
+
+pub(in crate::layout) fn laid_out_containing_flow<Id: Copy + Eq + Hash>(
+    boxes: &buckram::CssBoxTree<Id>,
+    box_id: BoxId,
+) -> FlowAxes {
+    let parent = boxes[box_id].parent();
+    parent.map_or(boxes.initial_flow(), |parent| laid_out_flow(boxes, parent))
+}
+
+pub(in crate::layout) fn tables_around<Context, Source>(
+    tree: &AlgorithmTree<Context, Source>,
+    nodes: &[AlgorithmNodeId],
+) -> HashSet<AlgorithmNodeId> {
+    let ancestors = |node: &AlgorithmNodeId| {
+        std::iter::successors(tree.parent(*node), |parent| tree.parent(*parent))
+    };
+    nodes
+        .iter()
+        .flat_map(ancestors)
+        .filter(|node| tree.kind(*node) == AlgorithmKind::Table)
+        .collect()
+}
+
 pub(in crate::layout) fn prepare_table<Id, Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     boxes: &GeneratedBoxTree<Id>,
@@ -87,7 +121,7 @@ fn resolve_cell_paddings<Id, Context, Source>(
         let (inline, block) = (style.sizes.inline.padding, style.sizes.block.padding);
         let padding = [inline.start, inline.end, block.start, block.end];
         if let Some(node) = node
-            && padding.iter().any(|side| side.percentage != 0.0)
+            && padding.iter().any(|side| side.has_percentage())
         {
             let [inline_start, inline_end, block_start, block_end] =
                 padding.map(|side| side.resolve(basis).max(0.0));
@@ -106,15 +140,11 @@ fn resolve_cell_paddings<Id, Context, Source>(
 
 pub(in crate::layout) fn size_columns<Id, Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
-    styles: &StylePlane<Id>,
     pending: &mut PendingTable<Id>,
     contents: &[IntrinsicSizes],
     caption_min: f32,
     ledger: &mut TableShadowLedger,
-) -> Option<IntrinsicTableWrapper>
-where
-    Id: Copy + Eq + Hash,
-{
+) {
     let columns = size_table_columns(
         &pending.grid,
         &pending.styles,
@@ -123,26 +153,11 @@ where
         caption_min,
     );
     ledger.assigned += 1;
-    let used = columns.used_inline_size;
-    let sizes = columns.contribution;
-    pending.columns = Some(columns);
-
-    let wrapper = pending.wrapper?;
-    let is_float = pending
-        .node
-        .and_then(|node| styles.get(node))
-        .is_some_and(|computed| computed.float != CssFloat::None);
-    let style = tree.style_mut(wrapper);
-    style.size.width = Dimension::length(used);
-    if !is_float {
-        style.float = TaffyFloat::None;
+    if let Some(wrapper) = pending.wrapper {
+        tree.set_table_wrapper_inline_size(wrapper, columns.used_inline_size);
+        tree.set_table_wrapper_intrinsic_sizes(wrapper, columns.contribution);
     }
-    tree.set_table_wrapper_inline_size(wrapper, used);
-    Some(IntrinsicTableWrapper {
-        node: wrapper,
-        sizes,
-        used,
-    })
+    pending.columns = Some(columns);
 }
 
 pub(in crate::layout) fn lay_out_rows<Id, Context, Source>(

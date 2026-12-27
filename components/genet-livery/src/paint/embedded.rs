@@ -96,7 +96,7 @@ pub(super) fn record_frame_slot<D>(
     let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) else {
         return;
     };
-    let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
+    let (x, y, width, height) = list.pixels().content_box(style, fragment);
     if width <= 0.0 || height <= 0.0 {
         return;
     }

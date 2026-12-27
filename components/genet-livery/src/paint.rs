@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     hash::Hash,
     ops::{Deref, DerefMut},
@@ -32,7 +33,10 @@ use crate::{
         z_index_stacking_level,
     },
     shown_children::is_text_area,
-    text::{Decorators, InDocument, Letters, NativeOverlayText, TextFrame, TextSystem},
+    text::{
+        Decorators, InDocument, Letters, NativeOverlayText, OwnText, TextFrame, TextPainting,
+        TextScope, TextSystem,
+    },
     transform_context::TransformContextFacts,
 };
 use buckram::{
@@ -45,17 +49,19 @@ mod backgrounds;
 mod corners;
 pub(crate) use backgrounds::{affine, drawn_path, shape_of};
 use backgrounds::{
-    background_box_rect, emit_background, emit_canvas_background, has_background, inset_rect,
-    letters,
+    background_box_rect, emit_background, emit_canvas_background, emit_track_background,
+    has_background, inset_rect, letters,
 };
 pub(crate) use corners::{border_radius, holds};
 use corners::{clip_to_padding, drawn_clip, radius_inside, rounded_clip};
 mod controls;
 mod table_pieces;
+pub(crate) use pixels::Pixels;
 use table_pieces::{emit_collapsed_table_borders, emit_table_backgrounds};
 mod legacy_clip;
 mod nested_scroll;
 mod outline;
+mod pixels;
 mod shadows;
 use shadows::emit_shadow;
 mod canvas_slots;
@@ -586,6 +592,10 @@ impl DerefMut for PaintBuilder<'_> {
 }
 
 impl PaintBuilder<'_> {
+    pub(crate) fn pixels(&self) -> Pixels {
+        Pixels::per_unit(self.dots_per_pixel)
+    }
+
     fn image_key_for(&mut self, url: &str) -> Option<ImageKey> {
         if let Some(key) = self.image_keys.get(url) {
             return Some(*key);
@@ -624,6 +634,7 @@ impl PaintBuilder<'_> {
         match source {
             ReplacedSource::Vector(vector) => self.commands.edit().extend(vector.paint(rect)),
             ReplacedSource::Raster(image_key) => {
+                let rect = self.pixels().rect(rect);
                 self.commands.edit().push(PaintCmd::DrawImage(ImageItem {
                     placement: CommonPlacement::new(rect),
                     image_key: *image_key,
@@ -856,10 +867,10 @@ where
         shades: BTreeMap::new(),
         standing: Standing::default(),
     };
-    let mut text_frame = fragments
-        .text_frame()
-        .cloned()
-        .unwrap_or_else(|| text.begin_frame());
+    let frame = match fragments.text_frame() {
+        Some(frame) => Cow::Borrowed(frame),
+        None => Cow::Owned(text.place_all(dom, &styles, fragments)),
+    };
     let around = InDocument {
         dom,
         layout: fragments,
@@ -867,7 +878,7 @@ where
     let mut text_state = PaintText {
         lines: Decorators::new(styles, &around, text.letters()),
         system: text,
-        frame: &mut text_frame,
+        frame: TextPainting::new(frame),
     };
     let canvas_background_source = emit_canvas_background(dom, &styles, fragments, &mut list);
     emit_node(
@@ -891,17 +902,30 @@ where
         scroll_offsets,
         external_textures,
     );
+    list.fonts = text_state.system.fonts_for(&text_state.frame).into();
     let shades = std::mem::take(&mut list.shades).into_values();
     list.images
         .extend(shades.chain(text_state.lines.into_pictures()));
-    list.fonts = text.fonts_for(&text_frame).into();
     list.list
 }
 
-struct PaintText<'a, Id> {
+struct PaintText<'a, Id: Clone> {
     system: &'a mut TextSystem,
-    frame: &'a mut TextFrame<Id>,
+    frame: TextPainting<'a, Id>,
     lines: Decorators<'a, Id>,
+}
+
+impl<Id: Copy + Eq + Hash> PaintText<'_, Id> {
+    fn paint_own(
+        &mut self,
+        element: Id,
+        place: OwnText,
+        scope: TextScope<'_, Id>,
+        list: &mut PaintBuilder<'_>,
+    ) {
+        self.frame
+            .paint_own_text(element, place, scope, &self.lines, list.commands.edit());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1107,7 +1131,7 @@ fn record_host_leaf_slot<D>(
         && let Some(style) = styles.get(id)
         && let Some(fragment) = fragments.get(id)
     {
-        let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
+        let (x, y, width, height) = list.pixels().content_box(style, fragment);
         if width <= 0.0 || height <= 0.0 {
             return;
         }
@@ -1268,28 +1292,28 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     list.walked_nodes += 1;
+    let pixels = list.pixels();
     let mut clips_descendants = 0;
     let inherited = match dom.kind(id) {
         NodeKind::Element => {
-            text.frame.note_walked(id);
+            text.frame.reaches(id);
             let style = styles.get(id)?;
             if style.display == Display::None || style.visibility != Visibility::Visible {
                 return None;
             }
-            text.system
-                .prepare_inline_children(text.frame, dom, styles, fragments, id, style);
             let background_propagated = scope.canvas_background_source == Some(id);
             let paints_as_inline = paints_as_inline_box(fragments, id, style);
             if paints_as_inline {
                 if !background_propagated && !fragments.table_paint_manages_node(id) {
                     emit_inline_element_decoration(dom, styles, text, fragments, id, style, list);
                 }
-                emit_inline_replaced_image(dom, styles, text.frame, fragments, id, style, list);
+                emit_inline_replaced_image(dom, styles, &text.frame, fragments, id, style, list);
             } else if !fragments.table_paint_manages_node(id) {
                 let letters = letters(dom, styles, fragments, id, text);
-                for fragment in
+                for piece in
                     box_pieces(fragments, id).filter(|fragment| paintable_fragment(fragment))
                 {
+                    let fragment = &pixels.snapped(piece);
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                     if !background_propagated {
                         emit_background(list, style, fragment, letters.as_ref());
@@ -1297,16 +1321,16 @@ where
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                     emit_replaced_image(dom, styles, fragments, list, id, style, fragment);
                     if !fragments.table_paint_uses_collapsed_borders(id) {
-                        emit_border_on_edges(list, style, fragment, fragment.decoration_edges());
+                        emit_border_on_edges(list, style, fragment, piece.decoration_edges());
                     }
                 }
             }
             controls::paint(dom, styles, fragments, id, style, list);
-            list.add_outline(text.frame, fragments, id, style, paints_as_inline);
+            list.add_outline(&text.frame, fragments, id, style, paints_as_inline);
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
-                && let Some(clip) = descendant_clip(style, fragment, list.viewport)
+                && let Some(clip) = descendant_clip(style, &pixels.snapped(fragment), list.viewport)
             {
                 list.commands
                     .edit()
@@ -1318,7 +1342,7 @@ where
                 && paintable_fragment(fragment)
             {
                 list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
-                    kind: ClipKind::Rect(bounds(fragment)),
+                    kind: ClipKind::Rect(bounds(&pixels.snapped(fragment))),
                 }));
                 clips_descendants += 1;
             }
@@ -1326,7 +1350,7 @@ where
                 && let Some(fragment) = fragments.principal_fragment(id)
                 && paintable_fragment(fragment)
             {
-                let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
+                let (x, y, width, height) = pixels.content_box(style, fragment);
                 if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
                     list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
                         kind: ClipKind::Rect(LayoutRect::new(
@@ -1334,13 +1358,12 @@ where
                             LayoutPoint::new(x + width, y + height),
                         )),
                     }));
-                    text.frame.drain(
-                        id,
-                        &text.lines,
-                        None,
-                        scope.stacking_roots,
-                        list.commands.edit(),
-                    );
+                    let scope = TextScope {
+                        inline_owner: None,
+                        stacking_roots: scope.stacking_roots,
+                    };
+                    text.frame
+                        .paint(id, scope, &text.lines, list.commands.edit());
                     list.commands.edit().push(PaintCmd::PopClip);
                 }
             }
@@ -1352,45 +1375,25 @@ where
                 let commands = list.commands.edit();
                 let from = commands.len();
                 text.system
-                    .emit_outside_marker(text.frame, marker, style, fragment, commands);
+                    .emit_outside_marker(&mut text.frame, marker, style, fragment, commands);
                 text.lines.cast(style, commands, from);
             }
             crate::generated_image::paint::<D>(styles, fragments, id, list);
-            if style.display == Display::ListItem
-                || styles
-                    .generated_text(id, buckram::PseudoElement::Before)
-                    .is_some()
-                || styles
-                    .generated_text(id, buckram::PseudoElement::After)
-                    .is_some()
-            {
-                text.frame.drain(
-                    id,
-                    &text.lines,
-                    scope.inline_owner,
-                    scope.stacking_roots,
-                    list.commands.edit(),
-                );
-            }
             Some(style)
         },
         NodeKind::Text | NodeKind::CdataSection => {
             if let (Some(style), Some(value)) = (scope.inherited, dom.text(id)) {
-                let drained = text.frame.drain(
-                    id,
-                    &text.lines,
-                    scope.inline_owner,
-                    scope.stacking_roots,
-                    list.commands.edit(),
-                );
-                if !drained
+                let is_placed =
+                    text.frame
+                        .paint(id, scope.text(), &text.lines, list.commands.edit());
+                if !is_placed
                     && let Some(fragment) = fragments.get(id)
                     && paintable_fragment(fragment)
                 {
                     let commands = list.commands.edit();
                     let from = commands.len();
                     text.system
-                        .emit_single(text.frame, value, style, fragment, commands);
+                        .emit_single(&mut text.frame, value, style, fragment, commands);
                     text.lines.cast(style, commands, from);
                 }
             }
@@ -1461,7 +1464,7 @@ fn emit_canvas_contents<D>(
     let painted = fragments
         .get(id)
         .filter(|fragment| paintable_fragment(fragment))
-        .map(|fragment| crate::layout::content_box_rect(style, fragment))
+        .map(|fragment| list.pixels().content_box(style, fragment))
         .filter(|&(_, _, width, height)| width > 0.0 && height > 0.0);
     let content = match (&painted, &bitmap, gpu, texture_key) {
         (None, ..) => CanvasContent::Hidden,
@@ -2610,6 +2613,24 @@ struct PaintScope<'a, Id> {
     external_textures: &'a HashMap<Id, u64>,
 }
 
+impl<'a, Id: Copy + Eq + Hash> PaintScope<'a, Id> {
+    fn text(&self) -> TextScope<'a, Id> {
+        TextScope {
+            inline_owner: self.inline_owner,
+            stacking_roots: self.stacking_roots,
+        }
+    }
+
+    fn within(self, fragments: &LiveryLayout<Id>, id: Id) -> Self {
+        let starts_lines =
+            fragments.boxes().principal_box(id).is_some() && !generates_inline_box(fragments, id);
+        Self {
+            inline_owner: self.inline_owner.filter(|_| !starts_lines),
+            ..self
+        }
+    }
+}
+
 struct DeferredCollapsedBorders<'a> {
     table: &'a TablePaintModel,
     emitted: bool,
@@ -2632,7 +2653,8 @@ impl<'a> DeferredCollapsedBorders<'a> {
         Id: Copy + Eq + Hash,
     {
         if !self.emitted {
-            emit_collapsed_table_borders(styles, fragments, self.table, &mut list.list);
+            let pixels = list.pixels();
+            emit_collapsed_table_borders(styles, fragments, self.table, pixels, &mut list.list);
             self.emitted = true;
         }
     }
@@ -2834,9 +2856,10 @@ fn collect_stacking_items<D>(
                 if paints_as_inline_box(fragments, child, style) {
                     None
                 } else {
-                    fragments
-                        .get(child)
-                        .and_then(|fragment| descendant_clip(style, fragment, viewport))
+                    let pixels = Pixels::per_unit(styles.dots_per_pixel());
+                    fragments.get(child).and_then(|fragment| {
+                        descendant_clip(style, &pixels.snapped(fragment), viewport)
+                    })
                 }
             },
             NodeKind::Text | NodeKind::CdataSection => continue,
@@ -3006,12 +3029,13 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     };
     let mut written = Vec::new();
     text.system
-        .emit_single(text.frame, content, style, &content_box, &mut written);
+        .emit_single(&mut text.frame, content, style, &content_box, &mut written);
     let clips = style.background_clip.items();
     let letters = clips
         .iter()
         .any(|clip| clip.shows_text())
         .then(|| backgrounds::shape_of(&written, &text.system.letters()));
+    let fragment = &list.pixels().snapped(fragment);
     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
     emit_background(list, style, fragment, letters.as_ref());
     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
@@ -3065,6 +3089,10 @@ fn emit_normal_node<'a, D>(
     if culled_by_backface(dom, styles, fragments, id) {
         return;
     }
+    let scope = match dom.kind(id) {
+        NodeKind::Element => scope.within(fragments, id),
+        _ => scope,
+    };
     let Some((inherited, clips_descendants)) =
         begin_node(dom, styles, fragments, id, scope, text, list)
     else {
@@ -3159,6 +3187,7 @@ fn emit_normal_children<'a, D>(
         return;
     }
     let child_ids = in_flow_children(dom, styles, fragments, parent);
+    text.paint_own(parent, OwnText::BeforeChildren, scope.text(), list);
 
     let mut inline_group = Vec::new();
     for child in child_ids {
@@ -3207,6 +3236,7 @@ fn emit_normal_children<'a, D>(
         scroll_offsets,
         deferred_collapsed,
     );
+    text.paint_own(parent, OwnText::AfterChildren, scope.text(), list);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3647,12 +3677,12 @@ fn emit_inline_group<'a, D>(
                 *root,
                 scope.stacking_roots,
                 first_line,
-                text.frame,
+                &text.frame,
                 &mut elements,
                 &mut sources,
             );
         }
-        deferred_scope = text.frame.begin_deferred_decorations(&sources, elements);
+        deferred_scope = text.frame.hold_lines_of(&sources, elements);
     }
     for root in roots {
         if scope
@@ -3675,7 +3705,7 @@ fn emit_inline_group<'a, D>(
     }
     if deferred_scope {
         text.frame
-            .end_deferred_decorations(&text.lines, list.commands.edit());
+            .paint_held_lines(scope.text(), &text.lines, list.commands.edit());
     }
 }
 
@@ -3816,19 +3846,20 @@ fn emit_inline_element_decoration<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    let pixels = list.pixels();
     let paintable = text
         .frame
         .inline_fragments(id)
         .map(|inline_fragments| {
             inline_fragments
                 .iter()
-                .copied()
-                .filter(paintable_fragment)
+                .filter(|fragment| paintable_fragment(fragment))
+                .map(|fragment| pixels.snapped(fragment))
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
     if !paintable.is_empty() {
-        if !text.frame.mark_decoration_painted(id) {
+        if !text.frame.starts_decorating(id) {
             return;
         }
         let letters = letters(dom, styles, fragments, id, text);
@@ -3843,8 +3874,9 @@ fn emit_inline_element_decoration<D>(
         && let Some(fragment) = fragments
             .get(id)
             .filter(|fragment| paintable_fragment(fragment))
-        && text.frame.mark_decoration_painted(id)
+        && text.frame.starts_decorating(id)
     {
+        let fragment = &pixels.snapped(fragment);
         let letters = letters(dom, styles, fragments, id, text);
         emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
         emit_background(list, style, fragment, letters.as_ref());

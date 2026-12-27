@@ -1,8 +1,4 @@
-use super::{
-    ShapeKey, TextShapingOptions,
-    shaping::{ShapeWorker, UnbrokenText},
-    stats,
-};
+use super::{TextShapingOptions, cache::ShapeKey, shaped::ShapedText, shaping::ShapeWorker, stats};
 use rayon::prelude::*;
 use std::sync::{
     Arc,
@@ -39,13 +35,11 @@ impl ParallelShaping {
         keys: &[ShapeKey],
         fonts: &genet_fonts::FontSet,
         timing: bool,
-    ) -> Vec<(UnbrokenText, u64)> {
+    ) -> Vec<(ShapedText, u64)> {
         let pool = self.pool.as_ref().expect("admitted pool");
         let slots = keys.len().min(pool.current_num_threads());
-        self.workers.resize_with(slots, || ShapeWorker {
-            fonts: fonts.clone(),
-            layout_context: parley::LayoutContext::new(),
-        });
+        self.workers
+            .resize_with(slots, || ShapeWorker::over(fonts.clone()));
         let next = AtomicUsize::new(0);
         #[cfg(test)]
         let hook = &self.hook;

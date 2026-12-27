@@ -98,6 +98,7 @@ fn has_specified_text(shorthand: ShorthandId) -> bool {
                 | ShorthandId::Outline
                 | ShorthandId::Background
                 | ShorthandId::BackgroundPosition
+                | ShorthandId::WhiteSpace
         )
 }
 
@@ -282,6 +283,13 @@ pub fn reconstruct_specified_shorthand(
             behavior: values[4].parse().ok()?,
         }
         .serialize(),
+        "white-space" => Some(
+            values::WhiteSpaceParts {
+                collapse: values[0].parse().ok()?,
+                wrap: values[1].parse().ok()?,
+            }
+            .to_string(),
+        ),
         "background" => {
             values::BackgroundParts::<values::SpecifiedColor>::read_longhands(&values)?.serialize()
         },

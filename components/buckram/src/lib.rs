@@ -12,6 +12,8 @@ mod grid_geometry;
 mod multicol;
 mod intrinsic;
 mod positioning;
+mod ratio;
+mod replaced;
 mod sticky;
 mod table;
 mod taffy_adapter;
@@ -21,13 +23,11 @@ pub use alignment::{
 };
 pub use id_hash::{IdMap, IdSet};
 pub use block::{
-    BlockBoxSizing, BlockContainingBlock, BlockCornerRadii, BlockCornerRadius, BlockDeferral,
-    BlockDimensions, BlockFormattingContext, BlockMarginCollapse, BlockMarginState, BlockPlacement,
-    BlockPosition, BlockSizeValue, BlockStyle, ClearSide, CollapsedMargin, FloatAvailableSpace,
-    FloatAvoidingPlacement, FloatLineConstraints, FloatReferenceBox, FloatSide, FlowLength,
-    FlowLengthAuto, OverconstrainedInlineAlignment, UsedInlineSize, solve_float_inline_size,
-    solve_in_flow_inline_size, solve_in_flow_inline_size_for_available,
-    solve_shrink_to_fit_inline_size,
+    BlockBoxSizing, BlockContainingBlock, BlockCornerRadii, BlockCornerRadius, BlockDimensions,
+    BlockFormattingContext, BlockMarginCollapse, BlockMarginState, BlockPlacement, BlockPosition,
+    BlockSizeValue, BlockStyle, ClearSide, CollapsedMargin, FloatAvailableSpace,
+    FloatLineConstraints, FloatReferenceBox, FloatSide, FlowLength, FlowLengthAuto,
+    OverconstrainedInlineAlignment, UsedInlineSize,
 };
 pub use box_tree::{
     AnonymousBoxKind, BoxGeneration, BoxId, BoxOrigin, BoxTreeInput, ChildSpliceRefusal,
@@ -42,7 +42,7 @@ pub use flow::{
 pub use grid::{
     Available, CalcSlot, ContainerFrame, GridAreas, GridAutoFlow, GridAxis, GridChild,
     GridContainerInput, GridItemInput, GridLayout, GridLength, GridName, GridOutcome,
-    GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure, ItemOutput, LinePair,
+    GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure, ItemOutput, ItemRatio, LinePair,
     MAX_GRID_TRACKS, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis, PlacedItem,
     PositionedArea, RepeatCount, Repetition, SizeQuery, TemplateEntry, TrackSize, layout_grid,
 };
@@ -68,8 +68,10 @@ pub use multicol::{
     LineColumn, LineColumns,
 };
 pub use positioning::{
-    PositionedBoxGeometry, PositionedBoxInput, ReplacedSize, solve_positioned_box,
+    PositionedBoxGeometry, PositionedBoxInput, ReplacedSize, StaticEdge, solve_positioned_box,
 };
+pub use ratio::BoxRatio;
+pub use replaced::ReplacedBox;
 pub use sticky::{StickyAxisInput, solve_sticky_axis};
 pub use table::{
     CellCollapsedBorderMetrics, CollapsedBorderGeometry, CollapsedBorderGeometryError,
@@ -90,6 +92,6 @@ pub use table::{
 };
 pub use taffy_adapter::{
     AlgorithmAvailableSpace, AlgorithmCore, AlgorithmKind, AlgorithmLayout, AlgorithmNodeId,
-    AlgorithmSize, AlgorithmTree, BlockAlgorithm, FragmentationDispatch,
-    FragmentationOutput, NodeReplay, NodeRounding,
+    AlgorithmSize, AlgorithmTree, FragmentationDispatch, FragmentationOutput, InlineContent,
+    LineBox, NodeReplay, NodeRounding,
 };

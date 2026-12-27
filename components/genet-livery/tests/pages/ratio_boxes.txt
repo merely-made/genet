@@ -1,0 +1,1275 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px }
+== block, ratio
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== block, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== block, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== block, max-height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== block, small max-width, no ratio
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="max-width: 16px">xx xx</div></div>
+== block, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== block, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== block, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== block, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== block, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== block, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== float, ratio
+.box x 0 0 200 0
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2">xx xx</div></div>
+== float, width
+.box x 0 0 200 0
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; width: 80px">xx xx</div></div>
+== float, height
+.box x 0 0 200 0
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== float, height, padding, border-box
+.box x 0 0 200 0
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== float, small max-height
+.box x 0 0 200 0
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== float, small max-width
+.box x 0 0 200 0
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== float, max-width
+.box x 0 0 200 0
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== float, width and max-height
+.box x 0 0 200 0
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== float, height and max-width
+.box x 0 0 200 0
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== float, smaller than the content, no minimum
+.box x 0 0 200 0
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="float: left; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== inline-block, ratio, padding, border-box
+.box x 0 0 200 35
+.box a 10 0 70 35
+.text 0 5 10 10
+.text 20 5 20 10 | 50 5 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</span></div>
+== inline-block, auto ratio, padding, border-box
+.box x 0 0 200 35
+.box a 10 0 70 35
+.text 0 5 10 10
+.text 20 5 20 10 | 50 5 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</span></div>
+== inline-block, width, padding, border-box
+.box x 0 0 200 40
+.box a 10 0 80 40
+.text 0 5 10 10
+.text 20 5 20 10 | 50 5 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</span></div>
+== inline-block, height, padding, border-box
+.box x 0 0 200 30
+.box a 10 0 60 30
+.text 0 15 10 10
+.text 20 5 20 10 | 20 15 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</span></div>
+== inline-block, small max-height
+.box x 0 0 200 20
+.box a 10 0 20 10
+.text 0 10 10 10
+.text 10 0 20 10 | 10 10 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; max-height: 10px">xx xx</span></div>
+== inline-block, small max-width
+.box x 0 0 200 20
+.box a 10 0 16 20
+.text 0 10 10 10
+.text 10 0 20 10 | 10 10 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; max-width: 16px">xx xx</span></div>
+== inline-block, max-width
+.box x 0 0 200 25
+.box a 10 0 50 25
+.text 0 0 10 10
+.text 10 0 20 10 | 40 0 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; max-width: 60px">xx xx</span></div>
+== inline-block, width and max-height
+.box x 0 0 200 20
+.box a 10 0 80 20
+.text 0 0 10 10
+.text 10 0 20 10 | 40 0 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</span></div>
+== inline-block, height and max-width
+.box x 0 0 200 60
+.box a 10 0 80 60
+.text 0 0 10 10
+.text 10 0 20 10 | 40 0 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</span></div>
+== inline-block, smaller than the content, no minimum
+.box x 0 0 200 20
+.box a 10 0 30 3
+.text 0 10 10 10
+.text 10 0 20 10 | 10 10 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</span></div>
+== inline-block, smaller than the content, hidden
+.box x 0 0 200 10
+.box a 10 5 30 3
+.text 0 0 10 10
+.text 10 5 20 10 | 10 15 20 10
+<div class="x">q<span class="a" style="display: inline-block; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</span></div>
+== positioned, ratio, padding
+.box x 0 0 200 90
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== positioned, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== positioned, height, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned, small max-height
+.box x 0 0 200 90
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== positioned, small max-width, no ratio
+.box x 0 0 200 90
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; max-width: 16px">xx xx</div></div>
+== positioned, max-width
+.box x 0 0 200 90
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== positioned, smaller than the content, hidden
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== positioned with insets, ratio, padding, border-box
+.box x 0 0 200 90
+.box a 10 0 180 90
+.text 20 5 20 10 | 50 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned with insets, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 10 0 180 90
+.text 20 5 20 10 | 50 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned with insets, width, padding, border-box
+.box x 0 0 200 90
+.box a 10 0 80 40
+.text 20 5 20 10 | 50 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned with insets, width, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 10 0 80 40
+.text 20 5 20 10 | 50 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned with insets, max-height
+.box x 0 0 200 90
+.box a 10 0 60 30
+.text 10 0 20 10 | 40 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== positioned with insets, small max-height
+.box x 0 0 200 90
+.box a 10 0 20 10
+.text 10 0 20 10 | 10 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== positioned with insets, small max-width
+.box x 0 0 200 90
+.box a 10 0 16 20
+.text 10 0 20 10 | 10 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== positioned with insets, min-height
+.box x 0 0 200 90
+.box a 10 0 220 110
+.text 10 0 20 10 | 40 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== positioned with insets, max-width
+.box x 0 0 200 90
+.box a 10 0 60 30
+.text 10 0 20 10 | 40 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== positioned with insets, width and max-height
+.box x 0 0 200 90
+.box a 10 0 80 20
+.text 10 0 20 10 | 40 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== positioned with insets, height and max-width
+.box x 0 0 200 90
+.box a 10 0 80 60
+.text 10 0 20 10 | 40 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== positioned with insets, smaller than the content
+.box x 0 0 200 90
+.box a 10 0 30 20
+.text 10 0 20 10 | 10 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== positioned with insets, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 10 0 30 3
+.text 10 0 20 10 | 10 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="position: absolute; left: 10px; right: 10px; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid, ratio
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== grid, ratio, padding
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== grid, ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, auto ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== grid, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== grid, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== grid, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== grid start, ratio, padding
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== grid start, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid start, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid start, small max-height
+.box x 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== grid start, small max-width
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== grid start, small max-width, no ratio
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="max-width: 16px">xx xx</div></div>
+== grid start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== grid start, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== grid start, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== grid stretch in a row of 90px, ratio
+.box x 0 0 200 90
+.box a 0 0 180 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== grid stretch in a row of 90px, width
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== grid stretch in a row of 90px, width, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid stretch in a row of 90px, height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid stretch in a row of 90px, small max-height
+.box x 0 0 200 90
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== grid stretch in a row of 90px, small max-width
+.box x 0 0 200 90
+.box a 0 0 16 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== grid stretch in a row of 90px, small max-width, no ratio
+.box x 0 0 200 90
+.box a 0 0 16 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="max-width: 16px">xx xx</div></div>
+== grid stretch in a row of 90px, max-width
+.box x 0 0 200 90
+.box a 0 0 60 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid stretch in a row of 90px, width and max-height
+.box x 0 0 200 90
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== grid stretch in a row of 90px, height and max-width
+.box x 0 0 200 90
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== grid stretch in a row of 90px, smaller than the content
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch; justify-items: start"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== grid with an automatic column, ratio, padding
+.differs Chromium sizes the columns again as if the item filled its row
+.box x 0 0 200 62.5
+.box a 0 0 152.5 76.25
+.text 10 5 20 10 | 40 5 20 10
+.text 152.5 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+.text 120 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+.text 130 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+.text 120 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, max-height
+.differs Chromium sizes the columns again as if the item filled its row
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+.text 120 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, small max-width, no ratio
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+.text 98 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="max-width: 16px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+.text 220 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, max-width
+.differs Chromium sizes the columns again as if the item filled its row
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+.text 120 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+.text 130 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+.text 130 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 105 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div><b class="b">yy</b></div>
+== grid with an automatic column, smaller than the content, no minimum
+.box x 0 0 200 10
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+.text 105 0 20 10
+<div class="x" style="display: grid; grid-template-columns: auto auto"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div><b class="b">yy</b></div>
+== flex row, empty, ratio, padding
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; padding: 5px 10px"></div></div>
+== flex row, empty, ratio, padding, border-box
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box"></div></div>
+== flex row, empty, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box"></div></div>
+== flex row, empty, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box"></div></div>
+== flex row, empty, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box"></div></div>
+== flex row, empty, small max-height
+.box x 0 0 200 0
+.box a 0 0 0 0
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-height: 10px"></div></div>
+== flex row, empty, small max-width
+.box x 0 0 200 0
+.box a 0 0 0 0
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-width: 16px"></div></div>
+== flex row, empty, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; min-width: 220px"></div></div>
+== flex row, empty, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px"></div></div>
+== flex row, empty, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px"></div></div>
+== flex row, empty, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0"></div></div>
+== flex row, empty, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden"></div></div>
+== grid, stretched in a row of 90px, ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 180 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a row of 90px, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 180 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a row of 90px, width, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a row of 90px, width, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a row of 90px, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== grid, stretched in a row of 90px, height, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a row of 90px, max-height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== grid, stretched in a row of 90px, min-height
+.box x 0 0 200 90
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== grid, stretched in a row of 90px, max-width
+.box x 0 0 200 90
+.box a 0 0 60 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid, stretched in a row of 90px, width and max-height
+.box x 0 0 200 90
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== grid, stretched in a row of 90px, height and max-width
+.box x 0 0 200 90
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== grid, stretched in a row of 90px, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px; align-items: stretch"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid, stretched in a column of 90px, ratio
+.box x 0 0 200 45
+.box a 0 0 90 45
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== grid, stretched in a column of 90px, ratio, padding
+.box x 0 0 200 45
+.box a 0 0 90 45
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== grid, stretched in a column of 90px, ratio, padding, border-box
+.box x 0 0 200 45
+.box a 0 0 90 45
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a column of 90px, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== grid, stretched in a column of 90px, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a column of 90px, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a column of 90px, height
+.box x 0 0 200 30
+.box a 0 0 90 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid, stretched in a column of 90px, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 90 30
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, stretched in a column of 90px, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 90px; justify-items: stretch"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== grid, both stretched, ratio
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== grid, both stretched, ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, both stretched, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== grid, both stretched, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, both stretched, height, padding
+.box x 0 0 200 40
+.box a 0 0 200 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== grid, both stretched, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 200 30
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, both stretched, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; align-items: stretch; justify-items: stretch"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid with a row of 90px, ratio, padding
+.box x 0 0 200 90
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== grid with a row of 90px, width, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid with a row of 90px, height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid with a row of 90px, max-height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== grid with a row of 90px, min-height
+.box x 0 0 200 90
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== grid with a row of 90px, max-width
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid with a row of 90px, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-rows: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid column of 60px, auto ratio, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid column of 60px, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid column of 60px, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== grid column of 60px, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid column of 60px, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== grid column of 60px, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== grid column of 60px, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid column of 60px, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; grid-template-columns: 60px; justify-items: start"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== grid, centred by margins, ratio, padding
+.box x 0 0 200 35
+.box a 65 0 70 35
+.text 75 5 20 10 | 105 5 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== grid, centred by margins, auto ratio, padding, border-box
+.box x 0 0 200 35
+.box a 65 0 70 35
+.text 75 5 20 10 | 105 5 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, centred by margins, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 60 0 80 40
+.text 70 5 20 10 | 100 5 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid, centred by margins, height
+.box x 0 0 200 30
+.box a 70 0 60 30
+.text 70 0 20 10 | 100 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid, centred by margins, max-height
+.box x 0 0 200 25
+.box a 75 0 50 25
+.text 75 0 20 10 | 105 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== grid, centred by margins, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== grid, centred by margins, max-width
+.box x 0 0 200 25
+.box a 75 0 50 25
+.text 75 0 20 10 | 105 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid, centred by margins, width and max-height
+.box x 0 0 200 20
+.box a 60 0 80 20
+.text 60 0 20 10 | 90 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== grid, centred by margins, height and max-width
+.box x 0 0 200 60
+.box a 60 0 80 60
+.text 60 0 20 10 | 90 0 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== grid, centred by margins, smaller than the content
+.box x 0 0 200 20
+.box a 85 0 30 20
+.text 85 0 20 10 | 85 10 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== grid, centred by margins, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 85 0 30 3
+.text 85 0 20 10 | 85 10 20 10
+<div class="x" style="display: grid"><div class="a" style="margin: auto; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== flex box in a grid, ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a grid, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a grid, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex box in a grid, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a grid, max-height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex box in a grid, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex box in a grid, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex box in a grid, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex box in a grid, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex box in a grid, smaller than the content
+.differs a flex box with a ratio is not lower than its content, in Chromium it is
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex box in a grid, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== flex box at the start of a grid, ratio, padding
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== flex box at the start of a grid, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex box at the start of a grid, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== flex box at the start of a grid, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box at the start of a grid, max-height
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex box at the start of a grid, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex box at the start of a grid, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== flex box at the start of a grid, smaller than the content
+.differs a flex box with a ratio is not lower than its content, in Chromium it is
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex box at the start of a grid, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid; justify-items: start; align-items: start"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== grid in a grid, auto ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid in a grid, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid in a grid, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid in a grid, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== grid in a grid, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid in a grid, max-height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== grid in a grid, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== grid in a grid, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid in a grid, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid in a grid, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: grid"><div class="a" style="display: grid; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== flex box in a block, ratio, padding
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== flex box in a block, auto ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a block, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex box in a block, max-height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex box in a block, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex box in a block, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex box in a block, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex box in a block, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex box in a block, smaller than the content
+.differs a flex box with a ratio is not lower than its content, in Chromium it is
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== grid in a block, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== grid in a block, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== grid in a block, max-height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== grid in a block, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== grid in a block, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== grid in a block, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== grid in a block, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x"><div class="a" style="display: grid; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== flex box in a flex row, ratio
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2">xx xx</div></div>
+== flex box in a flex row, ratio, padding
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== flex box in a flex row, ratio, padding, border-box
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a flex row, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex box in a flex row, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a flex row, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a flex row, max-height
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex box in a flex row, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex box in a flex row, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex box in a flex row, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex box in a flex row, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex box in a flex row, smaller than the content
+.differs a flex box with a ratio is not lower than its content, in Chromium it is
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex box in a flex row, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== flex box in a flex column, auto ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a flex column, height
+.box x 0 0 200 30
+.box a 0 0 200 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex box in a flex column, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 200 30
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex box in a flex column, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex box in a flex column, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex box in a flex column, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex box in a flex column, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="display: flex; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== floated flex box, ratio, padding
+.box x 0 0 200 10
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== floated flex box, ratio, padding, border-box
+.box x 0 0 200 10
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== floated flex box, auto ratio, padding, border-box
+.box x 0 0 200 10
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== floated flex box, width, padding, border-box
+.box x 0 0 200 10
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== floated flex box, width, auto ratio, padding, border-box
+.box x 0 0 200 10
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== floated flex box, height, padding
+.box x 0 0 200 10
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== floated flex box, max-height
+.box x 0 0 200 10
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== floated flex box, min-height
+.box x 0 0 200 10
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== floated flex box, min-width
+.box x 0 0 200 10
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== floated flex box, width and max-height
+.box x 0 0 200 10
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== floated flex box, height and max-width
+.box x 0 0 200 10
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== floated flex box, smaller than the content
+.differs a flex box with a ratio is not lower than its content, in Chromium it is
+.box x 0 0 200 10
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 10; width: 30px">xx xx</div></div>
+== floated flex box, smaller than the content, hidden
+.box x 0 0 200 10
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="height: 10px"><div class="a" style="display: flex; float: left; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== positioned flex box, ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned flex box, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned flex box, width, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned flex box, height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; height: 30px">xx xx</div></div>
+== positioned flex box, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== positioned flex box, height, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== positioned flex box, min-width
+.box x 0 0 200 90
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== positioned flex box, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== positioned flex box, smaller than the content, hidden
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="position: relative; height: 90px"><div class="a" style="display: flex; position: absolute; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>

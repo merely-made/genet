@@ -1,0 +1,417 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
+== a vertical cell with paddings
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 80 80
+.box c 0 0 80 80
+.box d 40 10 20 40
+<table class="t"><tr><td class="c l" style="padding: 10px 20px 30px 40px"><div class="d" style="width: 20px; height: 40px"></div></td></tr></table>
+== a vertical-rl cell with paddings
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 80 80
+.box c 0 0 80 80
+.box d 40 10 20 40
+<table class="t"><tr><td class="c v" style="padding: 10px 20px 30px 40px"><div class="d" style="width: 20px; height: 40px"></div></td></tr></table>
+== a vertical cell with words
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 16 114
+.box c 0 0 16 114
+.text 4 1 10 10 | 4 11 10 10 | 4 21 10 10 | 4 41 10 10 | 4 51 10 10 | 4 71 10 10 | 4 81 10 10 | 4 91 10 10 | 4 101 10 10
+<table class="t"><tr><td class="c l" style="padding: 1px 2px 3px 4px">xxx xx xxxx</td></tr></table>
+== a vertical cell beside a high one
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 15 110
+.box c 5 0 10 110
+.box b 0 0 5 110
+.text 5 0 10 10 | 5 10 10 10 | 5 20 10 10 | 5 40 10 10 | 5 50 10 10 | 5 70 10 10 | 5 80 10 10 | 5 90 10 10 | 5 100 10 10
+<table class="t"><tr><td class="b"><div style="height: 50px; width: 5px"></div></td><td class="c l">xxx xx xxxx</td></tr></table>
+== a vertical cell with a set width
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 50 110
+.box c 0 0 50 110
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 40 10 10 | 20 50 10 10 | 20 70 10 10 | 20 80 10 10 | 20 90 10 10 | 20 100 10 10
+<table class="t"><tr><td class="c l" style="width: 50px">xxx xx xxxx</td></tr></table>
+== a vertical cell with a set height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 20 60
+.box c 0 0 20 60
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 40 10 10 | 0 50 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10
+<table class="t"><tr><td class="c l" style="height: 60px">xxx xx xxxx</td></tr></table>
+== a vertical cell in a table with a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 10 110
+.box c 0 0 10 110
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 40 10 10 | 0 50 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10
+<table class="t" style="height: 70px"><tr><td class="c l">xxx xx xxxx</td></tr></table>
+== a vertical cell in a table with a width
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 200 110
+.box c 0 0 33.328 110
+.box b 33.328 0 166.672 110
+.text 11.656 0 10 10 | 11.656 10 10 10 | 11.656 20 10 10 | 11.656 40 10 10 | 11.656 50 10 10 | 11.656 70 10 10 | 11.656 80 10 10 | 11.656 90 10 10 | 11.656 100 10 10
+.text 33.328 50 20 10 | 63.328 50 20 10
+<table class="t" style="width: 200px"><tr><td class="c l">xxx xx xxxx</td><td class="b">xx xx</td></tr></table>
+== a vertical cell with a border
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.differs the paddings of a turned cell count, as in Firefox
+.box t 0 0 24 46
+.box c 0 0 24 46
+.box d 1 4 20 40
+<table class="t"><tr><td class="c l" style="border: solid; border-width: 1px 2px 3px 4px"><div class="d" style="width: 20px; height: 40px"></div></td></tr></table>
+== a vertical cell, two blocks
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 30 40
+.box c 0 0 30 40
+.box d 0 0 20 40
+.box e 20 0 10 30
+<table class="t"><tr><td class="c l"><div class="d" style="width: 20px; height: 40px"></div><div class="e" style="width: 10px; height: 30px"></div></td></tr></table>
+== a vertical-rl cell, two blocks, a wide column
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 100 40
+.box c 0 0 100 40
+.box d 45 0 20 40
+.box e 35 0 10 30
+<table class="t" style="width: 100px"><tr><td class="c v"><div class="d" style="width: 20px; height: 40px"></div><div class="e" style="width: 10px; height: 30px"></div></td></tr></table>
+== a vertical cell, aligned at the bottom
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 25 90
+.box c 5 0 20 90
+.box b 0 0 5 90
+.box d 5 0 20 40
+<table class="t"><tr><td class="b"><div style="height: 90px; width: 5px"></div></td><td class="c l" style="vertical-align: bottom"><div class="d" style="width: 20px; height: 40px"></div></td></tr></table>
+== a vertical cell, in the middle
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box t 0 0 25 90
+.box c 5 0 20 90
+.box b 0 0 5 90
+.box d 5 0 20 40
+<table class="t"><tr><td class="b"><div style="height: 90px; width: 5px"></div></td><td class="c l" style="vertical-align: middle"><div class="d" style="width: 20px; height: 40px"></div></td></tr></table>
+== a vertical block, the nearest scroll box has a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.differs the nearest scroll box limits a turned box, as in Firefox
+.box s 0 0 300 80
+.box p 0 0 300 170
+.box o 0 0 10 150
+.text 0 0 10 10 | 0 20 10 10 | 0 40 10 10 | 0 60 10 10 | 0 80 10 10 | 0 100 10 10 | 0 120 10 10 | 0 140 10 10
+<div class="s" style="height: 80px; width: 300px; overflow: hidden"><div class="p" style="padding-bottom: 20px"><div class="o l">x x x x x x x x</div></div></div>
+== a vertical block, a scroll box further up has a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.differs the nearest scroll box limits a turned box, as in Firefox
+.box s 0 0 300 80
+.box p 0 0 300 170
+.box o 0 0 10 150
+.text 0 0 10 10 | 0 20 10 10 | 0 40 10 10 | 0 60 10 10 | 0 80 10 10 | 0 100 10 10 | 0 120 10 10 | 0 140 10 10
+<div class="s" style="height: 80px; width: 300px; overflow: hidden"><div><div class="p" style="padding-bottom: 20px"><div class="o l">x x x x x x x x</div></div></div></div>
+== a vertical block, a scroll box with paddings
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.differs the nearest scroll box limits a turned box, as in Firefox
+.box s 0 0 300 100
+.box p 0 10 300 150
+.box o 0 10 10 150
+.text 0 10 10 10 | 0 30 10 10 | 0 50 10 10 | 0 70 10 10 | 0 90 10 10 | 0 110 10 10 | 0 130 10 10 | 0 150 10 10
+<div class="s" style="height: 80px; padding: 10px 0; width: 300px; overflow: hidden"><div class="p"><div class="o l">x x x x x x x x</div></div></div>
+== a vertical block, a scroll box with a greatest height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.differs the nearest scroll box limits a turned box, as in Firefox
+.box s 0 0 300 80
+.box p 0 0 300 150
+.box o 0 0 10 150
+.text 0 0 10 10 | 0 20 10 10 | 0 40 10 10 | 0 60 10 10 | 0 80 10 10 | 0 100 10 10 | 0 120 10 10 | 0 140 10 10
+<div class="s" style="max-height: 80px; width: 300px; overflow: hidden"><div class="p"><div class="o l">x x x x x x x x</div></div></div>
+== a vertical block, a high box that doesn't scroll
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box s 0 0 300 80
+.box p 0 0 300 150
+.box o 0 0 10 150
+.text 0 0 10 10 | 0 20 10 10 | 0 40 10 10 | 0 60 10 10 | 0 80 10 10 | 0 100 10 10 | 0 120 10 10 | 0 140 10 10
+<div class="s" style="height: 80px; width: 300px"><div class="p"><div class="o l">x x x x x x x x</div></div></div>
+== a vertical block in a scroll box with a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box s 0 0 300 80
+.box o 0 0 20 80
+.text 0 0 10 10 | 0 20 10 10 | 0 40 10 10 | 0 60 10 10 | 10 0 10 10 | 10 20 10 10 | 10 40 10 10 | 10 60 10 10
+<div class="s" style="height: 80px; width: 300px; overflow: hidden"><div class="o l">x x x x x x x x</div></div>
+== a vertical block, its parent higher than the window
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box p 0 0 800 720
+.box o 0 0 20 720
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10 | 0 200 10 10 | 0 210 10 10 | 0 220 10 10 | 0 230 10 10 | 0 240 10 10 | 0 250 10 10 | 0 260 10 10 | 0 270 10 10 | 0 280 10 10 | 0 290 10 10 | 0 300 10 10 | 0 310 10 10 | 0 320 10 10 | 0 330 10 10 | 0 340 10 10 | 0 350 10 10 | 0 360 10 10 | 0 370 10 10 | 0 380 10 10 | 0 390 10 10 | 0 400 10 10 | 0 410 10 10 | 0 420 10 10 | 0 430 10 10 | 0 440 10 10 | 0 450 10 10 | 0 460 10 10 | 0 470 10 10 | 0 480 10 10 | 0 490 10 10 | 0 500 10 10 | 0 510 10 10 | 0 520 10 10 | 0 530 10 10 | 0 540 10 10 | 0 550 10 10 | 0 560 10 10 | 0 570 10 10 | 0 580 10 10 | 0 590 10 10 | 0 600 10 10 | 0 610 10 10 | 0 620 10 10 | 0 630 10 10 | 0 640 10 10 | 0 650 10 10 | 0 660 10 10 | 0 670 10 10 | 0 680 10 10 | 0 690 10 10 | 0 700 10 10 | 0 710 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10 | 10 90 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 130 10 10 | 10 140 10 10 | 10 150 10 10 | 10 160 10 10 | 10 170 10 10 | 10 180 10 10 | 10 190 10 10 | 10 200 10 10 | 10 210 10 10 | 10 220 10 10 | 10 230 10 10 | 10 240 10 10 | 10 250 10 10 | 10 260 10 10 | 10 270 10 10
+<div class="p" style="height: 720px"><div class="o l" style="line-break: anywhere">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></div>
+== a vertical block, its parent at least higher than the window
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box p 0 0 800 720
+.box o 0 0 20 600
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10 | 0 200 10 10 | 0 210 10 10 | 0 220 10 10 | 0 230 10 10 | 0 240 10 10 | 0 250 10 10 | 0 260 10 10 | 0 270 10 10 | 0 280 10 10 | 0 290 10 10 | 0 300 10 10 | 0 310 10 10 | 0 320 10 10 | 0 330 10 10 | 0 340 10 10 | 0 350 10 10 | 0 360 10 10 | 0 370 10 10 | 0 380 10 10 | 0 390 10 10 | 0 400 10 10 | 0 410 10 10 | 0 420 10 10 | 0 430 10 10 | 0 440 10 10 | 0 450 10 10 | 0 460 10 10 | 0 470 10 10 | 0 480 10 10 | 0 490 10 10 | 0 500 10 10 | 0 510 10 10 | 0 520 10 10 | 0 530 10 10 | 0 540 10 10 | 0 550 10 10 | 0 560 10 10 | 0 570 10 10 | 0 580 10 10 | 0 590 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10 | 10 90 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 130 10 10 | 10 140 10 10 | 10 150 10 10 | 10 160 10 10 | 10 170 10 10 | 10 180 10 10 | 10 190 10 10 | 10 200 10 10 | 10 210 10 10 | 10 220 10 10 | 10 230 10 10 | 10 240 10 10 | 10 250 10 10 | 10 260 10 10 | 10 270 10 10 | 10 280 10 10 | 10 290 10 10 | 10 300 10 10 | 10 310 10 10 | 10 320 10 10 | 10 330 10 10 | 10 340 10 10 | 10 350 10 10 | 10 360 10 10 | 10 370 10 10 | 10 380 10 10 | 10 390 10 10
+<div class="p" style="min-height: 720px"><div class="o l" style="line-break: anywhere">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></div>
+== a vertical block, its parent at most higher than the window
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb }
+.box p 0 0 800 600
+.box o 0 0 20 600
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10 | 0 200 10 10 | 0 210 10 10 | 0 220 10 10 | 0 230 10 10 | 0 240 10 10 | 0 250 10 10 | 0 260 10 10 | 0 270 10 10 | 0 280 10 10 | 0 290 10 10 | 0 300 10 10 | 0 310 10 10 | 0 320 10 10 | 0 330 10 10 | 0 340 10 10 | 0 350 10 10 | 0 360 10 10 | 0 370 10 10 | 0 380 10 10 | 0 390 10 10 | 0 400 10 10 | 0 410 10 10 | 0 420 10 10 | 0 430 10 10 | 0 440 10 10 | 0 450 10 10 | 0 460 10 10 | 0 470 10 10 | 0 480 10 10 | 0 490 10 10 | 0 500 10 10 | 0 510 10 10 | 0 520 10 10 | 0 530 10 10 | 0 540 10 10 | 0 550 10 10 | 0 560 10 10 | 0 570 10 10 | 0 580 10 10 | 0 590 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10 | 10 90 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 130 10 10 | 10 140 10 10 | 10 150 10 10 | 10 160 10 10 | 10 170 10 10 | 10 180 10 10 | 10 190 10 10 | 10 200 10 10 | 10 210 10 10 | 10 220 10 10 | 10 230 10 10 | 10 240 10 10 | 10 250 10 10 | 10 260 10 10 | 10 270 10 10 | 10 280 10 10 | 10 290 10 10 | 10 300 10 10 | 10 310 10 10 | 10 320 10 10 | 10 330 10 10 | 10 340 10 10 | 10 350 10 10 | 10 360 10 10 | 10 370 10 10 | 10 380 10 10 | 10 390 10 10
+<div class="p" style="max-height: 720px"><div class="o l" style="line-break: anywhere">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></div>
+== a long vertical cell in the window
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 20 600
+.box c 0 0 20 600
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10 | 0 200 10 10 | 0 210 10 10 | 0 220 10 10 | 0 230 10 10 | 0 240 10 10 | 0 250 10 10 | 0 260 10 10 | 0 270 10 10 | 0 280 10 10 | 0 290 10 10 | 0 300 10 10 | 0 310 10 10 | 0 320 10 10 | 0 330 10 10 | 0 340 10 10 | 0 350 10 10 | 0 360 10 10 | 0 370 10 10 | 0 380 10 10 | 0 390 10 10 | 0 400 10 10 | 0 410 10 10 | 0 420 10 10 | 0 430 10 10 | 0 440 10 10 | 0 450 10 10 | 0 460 10 10 | 0 470 10 10 | 0 480 10 10 | 0 490 10 10 | 0 500 10 10 | 0 510 10 10 | 0 520 10 10 | 0 530 10 10 | 0 540 10 10 | 0 550 10 10 | 0 560 10 10 | 0 570 10 10 | 0 580 10 10 | 0 590 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10 | 10 90 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 130 10 10 | 10 140 10 10 | 10 150 10 10 | 10 160 10 10 | 10 170 10 10 | 10 180 10 10 | 10 190 10 10 | 10 200 10 10 | 10 210 10 10 | 10 220 10 10 | 10 230 10 10 | 10 240 10 10 | 10 250 10 10 | 10 260 10 10 | 10 270 10 10 | 10 280 10 10 | 10 290 10 10 | 10 300 10 10 | 10 310 10 10 | 10 320 10 10 | 10 330 10 10 | 10 340 10 10 | 10 350 10 10 | 10 360 10 10 | 10 370 10 10 | 10 380 10 10 | 10 390 10 10
+<table class="t"><tr><td class="c l">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a long vertical cell in a scroll box
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.differs the nearest scroll box limits a turned box, as in Firefox
+.box s 0 0 800 80
+.box t 0 0 10 200
+.box c 0 0 10 200
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10
+<div class="s" style="height: 80px; overflow: hidden"><table class="t"><tr><td class="c l">xxxxxxxxxxxxxxxxxxxx</td></tr></table></div>
+== a long vertical cell in a box with a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box s 0 0 800 80
+.box t 0 0 10 200
+.box c 0 0 10 200
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10
+<div class="s" style="height: 80px"><table class="t"><tr><td class="c l">xxxxxxxxxxxxxxxxxxxx</td></tr></table></div>
+== a long vertical cell in a table with a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 10 200
+.box c 0 0 10 200
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10
+<table class="t" style="height: 80px"><tr><td class="c l">xxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a long vertical cell in a row with a height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 10 200
+.box c 0 0 10 200
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10
+<table class="t"><tr style="height: 80px"><td class="c l">xxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a long vertical cell, itself with a least height
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 10 200
+.box c 0 0 10 200
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10 | 0 140 10 10 | 0 150 10 10 | 0 160 10 10 | 0 170 10 10 | 0 180 10 10 | 0 190 10 10
+<table class="t"><tr><td class="c l" style="min-height: 80px">xxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a long vertical cell, itself with a height and paddings
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 40 90
+.box c 0 0 40 90
+.text 5 5 10 10 | 5 15 10 10 | 5 25 10 10 | 5 35 10 10 | 5 45 10 10 | 5 55 10 10 | 5 65 10 10 | 5 75 10 10 | 15 5 10 10 | 15 15 10 10 | 15 25 10 10 | 15 35 10 10 | 15 45 10 10 | 15 55 10 10 | 15 65 10 10 | 15 75 10 10 | 25 5 10 10 | 25 15 10 10 | 25 25 10 10 | 25 35 10 10
+<table class="t"><tr><td class="c l" style="height: 80px; padding: 5px">xxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a vertical cell with a height in percent
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.differs a turned cell takes no height from its table, as in Firefox
+.box t 0 0 15 600
+.box c 5 0 10 600
+.box b 0 0 5 600
+.text 5 0 10 10 | 5 10 10 10 | 5 20 10 10 | 5 30 10 10 | 5 40 10 10 | 5 50 10 10 | 5 60 10 10 | 5 70 10 10 | 5 80 10 10 | 5 90 10 10 | 5 100 10 10 | 5 110 10 10 | 5 120 10 10 | 5 130 10 10 | 5 140 10 10 | 5 150 10 10 | 5 160 10 10 | 5 170 10 10 | 5 180 10 10 | 5 190 10 10
+<table class="t"><tr><td class="b"><div style="height: 50px; width: 5px"></div></td><td class="c l" style="height: 100%">xxxxxxxxxxxxxxxxxxxx</td></tr></table>
+== a vertical cell, top
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 50 30
+.box c 0 0 50 30
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10
+<table class="t"><tr><td class="c l" style="vertical-align: top; width: 50px">xxx</td></tr></table>
+== a vertical cell, bottom
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 50 30
+.box c 0 0 50 30
+.text 40 0 10 10 | 40 10 10 10 | 40 20 10 10
+<table class="t"><tr><td class="c l" style="vertical-align: bottom; width: 50px">xxx</td></tr></table>
+== a vertical cell, baseline
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 80 30
+.box c 0 0 50 30
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10
+.text 50 0 30 30
+<table class="t"><tr><td class="c l" style="vertical-align: baseline; width: 50px">xxx</td><td style="vertical-align: baseline; font-size: 30px">x</td></tr></table>
+== a vertical-rl cell, top
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 50 30
+.box c 0 0 50 30
+.text 40 0 10 10 | 40 10 10 10 | 40 20 10 10
+<table class="t"><tr><td class="c v" style="vertical-align: top; width: 50px">xxx</td></tr></table>
+== a vertical cell, align-content end
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 50 30
+.box c 0 0 50 30
+.text 40 0 10 10 | 40 10 10 10 | 40 20 10 10
+<table class="t"><tr><td class="c l" style="align-content: end; width: 50px">xxx</td></tr></table>
+== a vertical cell over two rows
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 20 60
+.box c 0 0 10 60
+.box a 10 0 10 30
+.box b 10 30 10 30
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10
+.text 10 10 10 10
+.text 10 40 10 10
+<table class="t"><tr><td class="c l" rowspan="2">xxxxxx</td><td class="a">x</td></tr><tr><td class="b">x</td></tr></table>
+== a vertical cell over two columns
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 30 40
+.box c 0 0 30 30
+.box a 0 30 20 10
+.box b 20 30 10 10
+.text 10 0 10 10 | 10 10 10 10 | 10 20 10 10
+.text 0 30 20 10
+.text 20 30 10 10
+<table class="t"><tr><td class="c l" colspan="2">xxx</td></tr><tr><td class="a">xx</td><td class="b">x</td></tr></table>
+== a vertical cell with a child of a height in percent
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 20 40
+.box c 0 0 20 40
+.box d 0 0 10 20
+.text 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10
+<table class="t"><tr><td class="c l"><div class="d" style="width: 10px; height: 50%"></div>xxxx</td></tr></table>
+== a vertical table cell in a fixed table
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.box t 0 0 60 90
+.box c 0 0 30 90
+.text 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10
+.text 30 40 10 10
+<table class="t" style="table-layout: fixed; width: 60px"><tr><td class="c l">xxxxxxxxx</td><td>x</td></tr></table>
+== a vertical caption
+.css table { border-spacing: 0 } td { padding: 0 } .v { writing-mode: vertical-rl } .l { writing-mode: vertical-lr; line-break: anywhere } .h { writing-mode: horizontal-tb }
+.differs a vertical caption is as wide as its lines
+.box t 0 0 90 50
+.box c 0 40 90 10
+.box a 0 0 90 40
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+.text 0 40 90 10
+<table class="t"><caption class="a l">xxxx</caption><tr><td class="c">xxxxxxxxx</td></tr></table>
+== a positioned table with a height in a vertical box, a high cell
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t 192 0 8 208
+.box d 194 2 4 204
+<div class="cb v c"><table class="t h" style="height: 50px"><tr><td class=d style="height: 100px"><div style="height: 200px"></div></td></tr></table></div>
+== the same in a box with lines
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t 192 0 8 208
+.box d 194 2 4 204
+<div class="cb c"><table class="t h" style="height: 50px"><tr><td class=d style="height: 100px"><div style="height: 200px"></div></td></tr></table></div>
+== a positioned table with a height in a vertical box, a low cell
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t 192 0 8 108
+.box d 194 2 4 104
+<div class="cb v c"><table class="t h" style="height: 50px"><tr><td class=d style="height: 100px"><div style="height: 20px"></div></td></tr></table></div>
+== a positioned table with a width in a vertical box
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t -8 0 208 13
+.box d -6 2 204 9
+<div class="cb v c"><table class="t h" style="width: 50px"><tr><td class=d style="width: 100px"><div style="width: 200px; height: 5px"></div></td></tr></table></div>
+== a table with a height in a vertical box
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t 0 0 8 108
+.box d 2 2 4 104
+<div class="cb v c"><table class="h t" style="height: 50px; position: static"><tr><td class=d style="height: 100px"><div style="height: 20px"></div></td></tr></table></div>
+== a table in a vertical box
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 200 200
+.box t 0 0 38 28
+.box d 2 2 34 24
+<div class="cb v c"><table class="h t" style="position: static"><tr><td class=d><div style="height: 20px; width: 30px"></div></td></tr></table></div>
+== a fixed table with fit-content
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box t 0 0 50 10
+.box a 0 0 50 10
+.box b 50 0 0 10
+.text 0 0 10 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: fit-content"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell"></div></div></div></div>
+== a fixed table with min-content
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box t 0 0 50 10
+.box a 0 0 50 10
+.box b 50 0 0 10
+.text 0 0 10 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: min-content"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell"></div></div></div></div>
+== a fixed table with max-content
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box t 0 0 100 10
+.box a 0 0 100 10
+.box b 100 0 0 10
+.text 0 0 10 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: max-content"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell"></div></div></div></div>
+== a fixed table with fit-content(20px)
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.differs WPT's fixed-layout-2 has fixed tables with every width but auto and max-content
+.box t 0 0 140 10
+.box a 0 0 100 10
+.box b 100 0 40 10
+.text 0 0 10 10
+.text 100 0 40 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: fit-content(20px)"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell">yyyy</div></div></div></div>
+== a fixed table with fit-content, a wide second cell
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box t 0 0 130 10
+.box a 0 0 50 10
+.box b 50 0 80 10
+.text 0 0 10 10
+.text 50 0 40 10 | 100 0 30 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: fit-content"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell">yyyy yyy</div></div></div></div>
+== a fixed table with stretch
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box t 0 0 300 10
+.box a 0 0 50 10
+.box b 50 0 250 10
+.text 0 0 10 10
+<div style="width: 300px"><div class=t style="display: table; position: static; border-spacing: 0; table-layout: fixed; width: stretch"><div style="display: table-row"><div class=a style="display: table-cell; width: 50px"><div style="width: 100px">x</div></div><div class=b style="display: table-cell"></div></div></div></div>
+== a grid with a padding in percent and min-content
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box o 0 0 300 160
+.box g 0 0 260 160
+.box i 130 80 100 50
+<div class=o style="width: min-content"><div class=g style="position: relative; display: grid; grid: repeat(auto-fill, 50px) / repeat(auto-fill, 100px); max-width: 300px; max-height: 200px; box-sizing: border-box; padding: 10%; width: min-content; height: min-content"><div class=i style="grid-column: -2; grid-row: -2"></div></div></div>
+== the same with max-content
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box o 0 0 300 160
+.box g 0 0 260 160
+.box i 130 80 100 50
+<div class=o style="width: min-content"><div class=g style="position: relative; display: grid; grid: repeat(auto-fill, 50px) / repeat(auto-fill, 100px); max-width: 300px; max-height: 200px; box-sizing: border-box; padding: 10%; width: max-content; height: max-content"><div class=i style="grid-column: -2; grid-row: -2"></div></div></div>
+== the same with auto
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box o 0 0 300 160
+.box g 0 0 300 160
+.box i 130 80 100 50
+<div class=o style="width: min-content"><div class=g style="position: relative; display: grid; grid: repeat(auto-fill, 50px) / repeat(auto-fill, 100px); max-width: 300px; max-height: 200px; box-sizing: border-box; padding: 10%"><div class=i style="grid-column: -2; grid-row: -2"></div></div></div>
+== the same in a box of a set width
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box o 0 0 500 200
+.box g 0 0 300 200
+.box i 150 100 100 50
+<div class=o style="width: 500px"><div class=g style="position: relative; display: grid; grid: repeat(auto-fill, 50px) / repeat(auto-fill, 100px); max-width: 300px; max-height: 200px; box-sizing: border-box; padding: 10%; width: min-content; height: min-content"><div class=i style="grid-column: -2; grid-row: -2"></div></div></div>
+== half a pixel in a vertical flex box
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box c 0 0 50 10
+.box a 25 0 25 0
+.box b 37.5 0 12.5 0
+<div class=c style="display: flex; width: 50px; height: 10px; position: relative; writing-mode: vertical-rl"><div class=a style="max-width: 50%"><div class=b style="width: 50%"></div></div></div>
+== an orthogonal grid, one
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box g 0 0 300 200
+.box a 0 0 20 105
+.box b 180 0 120 60
+.box c 20 105 200 95
+.text 0 0 10 10 | 0 10 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 70 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 40 10 10 | 10 50 10 10
+.text 180 0 40 10 | 230 0 20 10 | 260 0 10 10 | 280 0 20 10 | 180 10 20 10 | 210 10 10 10 | 230 10 30 10 | 270 10 20 10 | 180 20 50 10 | 240 20 30 10 | 180 30 30 10 | 220 30 20 10 | 250 30 10 10 | 270 30 30 10 | 180 40 20 10 | 210 40 30 10 | 250 40 10 10 | 270 40 30 10 | 180 50 20 10 | 210 50 20 10
+.text 20 105 10 10 | 20 115 10 10 | 20 125 10 10 | 20 145 10 10 | 20 165 10 10 | 20 175 10 10 | 20 185 10 10 | 30 105 10 10 | 30 115 10 10 | 30 125 10 10 | 30 145 10 10 | 30 155 10 10 | 30 165 10 10 | 40 105 10 10 | 40 115 10 10 | 40 135 10 10 | 50 105 10 10 | 50 115 10 10 | 50 125 10 10 | 50 135 10 10 | 50 145 10 10 | 50 165 10 10 | 50 175 10 10 | 50 185 10 10 | 60 105 10 10 | 60 115 10 10 | 60 135 10 10 | 70 105 10 10 | 70 115 10 10 | 70 125 10 10 | 70 135 10 10 | 70 145 10 10 | 70 165 10 10 | 70 175 10 10 | 80 105 10 10 | 80 125 10 10 | 80 135 10 10 | 80 155 10 10 | 80 165 10 10 | 80 185 10 10 | 90 105 10 10 | 90 115 10 10 | 90 125 10 10 | 90 145 10 10 | 90 155 10 10 | 90 165 10 10 | 100 105 10 10 | 100 115 10 10 | 100 125 10 10 | 100 145 10 10 | 100 155 10 10 | 100 175 10 10 | 110 105 10 10 | 110 115 10 10 | 110 125 10 10 | 110 135 10 10 | 110 155 10 10 | 110 165 10 10 | 110 175 10 10 | 120 105 10 10 | 120 115 10 10 | 120 125 10 10 | 120 145 10 10 | 120 155 10 10 | 120 165 10 10 | 130 105 10 10 | 130 115 10 10 | 130 135 10 10 | 130 155 10 10 | 130 165 10 10 | 130 175 10 10 | 140 105 10 10 | 140 115 10 10 | 140 135 10 10 | 140 145 10 10 | 140 155 10 10 | 140 165 10 10 | 140 175 10 10 | 150 105 10 10 | 150 115 10 10 | 150 125 10 10 | 150 145 10 10 | 150 155 10 10 | 150 165 10 10 | 160 105 10 10 | 160 115 10 10 | 160 135 10 10 | 160 155 10 10 | 160 165 10 10 | 160 175 10 10 | 170 105 10 10 | 170 115 10 10 | 170 135 10 10 | 170 145 10 10 | 170 155 10 10 | 180 105 10 10 | 180 115 10 10 | 180 125 10 10 | 180 145 10 10 | 180 155 10 10 | 180 165 10 10 | 190 105 10 10 | 190 115 10 10 | 190 135 10 10 | 190 155 10 10 | 190 165 10 10 | 190 175 10 10 | 200 105 10 10 | 200 115 10 10 | 200 135 10 10 | 200 155 10 10 | 200 165 10 10 | 200 175 10 10 | 210 105 10 10 | 210 115 10 10 | 210 135 10 10 | 210 145 10 10
+<div class=g style="display: grid; width: 300px; height: 200px; position: relative; align-items: start; justify-items: start"><div class="v a" style="grid-row: 1; grid-column: 1">XX XXX X XXX XX</div><div class=b style="grid-row: 1; grid-column: 3">XXXX XX X XX XX X XXX XX XXXXX XXX XXX XX X XXX XX XXX X XXX XX XX</div><div class="v c" style="grid-row: 2; grid-column: 2">XXX X XXX XXX XXX XX X XXXXX XXX XX X XXXXX XX X XX XX X XXX XXX XXX XX X XXXX XXX XXX XXX XX X XXX XX XXXXX XXX XXX XX X XXX XX XXX  XXX XXX XX X XXX XX X XXX XX XX</div></div>
+== an orthogonal grid, four
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.box g 0 0 300 200
+.box a 0 0 10 150
+.box b 110 0 190 40
+.box c 10 40 110 160
+.text 0 0 10 10 | 0 10 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 0 70 10 10 | 0 90 10 10 | 0 100 10 10 | 0 110 10 10 | 0 130 10 10 | 0 140 10 10
+.text 110 0 40 10 | 160 0 20 10 | 190 0 10 10 | 210 0 20 10 | 240 0 20 10 | 270 0 10 10 | 110 10 30 10 | 150 10 20 10 | 180 10 50 10 | 240 10 30 10 | 110 20 30 10 | 150 20 20 10 | 180 20 10 10 | 200 20 30 10 | 240 20 20 10 | 270 20 30 10 | 110 30 10 10 | 130 30 30 10 | 170 30 20 10 | 200 30 20 10
+.text 10 40 10 10 | 10 50 10 10 | 10 60 10 10 | 10 80 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 140 10 10 | 10 150 10 10 | 10 160 10 10 | 20 40 10 10 | 20 50 10 10 | 20 60 10 10 | 20 80 10 10 | 20 90 10 10 | 20 110 10 10 | 20 130 10 10 | 20 140 10 10 | 20 150 10 10 | 20 160 10 10 | 20 170 10 10 | 30 40 10 10 | 30 50 10 10 | 30 60 10 10 | 30 80 10 10 | 30 90 10 10 | 30 110 10 10 | 30 130 10 10 | 30 140 10 10 | 30 150 10 10 | 30 160 10 10 | 30 170 10 10 | 40 40 10 10 | 40 50 10 10 | 40 70 10 10 | 40 90 10 10 | 40 100 10 10 | 40 120 10 10 | 40 130 10 10 | 40 150 10 10 | 40 170 10 10 | 40 180 10 10 | 40 190 10 10 | 50 40 10 10 | 50 50 10 10 | 50 60 10 10 | 50 80 10 10 | 50 90 10 10 | 50 100 10 10 | 50 120 10 10 | 50 130 10 10 | 50 150 10 10 | 60 40 10 10 | 60 50 10 10 | 60 60 10 10 | 60 70 10 10 | 60 90 10 10 | 60 100 10 10 | 60 110 10 10 | 60 130 10 10 | 60 140 10 10 | 60 150 10 10 | 60 170 10 10 | 60 180 10 10 | 60 190 10 10 | 70 40 10 10 | 70 50 10 10 | 70 70 10 10 | 70 90 10 10 | 70 100 10 10 | 70 110 10 10 | 70 130 10 10 | 70 140 10 10 | 80 40 10 10 | 80 50 10 10 | 80 60 10 10 | 80 70 10 10 | 80 80 10 10 | 80 100 10 10 | 80 110 10 10 | 80 120 10 10 | 80 140 10 10 | 80 150 10 10 | 80 160 10 10 | 80 180 10 10 | 80 190 10 10 | 90 40 10 10 | 90 60 10 10 | 90 70 10 10 | 90 80 10 10 | 90 100 10 10 | 90 110 10 10 | 90 130 10 10 | 90 140 10 10 | 90 150 10 10 | 90 170 10 10 | 90 180 10 10 | 90 190 10 10 | 100 40 10 10 | 100 50 10 10 | 100 60 10 10 | 100 80 10 10 | 100 90 10 10 | 100 110 10 10 | 100 130 10 10 | 100 140 10 10 | 100 150 10 10 | 100 170 10 10 | 100 180 10 10 | 110 40 10 10 | 110 60 10 10 | 110 70 10 10 | 110 80 10 10 | 110 100 10 10 | 110 110 10 10 | 110 130 10 10 | 110 140 10 10
+<div class=g style="display: grid; width: 300px; height: 200px; position: relative; align-items: start; justify-items: start"><div class="v a" style="grid-row: 1 / 3; grid-column: 1">XX XXX X XXX XX</div><div class=b style="grid-row: 1; grid-column: 3">XXXX XX X XX XX X XXX XX XXXXX XXX XXX XX X XXX XX XXX X XXX XX XX</div><div class="v c" style="grid-row: 2; grid-column: 2 / 3">XXX X XXX XXX XXX XX X XXXXX XXX XX X XXXXX XX X XX XX X XXX XXX XXX XX X XXXX XXX XXX XXX XX X XXX XX XXXXX XXX XXX XX X XXX XX XXX  XXX XXX XX X XXX XX X XXX XX XX</div></div>
+== an orthogonal grid, six
+.css .v { writing-mode: vertical-lr } .h { writing-mode: horizontal-tb } .cb { position: relative; height: 200px; width: 200px } .t { position: absolute; border-collapse: separate; border-spacing: 2px; right: 0 } td { padding: 1px; border: 1px solid }
+.differs a grid's own width is taken from its columns alone
+.box g 0 0 150 100
+.box a 0 0 150 100
+.box b 0 0 150 50
+.text 0 0 50 50 | 0 50 50 50 | 50 0 100 50
+.text 0 0 50 50 | 100 0 50 50
+<div class=g style="display: grid; width: fit-content; position: relative; align-items: start; justify-items: start; font: 50px/1 a; grid: min-content min-content / min-content"><div class="v a" style="grid-row: 1 / 3; grid-column: 1">XX X X</div><div class=b style="grid-row: 1; grid-column: 1">X X</div></div>

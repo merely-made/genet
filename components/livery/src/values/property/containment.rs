@@ -517,8 +517,11 @@ keyword_value! {
     pub enum WordBreak {
         Normal => "normal",
         KeepAll => "keep-all",
+        KeepHangul => "keep-hangul",
         BreakAll => "break-all",
         BreakWord => "break-word",
+        Manual => "manual",
+        AutoPhrase => "auto-phrase",
     }
 }
 

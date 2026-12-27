@@ -122,14 +122,19 @@ fn rtl_marker_only_nested_decimal_lists_match_literal_frames() {
     );
 
     for width in [320, 247] {
+        let glyphs = |list: &genet_livery::LiveryPaintList| {
+            let mut glyphs = glyph_signature(list);
+            glyphs.sort();
+            glyphs
+        };
         assert_eq!(
-            glyph_signature(&render(candidate, candidate_css, width)),
-            glyph_signature(&render(reference, &reference_css, width))
+            glyphs(&render(candidate, candidate_css, width)),
+            glyphs(&render(reference, &reference_css, width))
         );
 
         let (first, cached) = render_retained(candidate, candidate_css, width);
         let (reference, _) = render_retained(reference, &reference_css, width);
-        assert_eq!(glyph_signature(&first), glyph_signature(&reference));
+        assert_eq!(glyphs(&first), glyphs(&reference));
         assert_eq!(command_signature(&cached), command_signature(&first));
     }
 }

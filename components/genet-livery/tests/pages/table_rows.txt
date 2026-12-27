@@ -1314,7 +1314,6 @@ css: html, body { margin: 0 } table { border-spacing: 0; box-sizing: content-box
 <div style="width: 100px"><div class=f style="float: left"><table class=t style="width: 100%; table-layout: fixed"><tr><td>a</td></tr></table></div></div>
 == a fixed table with half the width in a float
 .css td { vertical-align: middle } .z { width: 30px; height: 100px }
-.differs a table is sized before the box around it
 .box f 0 0 100 10
 .box t 0 0 50 10
 .text 0 0 10 10

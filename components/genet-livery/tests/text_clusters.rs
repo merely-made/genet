@@ -57,7 +57,8 @@ impl Laid {
 
 #[test]
 fn clusters_cover_the_shown_text_and_lie_where_it_is_selected() {
-    let laid = Laid::new("<p>one  <b>two</b> שלום e\u{301}</p>", "");
+    let content = "<p>one  <b>two</b> שלום e\u{301}</p>";
+    let laid = Laid::new(content, "p { line-height: 50px }");
     let texts = laid.texts();
     let shown = |node| laid.layout.shown_text(node).unwrap();
     assert_eq!(
@@ -73,13 +74,23 @@ fn clusters_cover_the_shown_text_and_lie_where_it_is_selected() {
             end = cluster.range.end;
             let text = &shown(node)[cluster.range.clone()];
             assert_eq!(cluster.rtl, text.starts_with(|c| c >= 'א'), "{text:?}");
-            let selection = laid.layout.text_selection(TextRange {
+            let range = TextRange {
                 anchor_node: node,
                 anchor_offset: cluster.range.start,
                 focus_node: node,
                 focus_offset: cluster.range.end,
-            });
-            assert_eq!(selection.unwrap().rects, [cluster.rect]);
+            };
+            assert_eq!(laid.layout.text_rects(range), [cluster.rect]);
+            let selection = laid.layout.text_selection(range);
+            if text == "\u{301}" {
+                assert_eq!((cluster.rect.width, selection), (0.0, None));
+                continue;
+            }
+            let [line] = selection.unwrap().rects[..] else {
+                panic!("one rectangle");
+            };
+            assert_eq!([line.x, line.width], [cluster.rect.x, cluster.rect.width]);
+            assert!(line.y <= cluster.rect.y && line.height >= cluster.rect.height);
         }
         assert_eq!(end, shown(node).len());
     }
@@ -120,11 +131,12 @@ fn places_do_not_repeat_in_text_longer_than_64_kilobytes() {
     };
     let clusters = laid.clusters(node);
     assert!(clusters.last().unwrap().range.end > usize::from(u16::MAX));
+    let first = clusters[0].rect.y;
     for cluster in clusters {
         let line = cluster.range.start / (line.len() + 1);
         assert_eq!(
             cluster.rect.y,
-            line as f32 * 20.0,
+            first + line as f32 * 20.0,
             "byte {}",
             cluster.range.start
         );

@@ -254,7 +254,7 @@ where
     })
 }
 
-fn is_inline_flow<Id>(css_box: &CssBox<Id>) -> bool {
+pub(in crate::layout) fn is_inline_flow<Id>(css_box: &CssBox<Id>) -> bool {
     css_box.display.outside == Some(DisplayOutside::Inline)
         && css_box.display.inside == Some(DisplayInside::Flow)
         && css_box.display.internal_table.is_none()

@@ -1,0 +1,326 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } b { font-weight: normal } .P { padding: 2px 5px; border: 1px solid } .R { position: relative } .I { display: inline-block; width: 20px; height: 12px } .r { direction: rtl } i { font-style: normal }
+== plain
+.box b 0 10 30 10
+.text 0 0 30 10
+.text 0 10 30 10
+.text 0 20 20 10
+<div style="width: 50px">xxx <b class="b">yyy</b> xx</div>
+== over two lines
+.box b 0 0 40 20
+.text 0 0 10 10
+.text 20 0 20 10 | 0 10 30 10
+.text 40 10 10 10
+<div style="width: 50px">x <b class="b">yy yyy</b> x</div>
+== over three lines
+.box b 0 0 40 30
+.text 0 0 10 10
+.text 20 0 20 10 | 0 10 40 10 | 0 20 20 10
+.text 30 20 10 10
+<div style="width: 50px">x <b class="b">yy yyyy yy</b> x</div>
+== padded over three lines
+.box b 0 -3 46 36
+.text 0 0 10 10
+.text 26 0 20 10 | 0 10 40 10 | 0 20 20 10
+.text 36 20 10 10
+<div style="width: 50px">x <b class="b P">yy yyyy yy</b> x</div>
+== the space is inside
+.box b 0 10 30 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx<b class="b"> yyy</b></div>
+== the space is inside, more text
+.box b 0 10 30 10
+.text 0 0 30 10
+.text 0 10 30 10
+.text 40 10 10 10
+<div style="width: 50px">xxx<b class="b"> yyy</b> x</div>
+== the space at the end is inside
+.box b 30 0 20 10
+.text 0 0 20 10
+.text 30 0 20 10
+.text 0 10 30 10
+<div style="width: 50px">xx <b class="b">yy </b>yyy</div>
+== only a space
+.box b 30 0 0 10
+.text 0 0 30 10
+.text
+.text 0 10 30 10
+<div style="width: 50px">xxx<b class="b"> </b>yyy</div>
+== only a space in the middle
+.box b 30 0 10 10
+.text 0 0 30 10
+.text
+.text 40 0 30 10
+<div style="width: 100px">xxx<b class="b"> </b>yyy</div>
+== only a dropped space
+.box b 40 0 0 10
+.text 0 0 30 10
+.text
+.text 40 0 30 10
+<div style="width: 100px">xxx <b class="b"> </b>yyy</div>
+== only a space at the end of the block
+.box b 30 0 0 10
+.text 0 0 30 10
+<div style="width: 100px">xxx<b class="b"> </b></div>
+== a break inside
+.box b 0 0 40 20
+.box n 40 0 0 10
+.text 0 0 30 10
+.text 30 0 10 10
+.text 0 10 20 10
+.text 30 10 10 10
+<div style="width: 100px">xxx<b class="b">y<br class="n">yy</b> x</div>
+== a break inside at the start
+.box b 0 10 20 10
+.box n 30 0 0 10
+.text 0 0 30 10
+.text 0 10 20 10
+.text 30 10 10 10
+<div style="width: 100px">xxx<b class="b"><br class="n">yy</b> x</div>
+== a break inside at the end
+.box b 30 0 20 10
+.box n 50 0 0 10
+.text 0 0 30 10
+.text 30 0 20 10
+.text 0 10 10 10
+<div style="width: 100px">xxx<b class="b">yy<br class="n"></b>x</div>
+== a break alone in it
+.box b 30 0 0 10
+.box n 30 0 0 10
+.text 0 0 30 10
+.text 0 10 10 10
+<div style="width: 100px">xxx<b class="b"><br class="n"></b>x</div>
+== a break with a line height
+.box n 30 5 0 10
+.text 0 5 30 10
+.text 0 25 10 10
+<div style="width: 100px; line-height: 20px">xxx<br class="n">x</div>
+== a break alone with a line height
+.box n 0 5 0 10
+.text 0 25 10 10
+<div style="width: 100px; line-height: 20px"><br class="n">x</div>
+== a break in larger text
+.box n 30 0 0 20
+.box b 30 0 0 20
+.text 0 8 30 10
+.text 0 20 10 10
+<div style="width: 100px">xxx<b class="b" style="font-size: 20px"><br class="n"></b>x</div>
+== wbr
+.differs wbr has an empty box, Chromium gives it none
+.box n none
+.text 0 5 30 10
+.text 30 5 10 10
+<div style="width: 100px; line-height: 20px">xxx<wbr class="n">x</div>
+== wbr at a line's end
+.differs wbr has an empty box, Chromium gives it none
+.box n none
+.text 0 5 30 10
+.text 0 25 20 10
+<div style="width: 40px; line-height: 20px">xxx<wbr class="n">xx</div>
+== wbr alone
+.differs wbr has an empty box, Chromium gives it none
+.box n none
+.box x 0 0 40 20
+<div style="width: 40px; line-height: 20px" class="x"><wbr class="n"></div>
+== wbr between spaces
+.differs wbr has an empty box, Chromium gives it none
+.box n none
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 100px">xx <wbr class="n"> yy</div>
+== wbr between spaces at a line's end
+.differs wbr has an empty box, Chromium gives it none
+.box n none
+.text 0 0 20 10
+.text 0 10 20 10
+<div style="width: 20px">xx <wbr class="n"> yy</div>
+== an inline-block inside
+.box b 20 4 20 10
+.box n 20 0 20 12
+.text 0 4 20 10
+.text 40 4 10 10
+<div style="width: 100px">xx<b class="b"><span class="I n"></span></b>x</div>
+== an inline-block and text inside
+.box b 20 4 40 10
+.box n 30 0 20 12
+.text 0 4 20 10
+.text 20 4 10 10
+.text 50 4 10 10
+.text 60 4 10 10
+<div style="width: 100px">xx<b class="b">y<span class="I n"></span>y</b>x</div>
+== an inline-block inside, line height
+.box b 20 5 40 10
+.box n 30 1 20 12
+.text 0 5 20 10
+.text 20 5 10 10
+.text 50 5 10 10
+.text 60 5 10 10
+<div style="width: 100px; line-height: 20px">xx<b class="b">y<span class="I n"></span>y</b>x</div>
+== an inline-block inside a padded one
+.box b 20 1 32 16
+.box n 26 0 20 12
+.text 0 4 20 10
+.text 52 4 10 10
+<div style="width: 100px">xx<b class="b P"><span class="I n"></span></b>x</div>
+== an inline-block with margins inside
+.box b 20 12 30 10
+.box n 26 3 20 12
+.text 0 12 20 10
+.text 50 12 10 10
+<div style="width: 100px">xx<b class="b"><span class="I n" style="margin: 3px 4px 5px 6px"></span></b>x</div>
+== larger text inside
+.box b 20 8 40 10
+.box c 30 0 20 20
+.text 0 8 20 10
+.text 20 8 10 10
+.text 30 0 20 20
+.text 50 8 10 10
+.text 60 8 10 10
+<div style="width: 100px">xx<b class="b">y<i class="c" style="font-size: 20px">y</i>y</b>x</div>
+== only larger text inside
+.box b 20 8 20 10
+.box c 20 0 20 20
+.text 0 8 20 10
+.text 20 0 20 20
+.text 40 8 10 10
+<div style="width: 100px">xx<b class="b"><i class="c" style="font-size: 20px">y</i></b>x</div>
+== smaller text inside
+.box b 20 0 10 20
+.box c 20 8 10 10
+.text 0 8 20 10
+.text 20 8 10 10
+.text 30 8 10 10
+<div style="width: 100px">xx<b class="b" style="font-size: 20px"><i class="c" style="font-size: 10px">y</i></b>x</div>
+== raised text inside
+.box b 20 5 30 10
+.box c 30 0 10 10
+.text 0 5 20 10
+.text 20 5 10 10
+.text 30 0 10 10
+.text 40 5 10 10
+.text 50 5 10 10
+<div style="width: 100px">xx<b class="b">y<i class="c" style="vertical-align: 5px">y</i>y</b>x</div>
+== text at the top inside
+.box b 20 10 30 10
+.box c 30 0 10 10
+.text 0 10 20 10
+.text 20 10 10 10
+.text 30 0 10 10
+.text 40 10 10 10
+.text 50 10 10 10
+<div style="width: 100px; line-height: 30px">xx<b class="b">y<i class="c" style="vertical-align: top; line-height: 1">y</i>y</b>x</div>
+== nested padded
+.box b 20 -3 54 16
+.box c 36 -3 22 16
+.text 0 0 20 10
+.text 26 0 10 10
+.text 42 0 10 10
+.text 58 0 10 10
+.text 74 0 10 10
+<div style="width: 100px">xx<b class="b P">y<i class="c P">y</i>y</b>x</div>
+== nested padded with margins
+.box b 20 -3 61 16
+.box c 40 -3 22 16
+.text 0 0 20 10
+.text 26 0 10 10
+.text 46 0 10 10
+.text 65 0 10 10
+.text 81 0 10 10
+<div style="width: 100px">xx<b class="b P">y<i class="c P" style="margin: 0 3px 0 4px">y</i>y</b>x</div>
+== nested, the inner one with only edges
+.differs an element covers its padded child, Chromium takes only the child
+.box b 20 -3 12 16
+.box c 20 -3 12 16
+.text 0 0 20 10
+.text 32 0 10 10
+<div style="width: 100px">xx<b class="b"><i class="c P"></i></b>x</div>
+== nested, the inner one with only margins
+.box b 20 0 7 10
+.box c 24 0 0 10
+.text 0 0 20 10
+.text 27 0 10 10
+<div style="width: 100px">xx<b class="b"><i class="c" style="margin: 0 3px 0 4px"></i></b>x</div>
+== nested empty
+.box b 20 0 0 10
+.box c 20 0 0 10
+.text 0 0 20 10
+.text 20 0 10 10
+<div style="width: 100px">xx<b class="b"><i class="c"></i></b>x</div>
+== nested empty in larger text
+.box b 20 0 0 20
+.box c 20 8 0 10
+.text 0 8 20 10
+.text 20 8 10 10
+<div style="width: 100px">xx<b class="b" style="font-size: 20px"><i class="c" style="font-size: 10px"></i></b>x</div>
+== empty at a line's end
+.box b 30 0 0 10
+.text 0 0 30 10
+.text 0 10 20 10
+<div style="width: 30px">xxx <b class="b"></b>xx</div>
+== empty after the last word
+.box b 30 0 0 10
+.text 0 0 30 10
+<div style="width: 100px">xxx <b class="b"></b></div>
+== rtl inside
+.box b 20 0 30 10
+.text 0 0 20 10
+.text 40 0 10 10 | 30 0 10 10 | 20 0 10 10
+.text 50 0 10 10
+<div style="width: 200px">xx<b class="b">&#x202E;yyy&#x202C;</b>x</div>
+== partly overridden
+.box b 30 0 120 10
+.text 0 0 20 10
+.text 30 0 20 10 | 140 0 10 10 | 130 0 10 10 | 110 0 10 10 | 100 0 10 10 | 90 0 10 10
+.text 70 0 10 10 | 60 0 10 10 | 160 0 20 10
+<div style="width: 200px">xx <b class="b">yy &#x202E;zz yyy</b> xx&#x202C; yy</div>
+== partly overridden, padded
+.box b 30 -3 132 16
+.text 0 0 20 10
+.text 36 0 20 10 | 146 0 10 10 | 136 0 10 10 | 116 0 10 10 | 106 0 10 10 | 96 0 10 10
+.text 76 0 10 10 | 66 0 10 10 | 172 0 20 10
+<div style="width: 200px">xx <b class="b P">yy &#x202E;zz yyy</b> xx&#x202C; yy</div>
+== an empty line in it
+.box b 0 0 50 30
+.text 0 0 20 10
+.text 30 0 20 10
+.text 0 20 20 10
+<div style="width: 200px">xx <b class="b">yy<br><br>yy</b></div>
+== preserved newlines
+.box b 0 0 50 20
+.text 0 0 20 10
+.text 30 0 20 10 | 0 10 20 10
+<div style="width: 200px; white-space: pre">xx <b class="b">yy
+yy</b></div>
+== quirks
+.quirks
+.box b 20 5 20 10
+.box c 30 5 10 10
+.text 0 5 20 10
+.text
+.text 30 5 10 10
+.text 40 5 10 10
+<div style="width: 100px; line-height: 20px">xx<b class="b"> <i class="c">y</i></b>x</div>
+== inline-block in the block with a line height
+.box b 20 10 20 10
+.box n 20 6 20 12
+.text 0 10 20 10
+.text 40 10 10 10
+<div style="width: 100px; line-height: 30px">xx<b class="b"><span class="I n"></span></b>x</div>
+== the containing block of an anchor in a padded element
+.box b 0 7 42 16
+.box i 1 8 5 5
+.text 0 0 30 10
+.text 6 10 30 10
+<div style="width: 50px">xxx <b class="b P R">yyy<i class="i" style="position: absolute; left: 0; top: 0; width: 5px; height: 5px"></i></b></div>
+== the containing block of an anchor at its end
+.box b 0 7 36 26
+.box i 20 27 5 5
+.text 0 0 30 10
+.text 6 10 30 10 | 0 20 20 10
+<div style="width: 50px">xxx <b class="b P R">yyy yy<i class="i" style="position: absolute; right: 0; bottom: 0; width: 5px; height: 5px"></i></b></div>
+== the containing block when the space is inside
+.box b 0 -3 36 26
+.box i 31 -2 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx<b class="b P R"> yyy<i class="i" style="position: absolute; left: 0; top: 0; width: 5px; height: 5px"></i></b></div>

@@ -26,6 +26,7 @@ mod transform;
 mod transition;
 mod font;
 mod typography;
+mod white_space;
 mod writing;
 
 pub use alignment::*;
@@ -50,4 +51,5 @@ pub use transition::*;
 pub use font::*;
 pub(crate) use font::{serialized_family_name, single_family_name};
 pub use typography::*;
+pub use white_space::*;
 pub use writing::*;

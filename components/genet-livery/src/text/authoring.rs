@@ -13,9 +13,15 @@ pub(crate) struct DisplayOffsets {
 
 impl DisplayOffsets {
     fn resolve(raw: &str, displayed: &str, style: &ComputedValues) -> Option<Self> {
-        for predecessor in ["", "x", " ", "\n"] {
-            let mut units = normalized_units(raw, predecessor, style.white_space_collapse);
-            if style.hyphens == Hyphens::None {
+        for before in [Before::Nothing, Before::Content('x')] {
+            let mut units = Vec::new();
+            white_space::for_each_unit(
+                raw,
+                style.white_space_collapse,
+                before,
+                |character, bytes| units.push(Unit { character, bytes }),
+            );
+            if white_space::drops_soft_hyphens(style) {
                 units.retain(|unit| unit.character != '\u{00ad}');
             }
             let normalized: String = units.iter().map(|unit| unit.character).collect();
@@ -95,61 +101,6 @@ fn case_count(character: char, case: TextTransformCase, at_word_start: &mut bool
         },
         _ => 1,
     }
-}
-
-fn normalized_units(raw: &str, previous: &str, white_space: WhiteSpaceCollapse) -> Vec<Unit> {
-    let mut source = raw
-        .char_indices()
-        .map(|(index, character)| Unit {
-            character,
-            bytes: index..index + character.len_utf8(),
-        })
-        .peekable();
-    if matches!(
-        white_space,
-        WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces
-    ) {
-        return source.collect();
-    }
-    let mut output: Vec<Unit> = Vec::new();
-    let preserve_breaks = white_space == WhiteSpaceCollapse::PreserveBreaks;
-    while let Some(mut unit) = source.next() {
-        if preserve_breaks && matches!(unit.character, '\n' | '\r' | '\u{000c}') {
-            if unit.character == '\r' && source.peek().is_some_and(|next| next.character == '\n') {
-                unit.bytes.end = source.next().unwrap().bytes.end;
-            }
-            unit.character = '\n';
-            output.push(unit);
-        } else if is_css_whitespace(unit.character) {
-            while let Some(next) = source.peek() {
-                if !is_css_whitespace(next.character)
-                    || preserve_breaks && !matches!(next.character, ' ' | '\t')
-                {
-                    break;
-                }
-                unit.bytes.end = source.next().unwrap().bytes.end;
-            }
-            let after = output
-                .last()
-                .map(|last| last.character)
-                .or_else(|| previous.chars().next_back());
-            let before_break = source
-                .peek()
-                .is_some_and(|next| matches!(next.character, '\n' | '\r' | '\u{000c}'));
-            let keep = if preserve_breaks {
-                after.is_some_and(|character| character != '\n') && !before_break
-            } else {
-                !output.is_empty() || after.is_some_and(|character| !character.is_whitespace())
-            };
-            if keep {
-                unit.character = ' ';
-                output.push(unit);
-            }
-        } else {
-            output.push(unit);
-        }
-    }
-    output
 }
 
 impl<Id: Copy + Eq + Hash> TextFrame<Id> {

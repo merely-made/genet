@@ -1,0 +1,196 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+== positioned row group in a table
+.box x 0 0 0 0
+.box t 0 500 100 100
+.box r 0 500 100 100
+.box c 0 500 100 100
+<div class="x" style="display: table; table-layout: fixed"><div class="t" style="position: absolute; bottom: 0; display: table-header-group"><div class="r" style="display: table-row"><div class="c" style="display: table-cell; width: 100px; height: 100px"></div></div></div></div>
+== positioned row in a table
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table; table-layout: fixed"><div class="t" style="position: absolute; left: 0; display: table-row"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned row group in a table, top
+.box x 0 0 0 0
+.box t 0 0 100 100
+.box r 0 0 100 100
+.box c 0 0 100 100
+<div class="x" style="display: table; table-layout: fixed"><div class="t" style="position: absolute; top: 0; display: table-row-group"><div class="r" style="display: table-row"><div class="c" style="display: table-cell; width: 100px; height: 100px"></div></div></div></div>
+== positioned row in a table, no insets
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table; table-layout: fixed"><div class="t" style="position: absolute; display: table-row"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned block with a cell
+.box x 0 0 300 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== float with a cell
+.box x 0 0 300 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x"><div class="t" style="float: left"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned block with a cell and text
+.box x 0 0 300 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+.text 0 0 20 10
+<div class="x"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px; height: 96px">ab</div></div></div>
+== positioned paragraphs at their static position
+.box x 0 0 300 0
+.box a 0 16 20 10
+.box b 0 20 20 10
+.text 0 16 20 10
+.text 0 20 20 10
+<div class="x"><p class="a" style="position: absolute; margin: 16px 0">aa</p><p class="b" style="position: absolute; margin: 20px 0">bb</p></div>
+== positioned paragraph after a block
+.box x 0 20 300 10
+.box a 0 66 20 10
+.box b 0 20 300 10
+.text 0 20 20 10
+.text 0 66 20 10
+<div class="x"><p class="b" style="margin: 20px 0">bb</p><p class="a" style="position: absolute; margin: 16px 0">aa</p></div>
+== positioned in a positioned
+.box x 0 0 100 80
+.box a 0 40 100 40
+.box b 0 80 100 0
+.box c none
+<div class="x" style="height: 80px; width: 100px"><div class="a" style="position: absolute; margin-top: 40px; width: 100px"><div class="b" style="margin-top: 40px; height: 0"></div></div></div>
+== positioned in an empty block with margins
+.box x 0 0 50 250
+.box a 0 0 50 50
+.box b 0 150 50 0
+.box c 0 200 50 50
+.box d 0 250 50 50
+<div class="x" style="width: 50px"><div class="a" style="margin: 0 0 50px; height: 50px"></div><div class="b" style="margin: 100px 0 0; position: relative"><div class="d" style="position: absolute; margin: 100px 0 50px; height: 50px; width: 100%"></div></div><div class="c" style="margin: 150px 0 0; height: 50px"></div></div>
+== a caption with a margin
+.box w 0 0 300 270
+.box x 0 10 200 260
+.box t 0 60 200 210
+.box r 0 270 200 0
+.box c 0 270 200 0
+<div class="w" style="border-top: 10px solid blue"><div class="x" style="display: table"><div class="t" style="border-top: 10px solid orange; display: table-caption; height: 200px; margin-top: 50px; width: 200px"></div><div class="r" style="display: table-row"><div class="c" style="display: table-cell"></div></div></div></div>
+== a caption with margins below
+.box w 0 0 300 50
+.box x 0 0 200 50
+.box t 0 5 200 20
+.box r 0 40 200 10
+.box c 0 40 200 10
+.text 0 40 20 10
+<div class="w"><div class="x" style="display: table"><div class="t" style="display: table-caption; height: 20px; margin: 5px 0 15px; width: 200px"></div><div class="r" style="display: table-row"><div class="c" style="display: table-cell">ab</div></div></div></div>
+== zero width floats
+.box a 50 0 100 100
+.box b 50 0 0 50
+.box c 150 50 0 150
+.box d 0 0 200 100
+<div class="a" style="margin-left: 50px; width: 100px"><div class="b" style="float: left; width: 0; height: 50px"></div><div class="c" style="float: right; clear: left; width: 0; height: 150px"></div><div class="d" style="overflow: hidden; margin: 0 -50px; height: 100px"></div></div>
+== zero width float beside text
+.box a 0 0 100 20
+.box b 0 0 0 50
+.text 0 0 30 10 | 40 0 40 10 | 0 10 20 10
+<div class="a" style="width: 100px"><div class="b" style="float: left; width: 0; height: 50px"></div>aaa bbbb cc</div>
+== table with max-width beside a float
+.box x 0 0 100 100
+.box t 0 0 50 100
+<div class="x" style="width: 100px"><div style="float: right; width: 50px; height: 100px"></div><div class="t" style="display: table; max-width: 50%; height: 100px"><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div></div></div>
+== table with a width in percent beside a float
+.box x 0 0 100 100
+.box t 0 0 50 100
+<div class="x" style="width: 100px"><div style="float: right; width: 50px; height: 100px"></div><div class="t" style="display: table; width: 50%; height: 100px"><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div></div></div>
+== positioned block in a table with a cell
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned block in a table with a block
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="width: 96px; height: 96px"></div></div></div>
+== positioned row in a block with a cell
+.box x 0 0 300 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x"><div class="t" style="position: absolute; left: 0; display: table-row"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned row in a cell with a cell
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table-cell"><div class="t" style="position: absolute; left: 0; display: table-row"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned table in a table
+.box x 0 0 0 0
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0; display: table"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== positioned row in a table with text
+.box x 0 0 0 0
+.box t 0 0 30 10
+.box c 0 0 30 10
+.text 0 0 30 10
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0; display: table-row"><div class="c" style="display: table-cell">abc</div></div></div>
+== float row in a table with a cell
+.box x 0 0 96 96
+.box t 0 0 96 96
+.box c 0 0 96 96
+<div class="x" style="display: table"><div class="t" style="float: left; display: table-row"><div class="c" style="display: table-cell; width: 96px; height: 96px"></div></div></div>
+== width only
+.box x 0 0 0 0
+.box t 0 0 96 0
+.box c 0 0 96 0
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div>
+== width and text
+.box x 0 0 0 0
+.box t 0 0 96 10
+.box c 0 0 96 10
+.text 0 0 20 10
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px">ab</div></div></div>
+== height only
+.box x 0 0 0 0
+.box t 0 0 20 96
+.box c 0 0 20 96
+.text 0 0 20 10
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; height: 96px">ab</div></div></div>
+== a block of 40 in the cell
+.box x 0 0 0 0
+.box t 0 0 40 10
+.box c 0 0 40 10
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell"><div style="width: 40px; height: 10px"></div></div></div></div>
+== without left
+.box x 0 0 0 0
+.box t 0 0 96 10
+.box c 0 0 96 10
+.text 0 0 20 10
+<div class="x" style="display: table"><div class="t" style="position: absolute"><div class="c" style="display: table-cell; width: 96px">ab</div></div></div>
+== two levels of blocks
+.box x 0 0 0 0
+.box t 0 0 96 10
+.box c 0 0 96 10
+.text 0 0 20 10
+<div class="x" style="display: table"><div class="t" style="position: absolute; left: 0"><div><div class="c" style="display: table-cell; width: 96px">ab</div></div></div></div>
+== in a cell with text
+.box x 0 0 10 10
+.box t 0 10 96 0
+.box c 0 10 96 0
+.text 0 0 10 10
+<div class="x" style="display: table">a<div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div>
+== in an inline-block
+.box x 0 8 0 0
+.box t 0 8 96 0
+.box c 0 8 96 0
+<div class="x" style="display: inline-block"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div>
+== in a float
+.box x 0 0 0 0
+.box t 0 0 96 0
+.box c 0 0 96 0
+<div class="x" style="float: left"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div>
+== in a flex box
+.box x 0 0 300 0
+.box t 0 0 96 0
+.box c 0 0 96 0
+<div class="x" style="display: flex"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div>
+== in a flex item
+.box x 0 0 0 0
+.box t 0 0 96 0
+.box c 0 0 96 0
+<div style="display: flex"><div class="x"><div class="t" style="position: absolute; left: 0"><div class="c" style="display: table-cell; width: 96px"></div></div></div></div>

@@ -1,0 +1,60 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 60px } b { font-weight: normal; position: relative } i { position: absolute; left: 0; top: 0; width: 5px; height: 5px } .P { padding: 0 5px }
+== the word wraps
+.box b 0 10 30 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx <b class="b">yyy<i class="i"></i></b></div>
+== the space is inside
+.box b 0 10 30 10
+.box i 30 0 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx<b class="b"> yyy<i class="i"></i></b></div>
+== padded
+.box b 0 10 40 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 5 10 30 10
+<div style="width: 50px">xxx <b class="b P">yyy<i class="i"></i></b></div>
+== abs first
+.box b 0 10 30 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx <b class="b"><i class="i"></i>yyy</b></div>
+== abs first, padded
+.box b 0 10 40 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 5 10 30 10
+<div style="width: 50px">xxx <b class="b P"><i class="i"></i>yyy</b></div>
+== nested
+.box b 0 10 30 10
+.box c 0 10 30 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx <b class="b"><b class="c">yyy<i class="i"></i></b></b></div>
+== a break before
+.box b 0 10 30 10
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx<br><b class="b">yyy<i class="i"></i></b></div>
+== a break inside at the start
+.box b 0 10 30 10
+.box i 30 0 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 50px">xxx<b class="b"><br>yyy<i class="i"></i></b></div>
+== an inline-block first
+.box b 0 12 30 10
+.box i 0 12 5 5
+.text 0 0 30 10
+<div style="width: 50px">xxx <b class="b"><span style="display: inline-block; width: 30px; height: 10px"></span><i class="i"></i></b></div>
+== no space, inline-block first
+.box b 0 12 30 10
+.box i 0 12 5 5
+.text 0 0 30 10
+<div style="width: 50px">xxx<b class="b"><span style="display: inline-block; width: 30px; height: 10px"></span><i class="i"></i></b></div>

@@ -1,5 +1,7 @@
 use super::*;
 
+const SMALLEST_GAP: f32 = 0.01;
+
 impl AlgorithmRun<'_> {
     pub(super) fn supports_column_children(
         &self,
@@ -56,14 +58,55 @@ impl AlgorithmRun<'_> {
             {
                 return false;
             }
-            pending.extend(child.children.iter().map(|&item| (id, item)));
+            pending.extend(child.block_children().iter().map(|&item| (id, item)));
         }
         true
+    }
+
+    fn stays_whole(&self, id: AlgorithmNodeId) -> bool {
+        let node = &self.tree.nodes[id.index()];
+        let style = node.block_style;
+        node.table_wrapper_inline_size.is_none()
+            && (style.monolithic
+                || (style.establishes_bfc
+                    && (style.float != FloatSide::None || self.holds_floats(id))))
+    }
+
+    fn holds_floats(&self, id: AlgorithmNodeId) -> bool {
+        let mut pending = self.tree.nodes[id.index()].block_children().to_vec();
+        while let Some(id) = pending.pop() {
+            let node = &self.tree.nodes[id.index()];
+            let style = node.block_style;
+            if style.is_out_of_flow() || node.kind == AlgorithmKind::Hidden {
+                continue;
+            }
+            if style.float != FloatSide::None {
+                return true;
+            }
+            if !style.establishes_bfc {
+                pending.extend_from_slice(node.block_children());
+            }
+        }
+        false
+    }
+
+    pub(super) fn splits_between_columns(
+        &self,
+        id: AlgorithmNodeId,
+        start: f32,
+        size: f32,
+        column: f32,
+    ) -> bool {
+        !self.stays_whole(id)
+            && (size > column
+                || (!self.tree.nodes[id.index()].column_break_avoidance.inside
+                    && start.rem_euclid(column) + size > column))
     }
 
     pub(super) fn collect_column_siblings(
         &self,
         siblings: impl IntoIterator<Item = (AlgorithmNodeId, LogicalRect)>,
+        containing_inline: f32,
         flow: FlowAxes,
         keep_avoided_breaks: bool,
         nested: bool,
@@ -73,7 +116,9 @@ impl AlgorithmRun<'_> {
         let first = out.len();
         for (id, rect) in siblings {
             let current = out.len();
-            self.collect_column_runs(id, rect, flow, keep_avoided_breaks, nested, out);
+            let edges = self.used_edges(id, containing_inline).padding_border();
+            let piece = (id, rect, flow.logical_sides(edges));
+            self.collect_column_runs(piece, flow, keep_avoided_breaks, nested, out);
             if out.len() == current {
                 continue;
             }
@@ -99,29 +144,20 @@ impl AlgorithmRun<'_> {
 
     fn collect_column_runs(
         &self,
-        id: AlgorithmNodeId,
-        rect: LogicalRect,
+        piece: (AlgorithmNodeId, LogicalRect, LogicalSides<f32>),
         flow: FlowAxes,
         keep_avoided_breaks: bool,
         nested: bool,
         out: &mut Vec<crate::multicol::ColumnRun>,
     ) {
         crate::box_tree::with_box_tree_stack(|| {
-            self.collect_column_runs_on_this_stack(
-                id,
-                rect,
-                flow,
-                keep_avoided_breaks,
-                nested,
-                out,
-            );
+            self.collect_column_runs_on_this_stack(piece, flow, keep_avoided_breaks, nested, out);
         });
     }
 
     fn collect_column_runs_on_this_stack(
         &self,
-        id: AlgorithmNodeId,
-        rect: LogicalRect,
+        (id, rect, edges): (AlgorithmNodeId, LogicalRect, LogicalSides<f32>),
         flow: FlowAxes,
         keep_avoided_breaks: bool,
         nested: bool,
@@ -129,9 +165,13 @@ impl AlgorithmRun<'_> {
     ) {
         use crate::multicol::{ColumnRun, ColumnRunKind};
         let node = &self.tree.nodes[id.index()];
+        let avoidance = node.column_break_avoidance;
         if node.kind == AlgorithmKind::Hidden
             || node.block_style.is_out_of_flow()
-            || (rect.block_size <= 0.0 && node.children.is_empty())
+            || (rect.block_size <= 0.0
+                && node.block_children().is_empty()
+                && !avoidance.force_before
+                && !avoidance.force_after)
         {
             return;
         }
@@ -220,10 +260,8 @@ impl AlgorithmRun<'_> {
             );
             return;
         }
-        if node.columns.is_some()
-            || node.children.is_empty()
-            || (node.block_style.establishes_bfc && node.table_wrapper_inline_size.is_none())
-        {
+        let stays_whole = self.stays_whole(id);
+        if node.columns.is_some() || node.block_children().is_empty() || stays_whole {
             let kind = if node.column_break_avoidance.inside {
                 ColumnRunKind::Atomic
             } else if node
@@ -235,7 +273,8 @@ impl AlgorithmRun<'_> {
             } else if node.columns.is_none()
                 && (nested || node.block_style.border == PhysicalSides::splat(0.0))
                 && !node.has_context
-                && !node.block_style.establishes_bfc
+                && !stays_whole
+                && rect.block_size > edges.block_start + edges.block_end
             {
                 ColumnRunKind::Divisible
             } else {
@@ -263,7 +302,8 @@ impl AlgorithmRun<'_> {
             child_rect.block_start += rect.block_start;
             (child, child_rect)
         });
-        self.collect_column_siblings(children, flow, keep_avoided_breaks, nested, out);
+        let inside = rect.inline_size - edges.inline_start - edges.inline_end;
+        self.collect_column_siblings(children, inside, flow, keep_avoided_breaks, nested, out);
         if first == out.len()
             || (node.column_break_avoidance.inside
                 && !out[first..]
@@ -278,12 +318,7 @@ impl AlgorithmRun<'_> {
             out[first].start = out[first].start.min(rect.block_start);
             let last = out.last_mut().expect("a descendant supplied a column run");
             let end = rect.block_start + rect.block_size;
-            let specified = if flow.is_horizontal() {
-                node.block_style.size.height
-            } else {
-                node.block_style.size.width
-            };
-            if last.end < end && (nested || matches!(specified, BlockSizeValue::Length(_))) {
+            if end - last.end > edges.block_end + SMALLEST_GAP {
                 let start = last.end;
                 out.push(ColumnRun {
                     force_before: false,

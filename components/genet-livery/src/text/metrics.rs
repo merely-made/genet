@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use livery::values::FontLength;
 
+use super::shape_style::line_central_baseline;
 use super::*;
 
 const WATER: char = '\u{6c34}';
@@ -28,6 +29,11 @@ pub(super) struct FontBoxMetrics {
     pub(super) cap_height: f32,
     pub(super) underline: Option<f32>,
     pub(super) underline_depth: Option<f32>,
+}
+
+pub(super) fn around_the_middle(height: f32) -> (f32, f32) {
+    let below = (height / 2.0).floor();
+    (height - below, below)
 }
 
 impl FontBoxMetrics {
@@ -70,19 +76,7 @@ impl TextSystem {
             style: style.clone(),
             range: 0..text.len(),
         };
-        let most = Some(IntrinsicSizeKind::MaxContent);
-        let boxes = &HashMap::new();
-        let shaped = self.shape(
-            text,
-            &[span],
-            &[],
-            boxes,
-            false,
-            f32::INFINITY,
-            style,
-            None,
-            most,
-        );
+        let shaped = self.shape_alone(text, &[span], style, f32::INFINITY);
         shaped.content_inline_extent
     }
 
@@ -108,17 +102,18 @@ impl TextSystem {
         &mut self,
         text: &str,
         style: &ComputedValues,
-        extra: impl IntoIterator<Item = StyleProperty<'static, Brush>>,
-    ) -> parley::Layout<Brush> {
+        extra: impl IntoIterator<Item = StyleProperty<'static, ()>>,
+    ) -> parley::Layout<()> {
         let mut builder = self.worker.layout_context.ranged_builder(
             self.worker.fonts.context_mut(),
             text,
             1.0,
             true,
         );
-        fonts::visit(style, |property| {
-            builder.push_default(property.owned().parley());
-        });
+        let font = FontKey::of(style);
+        for property in font.properties() {
+            builder.push_default(property);
+        }
         for property in extra {
             builder.push_default(property);
         }
@@ -167,11 +162,10 @@ impl TextSystem {
         let mut metrics = self.alphabetic_box_metrics(style);
         if self
             .line_central_baseline
-            .unwrap_or_else(|| prepared::line_central_baseline(style))
+            .unwrap_or_else(|| line_central_baseline(style))
         {
-            let half = (metrics.ascent + metrics.descent) / 2.0;
-            metrics.ascent = half;
-            metrics.descent = half;
+            (metrics.ascent, metrics.descent) =
+                around_the_middle(metrics.ascent.round() + metrics.descent.round());
         }
         metrics
     }
@@ -182,7 +176,8 @@ impl TextSystem {
             return *metrics;
         }
         let font_size = crate::paint::used_font_size(style);
-        let measured = fonts::first_available(&mut self.worker.fonts, style)
+        let measured = key
+            .first_available(&mut self.worker.fonts)
             .or_else(|| self.fallback_metrics(style));
         let metrics = FontBoxMetrics::new(font_size, measured);
         self.box_metrics.insert(key, metrics);
@@ -239,13 +234,13 @@ impl TextSystem {
 }
 
 fn first_run<T>(
-    layout: &parley::Layout<Brush>,
-    read: impl Fn(&parley::GlyphRun<'_, Brush>) -> Option<T>,
+    layout: &parley::Layout<()>,
+    read: impl Fn(&parley::GlyphRun<'_, ()>) -> Option<T>,
 ) -> Option<T> {
     layout.lines().next().and_then(|line| {
         line.items().find_map(|item| match item {
-            PositionedLayoutItem::GlyphRun(run) => read(&run),
-            PositionedLayoutItem::InlineBox(_) => None,
+            parley::PositionedLayoutItem::GlyphRun(run) => read(&run),
+            parley::PositionedLayoutItem::InlineBox(_) => None,
         })
     })
 }

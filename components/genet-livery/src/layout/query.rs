@@ -16,7 +16,6 @@ where
         viewport: (f32, f32),
         buckram: LayoutResult<Id>,
         text_frame: Option<TextFrame<Id>>,
-        block_algorithms: BlockAlgorithmCounts,
         table_paint: TablePaintPlane,
         mut table_shadow: TableShadowLedger,
     ) -> Self {
@@ -27,26 +26,13 @@ where
             page_scroll: (0.0, 0.0),
             buckram,
             text_frame,
-            block_algorithms,
             table_paint,
             table_shadow,
             replay: ReplayPlane::default(),
         }
     }
 
-    pub(in crate::layout) fn prepare_atomic_inline_text<D>(
-        &mut self,
-        dom: &D,
-        styles: &StylePlane<Id>,
-        text: &mut TextSystem,
-        only: Option<&HashSet<Id>>,
-    ) where
-        D: LayoutDom<NodeId = Id>,
-    {
-        self.prepare_atomic_inline_subtree_text(dom, styles, text, dom.document(), only);
-    }
-
-    pub(in crate::layout) fn prepare_atomic_inline_subtree_text<D>(
+    pub(in crate::layout) fn prepare_text_controls<D>(
         &mut self,
         dom: &D,
         styles: &StylePlane<Id>,
@@ -59,14 +45,11 @@ where
         let Some(mut frame) = self.text_frame.take() else {
             return;
         };
-        let mut elements = Vec::new();
-        atomic_inline_elements(dom, styles, root, false, &mut elements);
-        elements.retain(|element| only.is_none_or(|only| only.contains(element)));
-        for element in elements {
-            if let Some(style) = styles.get(element) {
-                let own = frame.inline_boxes(element);
-                text.prepare_inline_children(&mut frame, dom, styles, self, element, style);
-                frame.restore_inline_boxes(element, own);
+        for control in text_controls(dom, styles, root) {
+            if only.is_none_or(|only| only.contains(&control)) {
+                let own = frame.inline_boxes(control);
+                text.prepare_form_control_text(&mut frame, dom, styles, self, control);
+                frame.restore_inline_boxes(control, own);
             }
         }
         self.text_frame = Some(frame);
@@ -649,32 +632,22 @@ where
 
     pub fn caret_rect(&self, node: Id, byte: usize) -> Option<crate::TextRect> {
         self.text_frame()?
-            .caret_rect(node, byte, |_, fragment| crate::TextRect {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
+            .caret_rect(node, byte, |_, fragment| fragment.into())
     }
 
     pub fn text_position_at_point(&self, x: f32, y: f32) -> Option<(Id, usize)> {
         self.text_frame()?
-            .text_position_at_point(x, y, |_, fragment| crate::TextRect {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
+            .text_position_at_point(x, y, |_, fragment| fragment.into())
     }
 
     pub fn text_selection(&self, range: crate::TextRange<Id>) -> Option<crate::TextSelection<Id>> {
         self.text_frame()?
-            .text_selection(range, |_, fragment| crate::TextRect {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
+            .text_selection(range, |_, fragment| fragment.into())
+    }
+
+    pub fn text_rects(&self, range: crate::TextRange<Id>) -> Vec<crate::TextRect> {
+        self.text_frame()
+            .map_or_else(Vec::new, |frame| frame.text_rects(range))
     }
 
     /// Every cluster of text in the layout, in document coordinates.
@@ -715,10 +688,6 @@ where
         self.buckram.is_empty()
     }
 
-    pub fn block_algorithm_counts(&self) -> BlockAlgorithmCounts {
-        self.block_algorithms
-    }
-
     pub(crate) fn table_paint_for_node(&self, node: Id) -> Option<&TablePaintModel> {
         self.buckram
             .boxes()
@@ -729,7 +698,7 @@ where
 
     pub(crate) fn table_paint_manages_node(&self, node: Id) -> bool {
         self.own_boxes(node)
-            .any(|box_id| self.table_paint.manages(box_id))
+            .any(|box_id| self.table_paint.manages(self.buckram.boxes(), box_id))
     }
 
     fn own_boxes(&self, node: Id) -> impl Iterator<Item = BoxId> {
@@ -745,7 +714,7 @@ where
 
     pub(crate) fn table_cell_requires_clip(&self, node: Id) -> bool {
         self.own_boxes(node)
-            .any(|box_id| self.table_paint.clips_cell(box_id))
+            .any(|box_id| self.table_paint.clips_cell(self.buckram.boxes(), box_id))
     }
 
     pub fn table_shadow_ledger(&self) -> &TableShadowLedger {
@@ -757,37 +726,30 @@ where
     }
 }
 
-fn atomic_inline_elements<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    node: D::NodeId,
-    inside: bool,
-    out: &mut Vec<D::NodeId>,
-) where
+fn text_controls<D>(dom: &D, styles: &StylePlane<D::NodeId>, root: D::NodeId) -> Vec<D::NodeId>
+where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut pending = vec![(node, inside)];
-    while let Some((node, inside)) = pending.pop() {
+    let mut controls = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
         if styles
             .get(node)
             .is_some_and(|style| style.display == livery::values::Display::None)
         {
             continue;
         }
-        let is_element = dom.kind(node) == NodeKind::Element;
-        let text_control = is_element
-            && dom.element_name(node).is_some_and(|name| {
-                matches!(
-                    name.local.as_str().to_ascii_lowercase().as_str(),
-                    "input" | "textarea"
-                )
-            });
-        let inside = inside || (is_element && is_atomic_inline_box(dom, styles, node));
-        if (inside || text_control) && is_element {
-            out.push(node);
+        if dom.element_name(node).is_some_and(|name| {
+            matches!(
+                name.local.as_str().to_ascii_lowercase().as_str(),
+                "input" | "textarea"
+            )
+        }) {
+            controls.push(node);
         }
         let children: Vec<_> = dom.dom_children(node).collect();
-        pending.extend(children.into_iter().rev().map(|child| (child, inside)));
+        pending.extend(children.into_iter().rev());
     }
+    controls
 }

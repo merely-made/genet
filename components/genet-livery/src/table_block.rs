@@ -62,7 +62,10 @@ where
         if let Some(style) = styles.of_box(&boxes[box_id])
             && [style.height, style.min_height, style.max_height]
                 .iter()
-                .any(|size| matches!(size, Size::Value(value) if value.has_percentage()))
+                .any(|size| match size {
+                    Size::Value(value) => value.has_percentage(),
+                    size => *size == Size::Stretch,
+                })
         {
             return true;
         }

@@ -1,0 +1,601 @@
+css: html, body { margin: 0 } * { font: 10px/10px a } button, input, select, textarea { margin: 0; border: 0; padding: 0; appearance: none; background: none } .p { width: 200px } .q { padding: 3px 5px; border: 2px solid } html { scrollbar-width: none }
+== button, block, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: block">aa</button></div>
+== button, block, wide label
+.box p 0 0 200 10
+.box a 0 0 30 10
+.text 5 0 20 10
+<div class=p><button class="a " style="display: block; width: 30px">aa</button></div>
+== button, inline
+.box p 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10
+<div class=p><button class="a " style="display: inline">aa</button></div>
+== button, inline-block, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: inline-block">aa</button></div>
+== button, grid, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: grid">aa</button></div>
+== button, inline-grid, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: inline-grid">aa</button></div>
+== button, flow-root
+.box p 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10
+<div class=p><button class="a " style="display: flow-root">aa</button></div>
+== button, table, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: table">aa</button></div>
+== button, block, stretch
+.box p 0 0 200 10
+.box a 0 0 200 10
+.text 90 0 20 10
+<div class=p><button class="a " style="display: block; width: stretch">aa</button></div>
+== button, block, stretch, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+.text 90 5 20 10
+<div class=p><button class="a q" style="display: block; width: stretch">aa</button></div>
+== button, block, percent
+.box p 0 0 200 10
+.box a 0 0 100 10
+.text 40 0 20 10
+<div class=p><button class="a " style="display: block; width: 50%">aa</button></div>
+== button, block, percent, edges
+.box p 0 0 200 20
+.box a 0 0 100 20
+.text 40 5 20 10
+<div class=p><button class="a q" style="display: block; width: 50%">aa</button></div>
+== button, block, auto margins
+.box p 0 0 200 10
+.box a 90 0 20 10
+.text 90 0 20 10
+<div class=p><button class="a " style="display: block; margin: 0 auto">aa</button></div>
+== button, block, auto margins, edges
+.box p 0 0 200 20
+.box a 83 0 34 20
+.text 90 5 20 10
+<div class=p><button class="a q" style="display: block; margin: 0 auto">aa</button></div>
+== button, block, justify stretch
+.box p 0 0 200 10
+.box a 0 0 200 10
+.text 90 0 20 10
+<div class=p><button class="a " style="display: block; justify-self: stretch">aa</button></div>
+== button, block, justify stretch, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+.text 90 5 20 10
+<div class=p><button class="a q" style="display: block; justify-self: stretch">aa</button></div>
+== button, block, justify center
+.box p 0 0 200 10
+.box a 90 0 20 10
+.text 90 0 20 10
+<div class=p><button class="a " style="display: block; justify-self: center">aa</button></div>
+== button, block, least height, edges
+.box p 0 0 200 50
+.box a 0 0 34 50
+.text 7 20 20 10
+<div class=p><button class="a q" style="display: block; min-height: 50px">aa</button></div>
+== button, block, high, align start
+.box p 0 0 200 50
+.box a 0 0 20 50
+.text 0 20 20 10
+<div class=p><button class="a " style="display: block; height: 50px; align-content: start">aa</button></div>
+== button, block, high, align end
+.box p 0 0 200 50
+.box a 0 0 20 50
+.text 0 20 20 10
+<div class=p><button class="a " style="display: block; height: 50px; align-content: end">aa</button></div>
+== button, block, high, align end, edges
+.box p 0 0 200 50
+.box a 0 0 34 50
+.text 7 20 20 10
+<div class=p><button class="a q" style="display: block; height: 50px; align-content: end">aa</button></div>
+== button, block, low
+.box p 0 0 200 4
+.box a 0 0 20 4
+.text 0 0 20 10
+<div class=p><button class="a " style="display: block; height: 4px">aa</button></div>
+== button, block, low, edges
+.box p 0 0 200 10
+.box a 0 0 34 10
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: block; height: 4px">aa</button></div>
+== button, block, vertical, edges
+.box p 0 0 200 30
+.box a 0 0 24 30
+.text 7 5 10 10 | 7 15 10 10
+<div class=p><button class="a q" style="display: block; writing-mode: vertical-rl">aa</button></div>
+== button, block, vertical, wide
+.box p 0 0 200 20
+.box a 0 0 50 20
+.text 20 0 10 10 | 20 10 10 10
+<div class=p><button class="a " style="display: block; writing-mode: vertical-rl; width: 50px">aa</button></div>
+== button, block, vertical, wide, edges
+.box p 0 0 200 30
+.box a 0 0 50 30
+.text 20 5 10 10 | 20 15 10 10
+<div class=p><button class="a q" style="display: block; writing-mode: vertical-rl; width: 50px">aa</button></div>
+== button, float
+.box p 0 0 200 0
+.box a 0 0 20 10
+.text 0 0 20 10
+<div class=p><button class="a " style="float: left">aa</button></div>
+== button, float, edges
+.box p 0 0 200 0
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="float: left">aa</button></div>
+== button, float, high, edges
+.box p 0 0 200 0
+.box a 166 0 34 40
+.text 173 15 20 10
+<div class=p><button class="a q" style="float: right; height: 40px">aa</button></div>
+== button, min-width
+.box p 0 0 200 10
+.box a 0 0 60 10
+.text 20 0 20 10
+<div class=p><button class="a " style="display: block; min-width: 60px">aa</button></div>
+== button, max-width, edges
+.box p 0 0 200 20
+.box a 0 0 14 20
+.text 7 5 20 10
+<div class=p><button class="a q" style="display: block; max-width: 10px">aa</button></div>
+== button, aspect-ratio, edges
+.box p 0 0 200 34
+.box a 0 0 34 34
+.text 7 12 20 10
+<div class=p><button class="a q" style="display: block; aspect-ratio: 1">aa</button></div>
+== button, text-align end
+.box p 0 0 200 10
+.box a 0 0 60 10
+.text 40 0 20 10
+<div class=p><button class="a " style="display: block; width: 60px; text-align: end">aa</button></div>
+== button, text-align end, edges
+.box p 0 0 200 20
+.box a 0 0 60 20
+.text 33 5 20 10
+<div class=p><button class="a q" style="display: block; width: 60px; text-align: end">aa</button></div>
+== button in column
+.box p 0 0 200 10
+.box a 0 0 200 10
+.text 90 0 20 10
+<div class=p style="display: flex; flex-direction: column"><button class="a " style="">aa</button></div>
+== button in row, grow, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+.text 90 5 20 10
+<div class=p style="display: flex"><button class="a q" style="flex: 1">aa</button></div>
+== button in grid
+.box p 0 0 200 40
+.box a 0 0 200 40
+.text 90 15 20 10
+<div class=p style="display: grid; height: 40px"><button class="a " style="">aa</button></div>
+== button in grid, edges
+.box p 0 0 200 40
+.box a 0 0 200 40
+.text 90 15 20 10
+<div class=p style="display: grid; height: 40px"><button class="a q" style="">aa</button></div>
+== button in grid, start
+.box p 0 0 200 40
+.box a 0 0 20 10
+.text 0 0 20 10
+<div class=p style="display: grid; height: 40px; place-items: start"><button class="a " style="">aa</button></div>
+== button in grid, start, edges
+.box p 0 0 200 40
+.box a 0 0 34 20
+.text 7 5 20 10
+<div class=p style="display: grid; height: 40px; place-items: start"><button class="a q" style="">aa</button></div>
+== button in positioned, both edges, edges
+.box p 0 0 200 40
+.box a 10 0 180 20
+.text 90 5 20 10
+<div class=p style="position: relative; height: 40px"><button class="a q" style="position: absolute; left: 10px; right: 10px">aa</button></div>
+== button in positioned, all edges
+.box p 0 0 200 40
+.box a 10 10 180 20
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a " style="position: absolute; inset: 10px">aa</button></div>
+== button in positioned, all edges, edges
+.box p 0 0 200 40
+.box a 10 10 180 20
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a q" style="position: absolute; inset: 10px">aa</button></div>
+== button in positioned, stretch
+.box p 0 0 200 40
+.box a 10 10 180 20
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a " style="position: absolute; inset: 10px; width: stretch; height: stretch">aa</button></div>
+== button in positioned, stretch, edges
+.box p 0 0 200 40
+.box a 10 10 180 20
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a q" style="position: absolute; inset: 10px; width: stretch; height: stretch">aa</button></div>
+== button in positioned, percent
+.box p 0 0 200 40
+.box a 0 0 200 40
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a " style="position: absolute; width: 100%; height: 100%">aa</button></div>
+== button in positioned, percent, edges
+.box p 0 0 200 40
+.box a 0 0 200 40
+.text 90 15 20 10
+<div class=p style="position: relative; height: 40px"><button class="a q" style="position: absolute; width: 100%; height: 100%">aa</button></div>
+== submit, block, wide label
+.box p 0 0 200 10
+.box a 0 0 30 10
+<div class=p><input type=submit class="a " style="display: block; width: 30px" value="aa"></div>
+== submit, block, wide label, edges
+.box p 0 0 200 20
+.box a 0 0 30 20
+<div class=p><input type=submit class="a q" style="display: block; width: 30px" value="aa"></div>
+== submit, inline
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: inline" value="aa"></div>
+== submit, inline-block
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: inline-block" value="aa"></div>
+== submit, flex
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: flex" value="aa"></div>
+== submit, grid
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: grid" value="aa"></div>
+== submit, grid, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+<div class=p><input type=submit class="a q" style="display: grid" value="aa"></div>
+== submit, table-cell
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: table-cell" value="aa"></div>
+== submit, list-item
+.box p 0 0 200 10
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="display: list-item" value="aa"></div>
+== submit, block, stretch, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+<div class=p><input type=submit class="a q" style="display: block; width: stretch" value="aa"></div>
+== submit, block, percent, edges
+.box p 0 0 200 20
+.box a 0 0 100 20
+<div class=p><input type=submit class="a q" style="display: block; width: 50%" value="aa"></div>
+== submit, block, justify end
+.box p 0 0 200 10
+.box a 180 0 20 10
+<div class=p><input type=submit class="a " style="display: block; justify-self: end" value="aa"></div>
+== submit, block, justify end, edges
+.box p 0 0 200 20
+.box a 166 0 34 20
+<div class=p><input type=submit class="a q" style="display: block; justify-self: end" value="aa"></div>
+== submit, block, justify stretch, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+<div class=p><input type=submit class="a q" style="display: block; justify-self: stretch" value="aa"></div>
+== submit, block, justify center
+.box p 0 0 200 10
+.box a 90 0 20 10
+<div class=p><input type=submit class="a " style="display: block; justify-self: center" value="aa"></div>
+== submit, block, justify center, edges
+.box p 0 0 200 20
+.box a 83 0 34 20
+<div class=p><input type=submit class="a q" style="display: block; justify-self: center" value="aa"></div>
+== submit, block, high, edges
+.box p 0 0 200 50
+.box a 0 0 34 50
+<div class=p><input type=submit class="a q" style="display: block; height: 50px" value="aa"></div>
+== submit, block, least height
+.box p 0 0 200 50
+.box a 0 0 20 50
+<div class=p><input type=submit class="a " style="display: block; min-height: 50px" value="aa"></div>
+== submit, block, high, align end, edges
+.box p 0 0 200 50
+.box a 0 0 34 50
+<div class=p><input type=submit class="a q" style="display: block; height: 50px; align-content: end" value="aa"></div>
+== submit, block, low, edges
+.box p 0 0 200 10
+.box a 0 0 34 10
+<div class=p><input type=submit class="a q" style="display: block; height: 4px" value="aa"></div>
+== submit, block, vertical
+.box p 0 0 200 20
+.box a 0 0 10 20
+<div class=p><input type=submit class="a " style="display: block; writing-mode: vertical-rl" value="aa"></div>
+== submit, block, vertical, wide
+.box p 0 0 200 20
+.box a 0 0 50 20
+<div class=p><input type=submit class="a " style="display: block; writing-mode: vertical-rl; width: 50px" value="aa"></div>
+== submit, float
+.box p 0 0 200 0
+.box a 0 0 20 10
+<div class=p><input type=submit class="a " style="float: left" value="aa"></div>
+== submit, max-width
+.box p 0 0 200 10
+.box a 0 0 10 10
+<div class=p><input type=submit class="a " style="display: block; max-width: 10px" value="aa"></div>
+== submit, max-width, edges
+.box p 0 0 200 20
+.box a 0 0 14 20
+<div class=p><input type=submit class="a q" style="display: block; max-width: 10px" value="aa"></div>
+== submit, aspect-ratio
+.box p 0 0 200 20
+.box a 0 0 20 20
+<div class=p><input type=submit class="a " style="display: block; aspect-ratio: 1" value="aa"></div>
+== submit, aspect-ratio, wide
+.box p 0 0 200 50
+.box a 0 0 50 50
+<div class=p><input type=submit class="a " style="display: block; width: 50px; aspect-ratio: 1" value="aa"></div>
+== submit, aspect-ratio, wide, edges
+.box p 0 0 200 50
+.box a 0 0 50 50
+<div class=p><input type=submit class="a q" style="display: block; width: 50px; aspect-ratio: 1" value="aa"></div>
+== submit, text-align end, edges
+.box p 0 0 200 20
+.box a 0 0 60 20
+<div class=p><input type=submit class="a q" style="display: block; width: 60px; text-align: end" value="aa"></div>
+== submit in row, edges
+.box p 0 0 200 40
+.box a 0 0 34 40
+<div class=p style="display: flex; height: 40px"><input type=submit class="a q" style="" value="aa"></div>
+== submit in row, align start
+.box p 0 0 200 40
+.box a 0 0 20 10
+<div class=p style="display: flex; height: 40px; align-items: start"><input type=submit class="a " style="" value="aa"></div>
+== submit in row, align start, edges
+.box p 0 0 200 40
+.box a 0 0 34 20
+<div class=p style="display: flex; height: 40px; align-items: start"><input type=submit class="a q" style="" value="aa"></div>
+== submit in column
+.box p 0 0 200 10
+.box a 0 0 200 10
+<div class=p style="display: flex; flex-direction: column"><input type=submit class="a " style="" value="aa"></div>
+== submit in column, edges
+.box p 0 0 200 20
+.box a 0 0 200 20
+<div class=p style="display: flex; flex-direction: column"><input type=submit class="a q" style="" value="aa"></div>
+== submit in column, align start, edges
+.box p 0 0 200 20
+.box a 0 0 34 20
+<div class=p style="display: flex; flex-direction: column; align-items: start"><input type=submit class="a q" style="" value="aa"></div>
+== submit in grid
+.box p 0 0 200 40
+.box a 0 0 200 40
+<div class=p style="display: grid; height: 40px"><input type=submit class="a " style="" value="aa"></div>
+== submit in grid, edges
+.box p 0 0 200 40
+.box a 0 0 200 40
+<div class=p style="display: grid; height: 40px"><input type=submit class="a q" style="" value="aa"></div>
+== submit in grid, start
+.box p 0 0 200 40
+.box a 0 0 20 10
+<div class=p style="display: grid; height: 40px; place-items: start"><input type=submit class="a " style="" value="aa"></div>
+== submit in grid, start, edges
+.box p 0 0 200 40
+.box a 0 0 34 20
+<div class=p style="display: grid; height: 40px; place-items: start"><input type=submit class="a q" style="" value="aa"></div>
+== submit in grid, columns
+.box p 0 0 200 10
+.box a 50 0 150 10
+<div class=p style="display: grid; grid-template-columns: 50px 1fr"><input type=submit class="a " style="grid-column: 2" value="aa"></div>
+== submit in grid, columns, edges
+.box p 0 0 200 20
+.box a 50 0 150 20
+<div class=p style="display: grid; grid-template-columns: 50px 1fr"><input type=submit class="a q" style="grid-column: 2" value="aa"></div>
+== submit in positioned, both edges
+.box p 0 0 200 40
+.box a 10 0 180 10
+<div class=p style="position: relative; height: 40px"><input type=submit class="a " style="position: absolute; left: 10px; right: 10px" value="aa"></div>
+== submit in positioned, both edges, edges
+.box p 0 0 200 40
+.box a 10 0 180 20
+<div class=p style="position: relative; height: 40px"><input type=submit class="a q" style="position: absolute; left: 10px; right: 10px" value="aa"></div>
+== submit in positioned, all edges
+.box p 0 0 200 40
+.box a 10 10 180 20
+<div class=p style="position: relative; height: 40px"><input type=submit class="a " style="position: absolute; inset: 10px" value="aa"></div>
+== submit in positioned, all edges, edges
+.box p 0 0 200 40
+.box a 10 10 180 20
+<div class=p style="position: relative; height: 40px"><input type=submit class="a q" style="position: absolute; inset: 10px" value="aa"></div>
+== submit in positioned, start
+.box p 0 0 200 40
+.box a 10 5 20 10
+<div class=p style="position: relative; height: 40px"><input type=submit class="a " style="position: absolute; left: 10px; top: 5px" value="aa"></div>
+== submit in positioned, start, edges
+.box p 0 0 200 40
+.box a 10 5 34 20
+<div class=p style="position: relative; height: 40px"><input type=submit class="a q" style="position: absolute; left: 10px; top: 5px" value="aa"></div>
+== submit in positioned, stretch
+.box p 0 0 200 40
+.box a 10 10 180 20
+<div class=p style="position: relative; height: 40px"><input type=submit class="a " style="position: absolute; inset: 10px; width: stretch; height: stretch" value="aa"></div>
+== submit in positioned, percent
+.box p 0 0 200 40
+.box a 0 0 200 40
+<div class=p style="position: relative; height: 40px"><input type=submit class="a " style="position: absolute; width: 100%; height: 100%" value="aa"></div>
+== button, auto block inside
+.box p 0 0 200 10
+.box a 10 0 60 10
+.box c 10 0 60 10
+.text 0 0 10 10
+.text 35 0 10 10
+.text 70 0 10 10
+<div class=p>q<button class="a " style="width: 60px"><div class=c>x</div></button>q</div>
+== button, percent height inside
+.box p 0 0 200 50
+.box a 10 0 60 50
+.box c 10 0 60 50
+.text 0 0 10 10
+.text 35 0 10 10
+.text 70 0 10 10
+<div class=p>q<button class="a " style="width: 60px; height: 50px"><div class=c style="height: 100%">x</div></button>q</div>
+== button, floats inside
+.box p 0 0 200 50
+.box a 10 0 60 50
+.box c 10 20 10 10
+.text 0 20 10 10
+.text 10 20 10 10
+.text 35 20 20 10
+.text 70 20 10 10
+<div class=p>q<button class="a " style="width: 60px; height: 50px"><span class=c style="float: left">x</span>yy</button>q</div>
+== button, positioned inside
+.box p 0 0 200 50
+.box a 10 0 60 50
+.box c 10 0 10 10
+.text 0 20 10 10
+.text 10 0 10 10
+.text 30 20 20 10
+.text 70 20 10 10
+<div class=p>q<button class="a " style="position: relative; width: 60px; height: 50px"><span class=c style="position: absolute; top: 0; left: 0">x</span>yy</button>q</div>
+== button, flex inside
+.box p 0 0 200 50
+.box a 10 0 60 50
+.box c 10 20 60 10
+.text 0 20 10 10
+.text 10 20 10 10
+.text 70 20 10 10
+<div class=p>q<button class="a " style="width: 60px; height: 50px"><span class=c style="display: flex">x</span></button>q</div>
+== button, grid, inside
+.box p 0 0 200 70
+.box a 0 10 60 50
+.box c 0 10 60 50
+.text 0 0 10 10
+.text 25 10 10 10
+.text 0 60 10 10
+<div class=p>q<button class="a " style="display: grid; width: 60px; height: 50px"><span class=c>x</span></button>q</div>
+== button, empty
+.differs an empty button has a least size, in browsers it has none
+.box p 0 0 200 10
+.box a 10 8 0 0
+.text 0 0 10 10
+.text 10 0 10 10
+<div class=p>q<button class="a " style=""></button>q</div>
+== text, block
+.differs the width of a text field does not come from the font yet
+.box p 0 0 200 10
+.box a 0 0 200 10
+<div class=p style=""><input class=a style="display: block" value="aa"></div>
+== text, block, sized
+.box p 0 0 200 30
+.box a 0 0 50 30
+<div class=p style=""><input class=a style="display: block; width: 50px; height: 30px" value="aa"></div>
+== text, block, justify end
+.box p 0 0 200 10
+.box a 150 0 50 10
+<div class=p style=""><input class=a style="display: block; justify-self: end; width: 50px" value="aa"></div>
+== text, inline, sized
+.box p 0 0 200 30
+.box a 0 0 50 30
+<div class=p style=""><input class=a style="width: 50px; height: 30px" value="aa"></div>
+== text, row, sized
+.box p 0 0 200 40
+.box a 0 0 50 40
+<div class=p style="display: flex; height: 40px"><input class=a style="width: 50px" value="aa"></div>
+== text, column, high
+.box p 0 0 200 30
+.box a 0 0 200 30
+<div class=p style="display: flex; flex-direction: column"><input class=a style="height: 30px" value="aa"></div>
+== text, grid, sized
+.box p 0 0 200 40
+.box a 0 0 200 30
+<div class=p style="display: grid; height: 40px"><input class=a style="height: 30px" value="aa"></div>
+== text, all edges, stretch
+.box p 0 0 200 40
+.box a 10 10 180 20
+<div class=p style="position: relative; height: 40px"><input class=a style="position: absolute; inset: 10px; width: stretch; height: stretch" value="aa"></div>
+== area, block
+.differs the width of a text field does not come from the font yet
+.box p 0 0 200 20
+.box a 0 0 55 20
+<div class=p style=""><textarea class=a style="display: block" cols=4 rows=2>aa</textarea></div>
+== area, block, stretch
+.box p 0 0 200 20
+.box a 0 0 200 20
+<div class=p style=""><textarea class=a style="display: block; width: stretch" cols=4 rows=2>aa</textarea></div>
+== area, block, percent
+.box p 0 0 200 20
+.box a 0 0 100 20
+<div class=p style=""><textarea class=a style="display: block; width: 50%" cols=4 rows=2>aa</textarea></div>
+== area, block, sized
+.box p 0 0 200 30
+.box a 0 0 50 30
+<div class=p style=""><textarea class=a style="display: block; width: 50px; height: 30px" cols=4 rows=2>aa</textarea></div>
+== area, row, sized, start
+.box p 0 0 200 40
+.box a 0 0 50 20
+<div class=p style="display: flex; height: 40px; align-items: start"><textarea class=a style="width: 50px" cols=4 rows=2>aa</textarea></div>
+== area, column, high
+.box p 0 0 200 30
+.box a 0 0 200 30
+<div class=p style="display: flex; flex-direction: column"><textarea class=a style="height: 30px" cols=4 rows=2>aa</textarea></div>
+== area, grid, sized
+.box p 0 0 200 40
+.box a 0 0 200 30
+<div class=p style="display: grid; height: 40px"><textarea class=a style="height: 30px" cols=4 rows=2>aa</textarea></div>
+== area, all edges, sized
+.box p 0 0 200 40
+.box a 10 10 50 20
+<div class=p style="position: relative; height: 40px"><textarea class=a style="position: absolute; inset: 10px; width: 50px" cols=4 rows=2>aa</textarea></div>
+== box, block
+.differs a control without its look keeps its size
+.box p 0 0 200 0
+.box a 0 0 0 0
+<div class=p style=""><input type=checkbox class=a style="display: block"></div>
+== box, block, sized
+.box p 0 0 200 30
+.box a 0 0 50 30
+<div class=p style=""><input type=checkbox class=a style="display: block; width: 50px; height: 30px"></div>
+== box, inline, sized
+.box p 0 0 200 32
+.box a 0 0 50 30
+<div class=p style=""><input type=checkbox class=a style="width: 50px; height: 30px"></div>
+== box, row, sized, start
+.differs a control without its look keeps its size
+.box p 0 0 200 40
+.box a 0 0 50 0
+<div class=p style="display: flex; height: 40px; align-items: start"><input type=checkbox class=a style="width: 50px"></div>
+== box, column, high
+.box p 0 0 200 30
+.box a 0 0 200 30
+<div class=p style="display: flex; flex-direction: column"><input type=checkbox class=a style="height: 30px"></div>
+== box, all edges, sized
+.box p 0 0 200 40
+.box a 10 10 50 20
+<div class=p style="position: relative; height: 40px"><input type=checkbox class=a style="position: absolute; inset: 10px; width: 50px"></div>
+== range, block
+.box p 0 0 200 16
+.box a 0 0 129 16
+<div class=p style=""><input type=range class=a style="display: block"></div>
+== range, block, justify end
+.box p 0 0 200 16
+.box a 150 0 50 16
+<div class=p style=""><input type=range class=a style="display: block; justify-self: end; width: 50px"></div>
+== range, row, sized, start
+.box p 0 0 200 40
+.box a 0 0 50 16
+<div class=p style="display: flex; height: 40px; align-items: start"><input type=range class=a style="width: 50px"></div>
+== range, all edges, sized
+.box p 0 0 200 40
+.box a 10 10 50 20
+<div class=p style="position: relative; height: 40px"><input type=range class=a style="position: absolute; inset: 10px; width: 50px"></div>
+== range, all edges, stretch
+.box p 0 0 200 40
+.box a 10 10 180 20
+<div class=p style="position: relative; height: 40px"><input type=range class=a style="position: absolute; inset: 10px; width: stretch; height: stretch"></div>

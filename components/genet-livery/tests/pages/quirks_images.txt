@@ -1,0 +1,272 @@
+css: body { font: 10px/10px a }
+== three images
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 10
+.box d 0 0 30 10
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== image, space, image
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 20
+.box d 0 0 10 20
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="> <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== text before
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 12
+.box d 0 0 30 12
+.text 0 2 20 10
+<table class=t><tr><td class=d>aa<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== text after
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 12
+.box d 0 0 30 12
+.text 10 2 20 10
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==">aa</table>
+== text, space, image
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 20
+.box d 0 0 20 20
+.text 0 0 20 10
+<table class=t><tr><td class=d>aa <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== wbr
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 20
+.box d 0 0 30 20
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><wbr><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== in a span
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 10
+.box d 0 0 30 10
+<table class=t><tr><td class=d><span><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span></table>
+== in spans
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 10
+.box d 0 0 20 10
+<table class=t><tr><td class=d><span><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span><span><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span></table>
+== in a div
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+.box d 0 0 10 30
+<table class=t><tr><td class=d><div><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></div></table>
+== nbsp
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 12
+.box d 0 0 30 12
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==">&nbsp;<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== br
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 20
+.box d 0 0 20 20
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><br><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== inline-block between
+.differs by the standard an image sticks to any box before it, in Chromium not to all
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 15 20
+.box d 0 0 15 20
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><b style="display: inline-block; width: 5px; height: 5px"></b><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== canvases
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+.box d 0 0 10 30
+<table class=t><tr><td class=d><canvas width=10 height=10></canvas><canvas width=10 height=10></canvas><canvas width=10 height=10></canvas></table>
+== canvas and image
+.differs by the standard an image sticks to any box before it, in Chromium not to all
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 20
+.box d 0 0 10 20
+<table class=t><tr><td class=d><canvas width=10 height=10></canvas><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== inline-block images
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 10
+.box d 0 0 30 10
+<table class=t><tr><td class=d><u><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></u></table>
+== block image
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+.box d 0 0 10 30
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img style="display: block" width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== nowrap text
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 40 12
+.box d 0 0 40 12
+.text 10 2 20 10
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><nobr>aa</nobr><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== images in inline-block
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+.box d 0 0 10 30
+<table class=t><tr><td class=d><b style="display: inline-block"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></b></table>
+== three images, standards mode
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 36
+.box d 0 0 10 36
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== three images, cell with a width
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+.box d 0 0 10 30
+<table class=t><tr><td class=d style="width: 1px"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== three images, css cell
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 10
+.box d 0 0 30 10
+<div class=t style="display: table; width: 1px"><span class=d style="display: table-cell"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span></div>
+== three images, min-content block
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 30
+<div class=t style="width: min-content"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></div>
+== image, space, image, standards mode
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 24
+.box d 0 0 10 24
+<table class=t><tr><td class=d><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="> <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== image, space, image, cell with a width
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 20
+.box d 0 0 10 20
+<table class=t><tr><td class=d style="width: 1px"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="> <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== image, space, image, css cell
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 20
+.box d 0 0 10 20
+<div class=t style="display: table; width: 1px"><span class=d style="display: table-cell"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="> <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span></div>
+== image, space, image, min-content block
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 10 20
+<div class=t style="width: min-content"><img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="> <img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></div>
+== text before, standards mode
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 22
+.box d 0 0 20 22
+.text 0 0 20 10
+<table class=t><tr><td class=d>aa<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== text before, cell with a width
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 20
+.box d 0 0 20 20
+.text 0 0 20 10
+<table class=t><tr><td class=d style="width: 1px">aa<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></table>
+== text before, css cell
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 30 12
+.box d 0 0 30 12
+.text 0 2 20 10
+<div class=t style="display: table; width: 1px"><span class=d style="display: table-cell">aa<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></span></div>
+== text before, min-content block
+.quirks
+.css body { font: 10px/10px a; margin: 0 } table { border-spacing: 0; width: 1px } td { padding: 0 } u img { display: inline-block } table { font: inherit }
+.box t 0 0 20 20
+.text 0 0 20 10
+<div class=t style="width: min-content">aa<img width=10 height=10 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg=="></div>
+== image, wbr
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 6
+<div class=t><i></i><wbr></div>
+== wbr alone
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><wbr></div>
+== wbr alone, standards mode
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><wbr></div>
+== wbr between, standards mode
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i><wbr><i></i></div>
+== image, zero width space
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i>&#x200B;</div>
+== zero width space alone
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t>&#x200B;</div>
+== image, zero width joiner
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i>&#x200D;</div>
+== image, br
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 6
+<div class=t><i></i><br></div>
+== image, br, image
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 12
+<div class=t><i></i><br><i></i></div>
+== br alone
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><br></div>
+== br in a span with a larger line
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 40
+<div class=t><i></i><span style="line-height: 40px"><br></span></div>
+== wbr in a span with a larger line
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 40
+<div class=t><i></i><span style="line-height: 40px"><wbr></span><i></i></div>
+== wbr in a span with a larger line, standards mode
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 40
+<div class=t><i></i><span style="line-height: 40px"><wbr></span><i></i></div>
+== wbr with its own line-height, standards mode
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i><wbr style="line-height: 40px"><i></i></div>
+== image, soft hyphen
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i>&shy;</div>
+== image, nbsp
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i>&nbsp;</div>
+== image, space, image, 2
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 20
+<div class=t><i></i> <i></i></div>
+== pre, image, line feed
+.quirks
+.css body { font: 10px/20px a; margin: 0 } i { display: inline-block; width: 10px; height: 6px; background: red }
+.box t 0 0 800 12
+<pre class=t style="font: 10px/20px a; margin: 0"><i></i>
+<i></i></pre>

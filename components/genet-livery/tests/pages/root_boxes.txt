@@ -1,0 +1,230 @@
+css: html, body { margin: 0; } body { font: 10px/1 a } i { font-style: normal; display: block }
+== vertical-rl body with a box
+.css body { writing-mode: vertical-rl }
+.box html 700 0 100 600
+.box body 700 0 100 600
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-lr body with a box
+.css body { writing-mode: vertical-lr }
+.box html 0 0 100 600
+.box body 0 0 100 600
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl html with a box
+.css html { writing-mode: vertical-rl }
+.box html 700 0 100 600
+.box body 700 0 100 600
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body with text
+.css body { writing-mode: vertical-rl }
+.box html 790 0 10 600
+.box body 790 0 10 600
+.box x 790 0 10 600
+.text 790 0 10 10 | 790 10 10 10 | 790 30 10 10 | 790 40 10 10
+<div class=x>xx xx</div>
+== rtl body with a box
+.css body { direction: rtl }
+.box html 0 0 800 100
+.box body 0 0 800 100
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== rtl html with a sized body
+.css html { direction: rtl } body { width: 200px }
+.box html 0 0 800 100
+.box body 600 0 200 100
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== rtl body with a width
+.css body { direction: rtl; width: 200px }
+.box html 0 0 800 100
+.box body 600 0 200 100
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl html, horizontal body
+.css html { writing-mode: vertical-rl } body { writing-mode: horizontal-tb }
+.box html 0 0 800 100
+.box body 0 0 800 100
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body with margins and padding
+.css html { padding: 1px 2px 3px 4px } body { writing-mode: vertical-rl; margin: 5px 6px 7px 8px }
+.box html 680 0 120 600
+.box body 692 6 100 584
+.box x 692 6 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body with contain
+.css body { writing-mode: vertical-rl; contain: layout }
+.box html 0 0 800 100
+.box body 0 0 100 100
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body with a sized html
+.css html { width: 300px; height: 200px } body { writing-mode: vertical-rl }
+.box html 500 0 300 200
+.box body 700 0 100 200
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body with a percentage height
+.css body { writing-mode: vertical-rl; height: 50% }
+.box html 700 0 100 600
+.box body 700 0 100 300
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== percentage height of an auto root
+.css body { height: 50% }
+.box html 0 0 800 100
+.box body 0 0 800 100
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== flex html
+.css html { display: flex } body { writing-mode: vertical-rl }
+.box html 700 0 100 600
+.box body 700 0 100 100
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== vertical-rl body, horizontal float with a percentage padding
+.css body { writing-mode: vertical-rl }
+.box html 700 0 100 600
+.box body 800 0 0 600
+.box x 700 0 100 20
+.text 760 0 40 10
+.text 760 10 40 10
+<div class=x style="float:left;writing-mode:horizontal-tb;padding-left:10%"><i>xxxx</i><i>xxxx</i></div>
+== centred html
+.css html { width: 300px; margin: 0 auto }
+.box html 250 0 300 100
+.box body 250 0 300 100
+.box x 250 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== absolute html
+.css html { position: absolute; left: 10px; right: 20px }
+.box html 10 0 770 100
+.box body 10 0 770 100
+.box x 10 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== inline-block html
+.css html { display: inline-block }
+.box html 0 0 800 100
+.box body 0 0 800 100
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== table html
+.css html { display: table }
+.box html 0 0 100 100
+.box body 0 0 100 100
+.box x 0 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== floated html
+.css html { float: right }
+.box html 700 0 100 100
+.box body 700 0 100 100
+.box x 700 0 100 100
+<div class=x style="width:100px;height:100px"></div>
+== body margins
+.css body { margin: 10px 20px 30px }
+.box html 0 0 800 140
+.box body 20 10 760 100
+.box x 20 10 760 100
+<div class=x style="height:100px"></div>
+== html and body margins
+.css html { margin: 5px } body { margin: 10px 20px 30px }
+.box html 5 5 790 140
+.box body 25 15 750 100
+.box x 25 15 750 100
+<div class=x style="height:100px"></div>
+== nested margins
+.css body { margin: 10px 20px 30px }
+.box html 0 0 800 155
+.box body 20 15 760 100
+.box x 20 15 760 100
+<div class=x style="height:100px;margin:15px 0 40px"></div>
+== empty body with margins
+.css body { margin: 10px 20px 30px }
+.box html 0 0 800 30
+.box body 20 10 760 0
+
+== empty body
+.box html 0 0 800 0
+.box body 0 0 800 0
+
+== empty html
+.css body { display: none }
+.box html 0 0 800 0
+
+== only a float
+.box html 0 0 800 100
+.box body 0 0 800 0
+.box x 0 0 100 100
+<div class=x style="height:100px;width:100px;float:left"></div>
+== a float beside text
+.box html 0 0 800 100
+.box body 0 0 800 10
+.box x 0 0 100 100
+.text 100 0 20 10
+<div class=x style="height:100px;width:100px;float:left"></div>xx
+== margin collapse through the body
+.css body { margin: 10px }
+.box html 0 0 800 20
+.box body 10 20 780 0
+.box x 30 20 740 0
+<div class=x style="margin:20px"></div>
+== body with overflow
+.css body { margin: 10px; overflow: hidden }
+.box html 0 0 800 50
+.box body 10 20 780 10
+.box x 30 20 740 10
+<div class=x style="margin:20px;height:10px"></div>
+== html with overflow
+.css html { overflow: hidden } body { margin: 10px }
+.box html 0 0 800 50
+.box body 10 20 780 10
+.box x 30 20 740 10
+<div class=x style="margin:20px;height:10px"></div>
+== inline html
+.css html { display: inline }
+.box html 0 0 800 10
+.box body 0 0 800 10
+.box x 0 0 800 10
+<div class=x style="height:10px"></div>
+== inline-flex-like grid html
+.css html { display: inline-grid }
+.box html 0 0 800 10
+.box body 0 0 800 10
+.box x 0 0 50 10
+<div class=x style="height:10px;width:50px"></div>
+== inline-table html
+.css html { display: inline-table }
+.box html 0 0 50 10
+.box body 0 0 50 10
+.box x 0 0 50 10
+<div class=x style="height:10px;width:50px"></div>
+== quirks body fills the page
+.quirks
+.css body { margin: 10px }
+.differs html and body do not fill the window in quirks mode
+.box html 0 0 800 600
+.box body 10 10 780 580
+.box x 10 10 50 10
+<div class=x style="height:10px;width:50px"></div>
+== quirks body with a percentage child
+.quirks
+.css body { margin: 10px }
+.differs percentage heights do not look up to body in quirks mode
+.box html 0 0 800 600
+.box body 10 10 780 580
+.box x 10 10 50 290
+<div class=x style="height:50%;width:50px"></div>
+== html percentage height chain
+.css html, body { height: 100% }
+.box html 0 0 800 600
+.box body 0 0 800 600
+.box x 0 0 50 300
+<div class=x style="height:50%;width:50px"></div>
+== html min-height
+.css html { min-height: 100% } body { margin: 10px }
+.box html 0 0 800 600
+.box body 10 10 780 50
+.box x 10 10 50 50
+<div class=x style="height:50px;width:50px"></div>

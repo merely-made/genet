@@ -52,7 +52,9 @@ pub use integer::Integer;
 pub use interpolate::Interpolate;
 pub(crate) use interpolate::weighted;
 pub(crate) use matrix_interpolation::Quaternion;
-pub use length::{CalcLengthPercentage, Length, LengthPercentage, MathLengthPercentage};
+pub use length::{
+    CalcLengthPercentage, Length, LengthPercentage, LinearLength, MathLengthPercentage,
+};
 pub use length_unit::LengthUnit;
 pub use list::CommaList;
 pub use logical::{
@@ -90,7 +92,7 @@ pub use property::{
     TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox, TransformFunction,
     TransformMix, TransformOrigin, TransformStyle, TransitionBehavior, TransitionParts,
     TransitionProperty, TransitionTarget, Translate, UnderlineHeight, UnderlineSide, VerticalAlign,
-    Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode, ZIndex,
+    Visibility, WhiteSpaceCollapse, WhiteSpaceParts, Widows, WordBreak, WritingMode, ZIndex,
     computed_grid_shorthand, parse_placement, serialize_placement,
 };
 pub use property::{AutoColor, OutlineOffset, OutlineStyle};

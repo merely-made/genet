@@ -4,6 +4,7 @@ use taffy::{
     style::{AlignItems, JustifyContent},
 };
 
+use super::sample::{lowered, px, sized};
 use super::*;
 
 fn available(width: f32, height: f32) -> AlgorithmSize<AlgorithmAvailableSpace> {
@@ -120,15 +121,13 @@ fn flex_dispatch_preserves_exact_placements_and_sources() {
     };
     let first = tree.new_with_children(AlgorithmKind::Leaf, child_style.clone(), &[], "first");
     let second = tree.new_with_children(AlgorithmKind::Leaf, child_style, &[], "second");
-    let root = tree.new_with_children(
+    let container = sized(px(200.0), px(40.0));
+    let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Flex,
+        container,
         Style {
             display: Display::Flex,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(40.0),
-            },
-            ..Style::default()
+            ..lowered(&container)
         },
         &[first, second],
         "root",
@@ -197,7 +196,6 @@ fn buckram_block_parent_keeps_absolute_child_at_its_static_position() {
 
     tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
     assert_eq!(tree.layout(positioned).x, 0.0);
     assert_eq!(tree.layout(positioned).y, 0.0);
     assert_eq!(tree.static_layout(positioned).x, 0.0);
@@ -222,7 +220,11 @@ fn positioned_empty_leaf_has_zero_intrinsic_inline_contributions() {
     );
 
     assert_eq!(
-        tree.positioned_intrinsic_inline_sizes(positioned, zero_measure),
+        Some(tree.content_inline_sizes(
+            positioned,
+            tree.block_style(positioned).flow,
+            zero_measure
+        )),
         IntrinsicSizes::new(0.0, 0.0),
     );
 }
@@ -264,7 +266,11 @@ fn positioned_intrinsic_sizes_skip_out_of_flow_children_and_count_relative_ones(
     );
 
     assert_eq!(
-        tree.positioned_intrinsic_inline_sizes(positioned, zero_measure),
+        Some(tree.content_inline_sizes(
+            positioned,
+            tree.block_style(positioned).flow,
+            zero_measure
+        )),
         IntrinsicSizes::new(30.0, 30.0),
     );
 }
@@ -304,7 +310,11 @@ fn vertical_positioned_block_intrinsic_and_inline_size_follow_height() {
     );
 
     assert_eq!(
-        tree.positioned_intrinsic_inline_sizes(positioned, zero_measure),
+        Some(tree.content_inline_sizes(
+            positioned,
+            tree.block_style(positioned).flow,
+            zero_measure
+        )),
         IntrinsicSizes::new(20.0, 20.0),
     );
 
@@ -339,17 +349,15 @@ fn flex_static_layout_keeps_alignment_when_insets_place_the_item() {
         &[],
         1,
     );
-    let root = tree.new_with_children(
+    let container = sized(px(200.0), px(100.0));
+    let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Flex,
+        container,
         Style {
             display: Display::Flex,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(100.0),
-            },
             justify_content: JustifyContent::CENTER,
             align_items: AlignItems::END,
-            ..Style::default()
+            ..lowered(&container)
         },
         &[positioned],
         0,
@@ -458,7 +466,6 @@ fn buckram_block_flow_uses_css_inputs_instead_of_backend_sizes() {
     assert_eq!(tree.layout(first).y, 0.0);
     assert_eq!(tree.layout(second).y, 20.0);
     assert_eq!(tree.layout(root).height, 40.0);
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -545,8 +552,6 @@ fn buckram_block_flow_propagates_parent_child_and_empty_margin_chains() {
     assert_eq!(tree.layout(child).y, 0.0);
     assert_eq!(tree.layout(after).y, 90.0);
     assert_eq!(tree.layout(root).height, 100.0);
-    assert_eq!(tree.block_algorithm(parent), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.block_margins(parent),
         Some(BlockMarginState {
@@ -633,7 +638,6 @@ fn buckram_places_direct_floats_and_clearance_inside_an_independent_bfc() {
     assert_eq!((tree.layout(right).x, tree.layout(right).y), (140.0, 0.0));
     assert_eq!((tree.layout(clear).x, tree.layout(clear).y), (0.0, 70.0));
     assert_eq!(tree.layout(root).height, 80.0);
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -724,11 +728,9 @@ fn buckram_carries_clearance_through_an_empty_collapsing_block() {
     );
     assert_eq!(
         (tree.layout(following).y, tree.layout(following).height),
-        (70.0, 10.0)
+        (60.0, 10.0)
     );
-    assert_eq!(tree.layout(root).height, 80.0);
-    assert_eq!(tree.block_algorithm(empty), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
+    assert_eq!(tree.layout(root).height, 70.0);
 }
 
 #[test]
@@ -755,7 +757,6 @@ fn buckram_sizes_an_auto_float_from_inline_intrinsic_queries() {
         &[lines],
         1,
     );
-    tree.enable_intrinsic_shrink_to_fit(float);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -807,13 +808,11 @@ fn buckram_sizes_an_auto_float_from_inline_intrinsic_queries() {
     assert!(queries.contains(&AlgorithmAvailableSpace::MaxContent));
     assert!(queries.contains(&AlgorithmAvailableSpace::Definite(100.0)));
     assert_eq!(tree.layout(root).height, 20.0);
-    assert_eq!(tree.block_algorithm(float), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
 fn buckram_queries_multi_child_and_block_content_intrinsics_for_shrink_to_fit() {
-    fn layout_float(containing_width: f32, wrap_children: bool) -> (f32, usize) {
+    fn layout_float(containing_width: f32, wrap_children: bool) -> f32 {
         let mut tree = AlgorithmTree::<Vec<AlgorithmAvailableSpace>, u8>::new();
         let first = tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(FlowAxes::HORIZONTAL_LTR, FlowAxes::HORIZONTAL_LTR),
@@ -851,7 +850,6 @@ fn buckram_queries_multi_child_and_block_content_intrinsics_for_shrink_to_fit() 
             &children,
             4,
         );
-        tree.enable_intrinsic_shrink_to_fit(float);
         let root = tree.new_with_children_and_block_style(
             AlgorithmKind::Block,
             BlockStyle {
@@ -896,16 +894,13 @@ fn buckram_queries_multi_child_and_block_content_intrinsics_for_shrink_to_fit() 
                 .expect("second inline context")
                 .contains(&AlgorithmAvailableSpace::MaxContent)
         );
-        assert_eq!(tree.block_algorithm_counts().1, 0);
-        (tree.layout(float).width, tree.block_algorithm_counts().0)
+        tree.layout(float).width
     }
 
     for wrap_children in [false, true] {
-        assert_eq!(layout_float(30.0, wrap_children).0, 40.0);
-        assert_eq!(layout_float(80.0, wrap_children).0, 80.0);
-        let (width, buckram_blocks) = layout_float(200.0, wrap_children);
-        assert_eq!(width, 120.0);
-        assert!(buckram_blocks >= if wrap_children { 3 } else { 2 });
+        assert_eq!(layout_float(30.0, wrap_children), 40.0);
+        assert_eq!(layout_float(80.0, wrap_children), 80.0);
+        assert_eq!(layout_float(200.0, wrap_children), 120.0);
     }
 }
 
@@ -930,8 +925,6 @@ fn buckram_queries_atomic_inline_intrinsics_without_float_placement() {
             &[lines],
             2,
         );
-        tree.enable_float_avoidance(inline_block);
-        tree.enable_intrinsic_shrink_to_fit(inline_block);
         let root = tree.new_with_children_and_block_style(
             AlgorithmKind::Block,
             BlockStyle {
@@ -966,7 +959,6 @@ fn buckram_queries_atomic_inline_intrinsics_without_float_placement() {
             },
         );
 
-        assert_eq!(tree.block_algorithm_counts().1, 0);
         tree.layout(inline_block).width
     }
 
@@ -1076,7 +1068,6 @@ fn buckram_remeasures_opted_in_bfcs_inside_the_float_band() {
         Vec::new(),
         2,
     );
-    tree.enable_float_avoidance(auto_bfc);
     let definite_bfc = tree.new_leaf_with_context_and_block_style(
         BlockStyle {
             size: crate::BlockDimensions::new(
@@ -1090,7 +1081,6 @@ fn buckram_remeasures_opted_in_bfcs_inside_the_float_band() {
         Vec::new(),
         3,
     );
-    tree.enable_float_avoidance(definite_bfc);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1125,7 +1115,6 @@ fn buckram_remeasures_opted_in_bfcs_inside_the_float_band() {
         },
     );
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
     assert_eq!(tree.context(auto_bfc), Some(&vec![120.0]));
     assert_eq!(tree.context(definite_bfc), Some(&vec![150.0]));
     assert_eq!(
@@ -1180,7 +1169,6 @@ fn buckram_applies_bfc_inline_margins_before_avoiding_a_float() {
     bfc_style.margin.left = crate::FlowLengthAuto::Value(crate::FlowLength::px(51.0));
     let bfc =
         tree.new_leaf_with_context_and_block_style(bfc_style, Style::default(), Vec::new(), 2);
-    tree.enable_float_avoidance(bfc);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1226,7 +1214,6 @@ fn buckram_applies_bfc_inline_margins_before_avoiding_a_float() {
     );
     assert_eq!(tree.context(bfc), Some(&vec![49.0]));
     assert_eq!(tree.layout(root).height, 100.0);
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -1286,7 +1273,6 @@ fn buckram_places_flex_and_grid_algorithms_around_a_float() {
         &[flex_child],
         3,
     );
-    tree.enable_float_avoidance(flex);
     let grid_child = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
         BlockStyle {
@@ -1342,7 +1328,6 @@ fn buckram_places_flex_and_grid_algorithms_around_a_float() {
             ..crate::GridContainerInput::default()
         },
     );
-    tree.enable_float_avoidance(grid);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1398,13 +1383,10 @@ fn buckram_places_flex_and_grid_algorithms_around_a_float() {
         }
     );
     assert_eq!(tree.layout(root).height, 60.0);
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(flex), None);
-    assert_eq!(tree.block_algorithm(grid), None);
 }
 
 #[test]
-fn flex_without_an_active_float_does_not_widen_the_buckram_block_lane() {
+fn a_flex_container_fills_the_width_of_its_block() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let flex = tree.new_with_children_and_block_style(
         AlgorithmKind::Flex,
@@ -1423,7 +1405,6 @@ fn flex_without_an_active_float_does_not_widen_the_buckram_block_lane() {
         &[],
         1,
     );
-    tree.enable_float_avoidance(flex);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1444,7 +1425,13 @@ fn flex_without_an_active_float_does_not_widen_the_buckram_block_lane() {
 
     tree.compute_layout_with_measure(root, available(100.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
+    let filled = AlgorithmLayout {
+        width: 100.0,
+        height: 20.0,
+        ..AlgorithmLayout::default()
+    };
+    assert_eq!(tree.layout(flex), filled);
+    assert_eq!(tree.layout(root), filled);
 }
 
 #[test]
@@ -1480,7 +1467,6 @@ fn buckram_delivers_float_constraints_to_a_direct_inline_leaf() {
         Vec::new(),
         2,
     );
-    tree.enable_float_line_constraints(lines);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1534,7 +1520,6 @@ fn buckram_delivers_float_constraints_to_a_direct_inline_leaf() {
     );
     assert_eq!(tree.layout(lines).height, 60.0);
     assert_eq!(tree.layout(root).height, 60.0);
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -1577,7 +1562,6 @@ fn buckram_exports_nested_negative_margin_floats_through_a_relative_wrapper() {
         &[nested_float],
         2,
     );
-    tree.enable_nested_float_state(inner);
     let outer = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1591,7 +1575,6 @@ fn buckram_exports_nested_negative_margin_floats_through_a_relative_wrapper() {
         &[inner],
         3,
     );
-    tree.enable_nested_float_state(outer);
     let clear = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
         BlockStyle {
@@ -1640,9 +1623,6 @@ fn buckram_exports_nested_negative_margin_floats_through_a_relative_wrapper() {
     assert_eq!(tree.layout(outer).height, 0.0);
     assert_eq!(tree.layout(clear).y, 30.0);
     assert_eq!(tree.layout(root).height, 40.0);
-    assert_eq!(tree.block_algorithm(inner), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(outer), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -1678,7 +1658,6 @@ fn buckram_delivers_outer_float_constraints_through_an_ordinary_wrapper() {
         Vec::new(),
         2,
     );
-    tree.enable_float_line_constraints(lines);
     let wrapper = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle::default(),
@@ -1689,7 +1668,6 @@ fn buckram_delivers_outer_float_constraints_through_an_ordinary_wrapper() {
         &[lines],
         3,
     );
-    tree.enable_nested_float_state(wrapper);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1743,8 +1721,6 @@ fn buckram_delivers_outer_float_constraints_through_an_ordinary_wrapper() {
     );
     assert_eq!(tree.layout(wrapper).height, 60.0);
     assert_eq!(tree.layout(root).height, 60.0);
-    assert_eq!(tree.block_algorithm(wrapper), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -1835,11 +1811,6 @@ fn buckram_stops_nested_float_state_at_an_explicit_bfc() {
     assert_eq!(tree.layout(boundary).height, 0.0);
     assert_eq!(tree.layout(clear).y, 0.0);
     assert_eq!(tree.layout(root).height, 10.0);
-    assert_eq!(
-        tree.block_algorithm(boundary),
-        Some(BlockAlgorithm::Buckram)
-    );
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
@@ -1896,7 +1867,6 @@ fn buckram_delivers_outer_clearance_through_an_ordinary_wrapper() {
         &[clear],
         3,
     );
-    tree.enable_nested_float_state(wrapper);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1920,12 +1890,10 @@ fn buckram_delivers_outer_clearance_through_an_ordinary_wrapper() {
     assert_eq!(tree.layout(clear).y, 40.0);
     assert_eq!(tree.layout(wrapper).height, 50.0);
     assert_eq!(tree.layout(root).height, 50.0);
-    assert_eq!(tree.block_algorithm(wrapper), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
 }
 
 #[test]
-fn nested_clear_without_a_shared_float_role_remains_deferred() {
+fn a_nested_clear_without_floats_changes_nothing() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let clear = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
@@ -1977,11 +1945,13 @@ fn nested_clear_without_a_shared_float_role_remains_deferred() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
+    assert_eq!(tree.layout(clear).y, 0.0);
+    assert_eq!(tree.layout(wrapper).height, 10.0);
+    assert_eq!(tree.layout(root).height, 10.0);
 }
 
 #[test]
-fn nested_float_state_nonconvergence_remains_deferred() {
+fn a_block_whose_margins_never_settle_is_laid_out_a_bounded_number_of_times() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let float = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
@@ -2032,7 +2002,6 @@ fn nested_float_state_nonconvergence_remains_deferred() {
         &[oscillating_leaf],
         3,
     );
-    tree.enable_nested_float_state(wrapper);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -2061,19 +2030,11 @@ fn nested_float_state_nonconvergence_remains_deferred() {
         )
     });
 
-    assert!(
-        calls.get() >= 6,
-        "fixture must exhaust the bounded retry loop"
-    );
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
-    assert_eq!(
-        tree.block_deferral(root),
-        Some(BlockDeferral::NestedFloatState)
-    );
+    assert!(calls.get() <= 6, "measured {} times", calls.get());
 }
 
 #[test]
-fn buckram_keeps_inline_context_float_state_deferred() {
+fn a_float_in_a_plain_block_adds_to_the_height_of_the_formatting_context_only() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let nested_float = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
@@ -2096,7 +2057,6 @@ fn buckram_keeps_inline_context_float_state_deferred() {
         &[],
         1,
     );
-    tree.mark_inline_context_float(nested_float);
     let wrapper = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle::default(),
@@ -2107,7 +2067,6 @@ fn buckram_keeps_inline_context_float_state_deferred() {
         &[nested_float],
         2,
     );
-    tree.enable_nested_float_state(wrapper);
     let root = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -2128,7 +2087,16 @@ fn buckram_keeps_inline_context_float_state_deferred() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
+    assert_eq!(
+        tree.layout(nested_float),
+        AlgorithmLayout {
+            width: 80.0,
+            height: 40.0,
+            ..AlgorithmLayout::default()
+        }
+    );
+    assert_eq!(tree.layout(wrapper).height, 0.0);
+    assert_eq!(tree.layout(root).height, 40.0);
 }
 
 #[test]
@@ -2504,7 +2472,6 @@ fn horizontal_buckram_block_admits_vertical_flex_auto_block_size() {
 
         tree.compute_layout_with_measure(root, available(320.0, 240.0), zero_measure);
 
-        assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
         assert_eq!(tree.kind(flex), AlgorithmKind::Flex);
         assert_eq!(
             tree.layout(flex),
@@ -2528,52 +2495,6 @@ fn horizontal_buckram_block_admits_vertical_flex_auto_block_size() {
             );
         }
     }
-}
-
-#[test]
-fn vertical_flex_auto_block_admission_rejects_physical_row_directions() {
-    use crate::{Direction, WritingMode};
-
-    let horizontal = FlowAxes::HORIZONTAL_LTR;
-    let vertical = FlowAxes::new(WritingMode::VerticalRl, Direction::Ltr);
-    let parent = BlockStyle {
-        flow: horizontal,
-        containing_flow: horizontal,
-        establishes_bfc: true,
-        ..BlockStyle::default()
-    };
-    let child = BlockStyle {
-        flow: vertical,
-        containing_flow: horizontal,
-        size: crate::BlockDimensions::new(
-            BlockSizeValue::Auto,
-            BlockSizeValue::Length(FlowLength::px(90.0)),
-        ),
-        establishes_bfc: true,
-        ..BlockStyle::default()
-    };
-
-    assert!(admits_orthogonal_auto_block_flex_child(
-        parent,
-        AlgorithmKind::Flex,
-        child,
-        taffy::FlexDirection::Column,
-    ));
-    assert!(!admits_orthogonal_auto_block_flex_child(
-        parent,
-        AlgorithmKind::Flex,
-        child,
-        taffy::FlexDirection::Row,
-    ));
-    assert!(!admits_orthogonal_auto_block_flex_child(
-        parent,
-        AlgorithmKind::Flex,
-        BlockStyle {
-            containing_flow: vertical,
-            ..child
-        },
-        taffy::FlexDirection::Column,
-    ));
 }
 
 #[test]
@@ -2629,8 +2550,6 @@ fn orthogonal_auto_inline_uses_intrinsic_child_block_contribution() {
         },
     );
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(line), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.layout(root),
         AlgorithmLayout {
@@ -2712,7 +2631,6 @@ fn orthogonal_auto_inline_sizes_through_a_nested_flow_boundary() {
         },
     );
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
     assert_eq!(tree.layout(root).height, 20.0);
 }
 
@@ -2728,18 +2646,16 @@ fn orthogonal_auto_block_sizes_finalize_before_physical_child_placement() {
     ] {
         let flow = FlowAxes::new(writing_mode, Direction::Ltr);
         let mut tree = AlgorithmTree::<(), u8>::new();
-        let first = tree.new_with_children_and_block_style(
-            AlgorithmKind::Leaf,
+        let first = tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(flow, flow),
             Style::default(),
-            &[],
+            (),
             1,
         );
-        let second = tree.new_with_children_and_block_style(
-            AlgorithmKind::Leaf,
+        let second = tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(flow, flow),
             Style::default(),
-            &[],
+            (),
             2,
         );
         let root = tree.new_with_children_and_block_style(
@@ -2767,7 +2683,6 @@ fn orthogonal_auto_block_sizes_finalize_before_physical_child_placement() {
             },
         );
 
-        assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
         assert_eq!(
             tree.layout(root),
             AlgorithmLayout {
@@ -2806,11 +2721,10 @@ fn adapter_nests_horizontal_and_vertical_normal_flow_in_both_directions() {
 
     fn layout_nested(parent_flow: FlowAxes, child_flow: FlowAxes) -> AlgorithmLayout {
         let mut tree = AlgorithmTree::<(), u8>::new();
-        let leaf = tree.new_with_children_and_block_style(
-            AlgorithmKind::Leaf,
+        let leaf = tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(child_flow, child_flow),
             Style::default(),
-            &[],
+            (),
             2,
         );
         let child = tree.new_with_children_and_block_style(
@@ -2873,8 +2787,6 @@ fn adapter_nests_horizontal_and_vertical_normal_flow_in_both_directions() {
             },
         );
 
-        assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-        assert_eq!(tree.block_algorithm(child), Some(BlockAlgorithm::Buckram));
         tree.layout(child)
     }
 
@@ -2949,8 +2861,6 @@ fn rtl_block_auto_inline_size_accounts_for_physical_margins() {
 
     tree.compute_layout_with_measure(html, available(800.0, 600.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(html), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(body), Some(BlockAlgorithm::Buckram));
     let body_layout = tree.layout(body);
     assert_eq!(body_layout.x, 8.0);
     assert_eq!(body_layout.width, 784.0);
@@ -2963,11 +2873,10 @@ fn orthogonal_percentage_width_uses_available_physical_fallback() {
     let vertical = FlowAxes::new(WritingMode::VerticalLr, Direction::Ltr);
     let horizontal = FlowAxes::HORIZONTAL_LTR;
     let mut tree = AlgorithmTree::<(), u8>::new();
-    let text = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
+    let text = tree.new_leaf_with_context_and_block_style(
         BlockStyle::anonymous(horizontal, horizontal),
         Style::default(),
-        &[],
+        (),
         2,
     );
     let child = tree.new_with_children_and_block_style(
@@ -3015,8 +2924,6 @@ fn orthogonal_percentage_width_uses_available_physical_fallback() {
         },
     );
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(child), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.layout(child),
         AlgorithmLayout {
@@ -3028,7 +2935,7 @@ fn orthogonal_percentage_width_uses_available_physical_fallback() {
 }
 
 #[test]
-fn orthogonal_float_continuation_stays_deferred_without_a_logical_transform() {
+fn an_orthogonal_float_is_placed_like_any_other() {
     use crate::{Direction, WritingMode};
 
     let horizontal = FlowAxes::HORIZONTAL_LTR;
@@ -3077,57 +2984,15 @@ fn orthogonal_float_continuation_stays_deferred_without_a_logical_transform() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
     assert_eq!(
-        tree.block_deferral(root),
-        Some(BlockDeferral::NestedFloatState)
+        tree.layout(orthogonal_float),
+        AlgorithmLayout {
+            width: 40.0,
+            height: 80.0,
+            ..AlgorithmLayout::default()
+        }
     );
-}
-
-#[test]
-fn taffy_block_fallback_retains_the_css_facing_deferral() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let child = tree.new_with_children_and_block_style(
-        AlgorithmKind::Block,
-        BlockStyle::default(),
-        Style {
-            display: Display::Block,
-            size: taffy::Size {
-                width: Dimension::auto(),
-                height: Dimension::length(20.0),
-            },
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let root = tree.new_with_children_and_block_style(
-        AlgorithmKind::Block,
-        BlockStyle {
-            replaced: true,
-            ..BlockStyle::default()
-        },
-        Style {
-            display: Display::Block,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::auto(),
-            },
-            ..Style::default()
-        },
-        &[child],
-        0,
-    );
-
-    tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
-
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
-    assert_eq!(tree.block_deferral(root), Some(BlockDeferral::Replaced));
-    assert_eq!(tree.block_algorithm(child), Some(BlockAlgorithm::Taffy));
-    assert_eq!(
-        tree.block_deferral(child),
-        Some(BlockDeferral::BackendSizingMode)
-    );
+    assert_eq!(tree.layout(root).height, 80.0);
 }
 
 fn leaf_with_height(tree: &mut AlgorithmTree<(), u8>, height: f32, source: u8) -> AlgorithmNodeId {
@@ -3257,8 +3122,6 @@ fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(wrapper), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.layout(wrapper),
         AlgorithmLayout {
@@ -3286,7 +3149,7 @@ fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
 }
 
 #[test]
-fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
+fn the_outer_margins_of_a_flow_root_collapse_with_its_siblings() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let replaced = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
@@ -3370,12 +3233,6 @@ fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(flow_root), Some(BlockAlgorithm::Taffy));
-    assert_eq!(
-        tree.block_deferral(flow_root),
-        Some(BlockDeferral::Replaced)
-    );
     assert_eq!(
         tree.layout(flow_root),
         AlgorithmLayout {
@@ -3391,7 +3248,7 @@ fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
 }
 
 #[test]
-fn a_table_beside_an_active_float_still_defers_to_float_avoidance() {
+fn a_table_sits_beside_a_float_it_fits_next_to() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let float = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
@@ -3437,11 +3294,16 @@ fn a_table_beside_an_active_float_still_defers_to_float_avoidance() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Taffy));
     assert_eq!(
-        tree.block_deferral(root),
-        Some(BlockDeferral::FloatFormattingContextAvoidance)
+        tree.layout(grid),
+        AlgorithmLayout {
+            x: 80.0,
+            y: 0.0,
+            width: 100.0,
+            height: 25.0,
+        }
     );
+    assert_eq!(tree.layout(root).height, 40.0);
 }
 
 #[test]
@@ -3478,8 +3340,6 @@ fn a_relatively_positioned_scroll_container_is_an_opaque_block_child() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.block_algorithm(scroll), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.layout(scroll),
         AlgorithmLayout {
@@ -3570,7 +3430,6 @@ fn a_replaced_block_child_is_placed_by_the_block_lane() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
     assert_eq!(
         tree.layout(replaced),
         AlgorithmLayout {

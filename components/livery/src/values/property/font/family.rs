@@ -31,7 +31,7 @@ const RESERVED: [&str; 7] = [
     "unset",
 ];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum FontFamily {
     UserAgentDefault,
     SystemUi,

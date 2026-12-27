@@ -38,20 +38,21 @@ impl PaintBuilder<'_> {
         ) {
             return;
         }
+        let pixels = self.pixels();
         let lines = frame
             .inline_fragments(id)
             .filter(|lines| inline && !lines.is_empty());
         if let Some(lines) = lines {
             for fragment in lines {
-                line.around(style, fragment, &mut self.outlines);
+                line.around(style, &pixels.snapped(fragment), &mut self.outlines);
             }
         } else if inline || fragments.table_paint_manages_node(id) {
             if let Some(fragment) = fragments.get(id) {
-                line.around(style, fragment, &mut self.outlines);
+                line.around(style, &pixels.snapped(fragment), &mut self.outlines);
             }
         } else {
             for fragment in box_pieces(fragments, id) {
-                line.around(style, fragment, &mut self.outlines);
+                line.around(style, &pixels.snapped(fragment), &mut self.outlines);
             }
         }
     }

@@ -197,6 +197,13 @@ Each phase is done when its line holds.
 - **Two limits stay for now.** Without a text system, `font-size` and `line-height` in font or container units keep
   an assumed size. `vw` and `vh` follow the device the styles were made for, not the size given to a later layout.
 
+### 2026-12-26
+
+- **Most math on sizes is one line between two bounds.** `LengthPercentage::linear` (`values/length/linear.rs`)
+  gives layout `min()`, `max()` and `clamp()` with one percentage as a linear length, a least and a most, and
+  they are exact there. What has no such form (percentages in two branches, `round()`) still goes the slower way
+  through the backend's calc hook. Phase 7's new storage should keep this form cheap to reach.
+
 ## Progress
 
 - 2026-12-23: phases 1 to 4 written and under test, together with `transform` and its individual properties,

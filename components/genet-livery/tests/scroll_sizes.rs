@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use genet_livery::{
-    InteractionStates, StyleSet, TextSystem, ViewportSizes, layout_with_text_system, page_extent,
-    resolve_styles, scroll_metrics,
+    InteractionStates, ScrollMetrics, StyleSet, TextSystem, ViewportSizes, layout_with_text_system,
+    page_extent, resolve_styles, scroll_metrics,
 };
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
@@ -14,7 +14,7 @@ const SHEET: &str = "html, body { margin: 0; } body { font: 10px/1 monospace; } 
 
 type Size = (f32, f32);
 
-fn measure(text: &mut TextSystem, css: &str, body: &str) -> (Option<Size>, Size) {
+fn measure(text: &mut TextSystem, css: &str, body: &str) -> (Option<ScrollMetrics>, Size) {
     let html = format!("<!DOCTYPE html><html><body>{body}</body></html>");
     let dom = StaticDocument::parse(&html);
     let (width, height) = (800.0, 600.0);
@@ -37,10 +37,7 @@ fn measure(text: &mut TextSystem, css: &str, body: &str) -> (Option<Size>, Size)
     let scroller = dom.first_with_class(dom.document(), "s");
     let scroller = scroller.map(|node| scroll_metrics(&dom, &styles, &layout, node).unwrap());
     let page = page_extent(&styles, &layout);
-    (
-        scroller.map(|metrics| metrics.scroll),
-        (page.0.max(width), page.1.max(height)),
-    )
+    (scroller, (page.0.max(width), page.1.max(height)))
 }
 
 fn compare(cases: &[Case]) {
@@ -51,6 +48,7 @@ fn compare(cases: &[Case]) {
     let mut wrong = Vec::new();
     for (name, css, body, scroller, page) in cases {
         let (found, found_page) = measure(&mut text, css, body);
+        let found = found.map(|metrics| metrics.scroll);
         if scroller.is_some() && found != *scroller {
             wrong.push(format!("{name}: {found:?}, not {scroller:?}"));
         }
@@ -85,6 +83,48 @@ const CASES: &[Case] = &[
         "",
         "<div class=s><div class=big></div></div>",
         Some((300.0, 200.0)),
+        None,
+    ),
+    (
+        "an inline-block and the space after it",
+        ".s { line-height: 0; }",
+        r#"<div class=s><div style="display: inline-block; width: 0; height: 200px; margin-bottom: 50px"></div> </div>"#,
+        Some((100.0, 250.0)),
+        None,
+    ),
+    (
+        "letters below their line and a padding",
+        ".s { line-height: 0; padding: 0 0 5px; }",
+        r#"<div class=s><div style="display: inline-block; width: 0; height: 200px; margin-bottom: 50px"></div>x</div>"#,
+        Some((100.0, 255.0)),
+        None,
+    ),
+    (
+        "a relative inline-block and a padding",
+        ".s { line-height: 0; padding: 0 0 5px; }",
+        r#"<div class=s><div style="display: inline-block; width: 0; height: 200px; margin-bottom: 50px; position: relative; top: -1000px"></div></div>"#,
+        Some((100.0, 255.0)),
+        None,
+    ),
+    (
+        "a relative span and a padding",
+        ".s { padding: 0 5px 5px; white-space: nowrap; }",
+        r#"<div class=s><span style="position: relative; top: 100px; left: 30px">xxxxxxxxxxxxxxxxxxxx</span></div>"#,
+        Some((235.0, 110.0)),
+        None,
+    ),
+    (
+        "a span with a margin and a padding",
+        ".s { padding: 0 5px 5px; white-space: nowrap; }",
+        r#"<div class=s><span style="margin-right: 30px">xxxxxxxxxxxxxxxxxxxx</span></div>"#,
+        Some((240.0, 55.0)),
+        None,
+    ),
+    (
+        "an inline-block with margins and a padding",
+        ".s { padding: 0 5px 5px; }",
+        r#"<div class=s><b style="display: inline-block; width: 150px; margin-right: 30px; height: 70px; margin-bottom: -10px"></b></div>"#,
+        Some((190.0, 70.0)),
         None,
     ),
     (
@@ -462,3 +502,20 @@ const UNSCROLLED: &[Case] = &[
         None,
     ),
 ];
+
+#[test]
+fn the_client_size_of_a_table_holds_its_borders() {
+    let mut text = TextSystem::new();
+    for (display, client) in [
+        ("block", (106.0, 56.0)),
+        ("inline-block", (106.0, 56.0)),
+        ("table", (116.0, 66.0)),
+        ("inline-table", (116.0, 66.0)),
+    ] {
+        let css = format!(
+            ".s {{ display: {display}; box-sizing: content-box; border: 5px solid; padding: 3px }}"
+        );
+        let (metrics, _) = measure(&mut text, &css, "<div class=s><div></div></div>");
+        assert_eq!(metrics.unwrap().client, client, "{display}");
+    }
+}

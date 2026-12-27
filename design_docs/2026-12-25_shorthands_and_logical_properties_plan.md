@@ -57,7 +57,7 @@ in rules and in computed styles.
 
 ### Phase 3: the shorthands without a form
 
-`list-style` and `white-space` still sit in one row as they were written, because nothing can put
+`list-style` still sits in one row as it was written, because nothing can put
 them together again. `background` and `animation` can be, since the
 [backgrounds](2026-12-25_backgrounds_plan.md) and [animations](2026-12-25_animations_plan.md) plans.
 

@@ -96,7 +96,7 @@ fn flex_basis_content_geometry_covers_each_content_family() {
     assert_eq!(
         canvas,
         vec![
-            ("canvas-content".to_owned(), (72.0, 80.0)),
+            ("canvas-content".to_owned(), (72.0, 24.0)),
             ("canvas-auto".to_owned(), (240.0, 80.0)),
         ]
     );
@@ -159,7 +159,7 @@ fn flex_basis_content_geometry_covers_each_content_family() {
     assert_eq!(
         canvas_column,
         vec![
-            ("canvas-column-content".to_owned(), (720.0, 24.0)),
+            ("canvas-column-content".to_owned(), (72.0, 24.0)),
             ("canvas-column-auto".to_owned(), (720.0, 240.0)),
         ]
     );

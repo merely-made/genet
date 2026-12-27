@@ -1,0 +1,602 @@
+css: html { scrollbar-width: none } html, body { margin: 0 }
+== col pct + col px, one cell column, width 100%
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 300 10
+.box a 0 0 60 10
+.text 0 0 20 10
+<table class="t" style="width: 100%; border-spacing: 0"><col style="width: 20%"><col style="width: 90px"><tr><td class="a">xx</td></tr></table>
+== same with spacing
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 300 24
+.box a 7 7 55.797 10
+.text 7 7 20 10
+<table class="t" style="width: 100%; border-spacing: 7px"><col style="width: 20%"><col style="width: 90px"><tr><td class="a">xx</td></tr></table>
+== col px + col px one cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 300 10
+.box a 0 0 54.531 10
+.text 0 0 20 10
+<table class="t" style="width: 100%; border-spacing: 0"><col style="width: 20px"><col style="width: 90px"><tr><td class="a">xx</td></tr></table>
+== col auto + col px one cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 300 10
+.box a 0 0 210 10
+.text 0 0 20 10
+<table class="t" style="width: 100%; border-spacing: 0"><col><col style="width: 90px"><tr><td class="a">xx</td></tr></table>
+== extra col no width, spacing
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 34 24
+.box a 7 7 20 10
+.text 7 7 20 10
+<table class="t" style="border-spacing: 7px"><col><col><tr><td class="a">xx</td></tr></table>
+== extra col px, spacing, auto width
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 131 24
+.box a 7 7 20 10
+.text 7 7 20 10
+<table class="t" style="border-spacing: 7px"><col><col style="width: 90px"><tr><td class="a">xx</td></tr></table>
+== cell 110%
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 300 10
+.box a 0 0 270 10
+.box b 270 0 30 10
+.text 0 0 20 10
+.text 270 0 30 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 110%">xx</td><td class="b">xxx</td></tr></table>
+== cell 110% in 250 table
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 250 10
+.box a 0 0 220 10
+.box b 220 0 30 10
+.text 0 0 20 10
+.text 220 0 30 10
+<table class="t" style="border-spacing: 0; width: 250px"><tr><td class="a" style="width: 110%">xx</td><td class="b">xxx</td></tr></table>
+== cell 100% in 250 table
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 250 10
+.box a 0 0 220 10
+.box b 220 0 30 10
+.text 0 0 20 10
+.text 220 0 30 10
+<table class="t" style="border-spacing: 0; width: 250px"><tr><td class="a" style="width: 100%">xx</td><td class="b">xxx</td></tr></table>
+== cell pct padding 10%, fit-content
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.differs as Firefox: paddings in percent above and below a cell
+.box t 0 0 66 43.188
+.box a 3 5 60 33.188
+.text 9 11.594 20 10 | 9 21.594 30 10
+<table class="t" style="border-spacing: 3px 5px; width: fit-content"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== cell pct padding 10% auto
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 60 32
+.box a 0 0 60 32
+.text 6 6 20 10 | 6 16 30 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== cell pct padding 10% in 120 wide
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 120 34
+.box a 0 0 120 34
+.text 12 12 20 10 | 42 12 30 10
+<table class="t" style="border-spacing: 0; width: 120px"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== min-content table, cell width > content
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<table class="t" style="border-spacing: 0; width: min-content"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== cell max-width under width
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 85 20
+.box a 0 0 15 20
+.box b 15 0 70 20
+.text 0 0 50 10 | 0 10 40 10
+.text 15 5 30 10 | 55 5 30 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 90px; max-width: 15px">xxxxx xxxx</td><td class="b">xxx xxx</td></tr></table>
+== cell min-width over width
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 110 10
+.box a 0 0 40 10
+.box b 40 0 70 10
+.text 0 0 20 10
+.text 40 0 30 10 | 80 0 30 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 10px; min-width: 40px">xx</td><td class="b">xxx xxx</td></tr></table>
+== col min-width
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 110 10
+.box a 0 0 40 10
+.box b 40 0 70 10
+.text 0 0 20 10
+.text 40 0 30 10 | 80 0 30 10
+<table class="t" style="border-spacing: 0"><col style="min-width: 40px"><tr><td class="a">xx</td><td class="b">xxx xxx</td></tr></table>
+== max-width 50% with min-width 250px table
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 250 10
+.box a 0 0 250 10
+.text 0 0 20 10
+<table class="t" style="border-spacing: 0; min-width: 250px; max-width: 50%"><tr><td class="a">xx</td></tr></table>
+== min-content table plain
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<table class="t" style="border-spacing: 0; width: min-content"><tr><td class="a">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== min-content table, cell width 90
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<table class="t" style="border-spacing: 0; width: min-content"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== min-content table, cell width 90 only one cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<table class="t" style="border-spacing: 0; width: min-content"><tr><td class="a" style="width: 90px">xx xx</td></tr></table>
+== 1px table, cell width 90
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== 60px table, cell width 90
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 60 20
+.box a 0 0 30 20
+.box b 30 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 30 0 30 10 | 30 10 30 10
+<table class="t" style="border-spacing: 0; width: 60px"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== table in 60px container, cell width 90
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 60 20
+.box a 0 0 30 20
+.box b 30 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 30 0 30 10 | 30 10 30 10
+<div style="width: 60px"><table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table></div>
+== table in min-content float, cell width 90
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.differs tables are sized before their container
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<div style="float: left; width: min-content"><table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table></div>
+== max-content table in narrow container
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 120 10
+.box a 0 0 50 10
+.box b 50 0 70 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10 | 90 0 30 10
+<div style="width: 60px"><table class="t" style="border-spacing: 0; width: max-content"><tr><td class="a">xx xx</td><td class="b">xxx xxx</td></tr></table></div>
+== fit-content table in narrow container
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 60 20
+.box a 0 0 24.281 20
+.box b 24.281 0 35.719 20
+.text 0 0 20 10 | 0 10 20 10
+.text 24.281 0 30 10 | 24.281 10 30 10
+<div style="width: 60px"><table class="t" style="border-spacing: 0; width: fit-content"><tr><td class="a">xx xx</td><td class="b">xxx xxx</td></tr></table></div>
+== min-width min-content, width 0
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 120 10
+.box a 0 0 50 10
+.box b 50 0 70 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10 | 90 0 30 10
+<table class="t" style="border-spacing: 0; width: 0; min-width: max-content"><tr><td class="a">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== max-width min-content
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 50 20
+.box a 0 0 20 20
+.box b 20 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+.text 20 0 30 10 | 20 10 30 10
+<table class="t" style="border-spacing: 0; max-width: min-content"><tr><td class="a">xx xx</td><td class="b">xxx xxx</td></tr></table>
+== pct padding spacing 20 auto
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.differs as Firefox: paddings in percent above and below a cell
+.box t 0 0 100 80
+.box a 20 20 60 40
+.text 26 30 20 10 | 26 40 30 10
+<table class="t" style="border-spacing: 20px"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== pct padding table padding+border, width 200
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 200 74
+.box a 15 15 170 44
+.text 32 32 20 10 | 62 32 30 10
+<table class="t" style="border-spacing: 0; width: 200px; padding: 10px; border: 5px solid"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== pct padding table width 200 spacing 20
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.differs as Firefox: paddings in percent above and below a cell
+.box t 0 0 200 90
+.box a 20 20 160 50
+.text 36 40 20 10 | 66 40 30 10
+<table class="t" style="border-spacing: 20px; width: 200px"><tr><td class="a" style="padding: 10%">xx xxx</td></tr></table>
+== div min-content
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="a" style="width: min-content">xx xx</div>
+== float div min-content
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="a" style="float: left; width: min-content">xx xx</div>
+== table min-content one cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<table class="t" style="border-spacing: 0; width: min-content"><tr><td class="a">xx xx</td></tr></table>
+== table 1px one cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a">xx xx</td></tr></table>
+== table 1px one cell three words
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 40 30
+.box a 0 0 40 30
+.text 0 0 20 10 | 0 10 40 10 | 0 20 10 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a">xx xxxx x</td></tr></table>
+== table 1px one cell div inside
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a"><div>xx xx</div></td></tr></table>
+== table 1px one cell single word
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 40 10
+.box a 0 0 40 10
+.text 0 0 40 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a">xxxx</td></tr></table>
+== display table div
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="t" style="display: table; width: 1px">xx xx</div>
+== table in 1px div
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 20
+.box a 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<div style="width: 1px"><table class="t" style="border-spacing: 0"><tr><td class="a">xx xx</td></tr></table></div>
+== table 1px, two rows
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
+.box t 0 0 20 50
+.box a 0 0 20 20
+.box b 0 20 20 30
+.text 0 0 20 10 | 0 10 20 10
+.text 0 20 10 10 | 0 30 10 10 | 0 40 10 10
+<table class="t" style="border-spacing: 0; width: 1px"><tr><td class="a">xx xx</td></tr><tr><td class="b">x x x</td></tr></table>
+== colspan meets rowspan
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 60 20
+.box a 0 0 20 10
+.box b 20 0 20 20
+.box c 0 10 40 10
+.box d 40 10 20 10
+<table class="t" style="border-spacing: 0"><tr><td class="a"><i></i></td><td class="b" rowspan="2"><i></i></td></tr><tr><td class="c" colspan="2"><i></i></td><td class="d"><i></i></td></tr></table>
+== cell after a gap
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 80 20
+.box a 0 0 20 10
+.box b 20 0 20 20
+.box c 0 10 40 10
+.box d 40 10 20 10
+.box e 60 10 20 10
+<table class="t" style="border-spacing: 0"><tr><td class="a"><i></i></td><td class="b" rowspan="2"><i></i></td><td><i></i></td><td><i></i></td></tr><tr><td class="c" colspan="2"><i></i></td><td class="d"><i></i></td><td class="e"><i></i></td></tr></table>
+== rowspan 0
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 40 40
+.box a 0 0 20 30
+.box b 20 0 20 10
+.box c 20 10 20 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" rowspan="0"><i></i></td><td class="b"><i></i></td></tr><tr><td class="c"><i></i></td></tr><tr><td><i></i></td></tr><tbody><tr><td><i></i></td></tr></tbody></table>
+== rowspan beyond rows
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 40 10
+.box a 0 0 20 10
+.box b 20 0 20 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" rowspan="5"><i></i></td><td class="b"><i></i></td></tr></table>
+== colspan 0 and huge
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 80 20
+.box a 0 0 20 10
+.box b 20 0 40 10
+.box c 60 0 20 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" colspan="0"><i></i></td><td class="b" colspan="1001"><i></i></td><td class="c"><i></i></td></tr><tr><td><i></i></td><td><i></i></td><td><i></i></td></tr></table>
+== col span 0 and 3
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 140 10
+.box a 0 0 50 10
+.box b 50 0 30 10
+.box c 80 0 30 10
+<table class="t" style="border-spacing: 0"><col span="0" style="width: 50px"><col span="3" style="width: 30px"><tr><td class="a"><i></i></td><td class="b"><i></i></td><td class="c"><i></i></td></tr></table>
+== colgroup span ignored when it has cols
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 70 10
+.box a 0 0 30 10
+.box b 30 0 20 10
+.box c 50 0 20 10
+<table class="t" style="border-spacing: 0"><colgroup span="2" style="width: 50px"><col style="width: 30px"></colgroup><tr><td class="a"><i></i></td><td class="b"><i></i></td><td class="c"><i></i></td></tr></table>
+== colgroup width onto columns
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 120 10
+.box a 0 0 50 10
+.box b 50 0 50 10
+.box c 100 0 20 10
+<table class="t" style="border-spacing: 0"><colgroup span="2" style="width: 50px"></colgroup><tr><td class="a"><i></i></td><td class="b"><i></i></td><td class="c"><i></i></td></tr></table>
+== colgroup width with col child auto
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 140 10
+.box a 0 0 50 10
+.box b 50 0 70 10
+.box c 120 0 20 10
+<table class="t" style="border-spacing: 0"><colgroup style="width: 50px"><col><col style="width: 70px"></colgroup><tr><td class="a"><i></i></td><td class="b"><i></i></td><td class="c"><i></i></td></tr></table>
+== two theads two tfoots
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 20 50
+.box a 0 40 20 10
+.box b 0 10 20 10
+.box c 0 0 20 10
+.box d 0 20 20 10
+.box e 0 30 20 10
+<table class="t" style="border-spacing: 0"><tfoot><tr><td class="a"><i></i></td></tr></tfoot><tbody><tr><td class="b"><i></i></td></tr></tbody><thead><tr><td class="c"><i></i></td></tr></thead><tfoot><tr><td class="d"><i></i></td></tr></tfoot><thead><tr><td class="e"><i></i></td></tr></thead></table>
+== rowspan into next group is cut
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 40 20
+.box a 0 0 20 10
+.box b 20 0 20 10
+.box c 0 10 20 10
+<table class="t" style="border-spacing: 0"><tbody><tr><td class="a" rowspan="3"><i></i></td><td class="b"><i></i></td></tr></tbody><tbody><tr><td class="c"><i></i></td></tr></tbody></table>
+== empty row keeps spacing
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 30 40
+.box a 5 5 20 10
+.box b 5 25 20 10
+<table class="t" style="border-spacing: 5px"><tr><td class="a"><i></i></td></tr><tr></tr><tr><td class="b"><i></i></td></tr></table>
+== empty tbody
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 30 35
+.box a 5 5 20 10
+.box b 5 20 20 10
+<table class="t" style="border-spacing: 5px"><tbody><tr><td class="a"><i></i></td></tr></tbody><tbody></tbody><tbody><tr><td class="b"><i></i></td></tr></tbody></table>
+== empty table sized
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 50 40
+<table class="t" style="border-spacing: 5px; width: 50px; height: 40px; border: 2px solid"></table>
+== empty table only spacing
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 10 10
+<table class="t" style="border-spacing: 5px; border: 2px solid; padding: 3px"></table>
+== table with only empty row
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 0 0
+.box r 0 0 0 0
+<table class="t" style="border-spacing: 5px"><tr class="r"></tr></table>
+== row height on empty row
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 0 20
+.box r 0 0 0 20
+<table class="t" style="border-spacing: 5px"><tr class="r" style="height: 20px"></tr></table>
+== only cols
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 55 0
+<table class="t" style="border-spacing: 5px"><col style="width: 20px"><col style="width: 20px"></table>
+== percent on a cell spanning columns no cell starts in
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.differs as Firefox: columns that no cell starts in
+.box t 0 0 300 6
+.box a 2 2 148 0
+.box b 152 2 146 0
+.box c 2 4 146 0
+.box d 150 4 148 0
+<table class="t" style="width: 50%; border-spacing: 2px"><tr><td class="a" colspan="3"></td><td class="b" style="width: 10px"></td></tr><tr><td class="c"></td><td class="d" style="width: 50%" colspan="3"></td></tr></table>
+== simpler: colspan 2 percent over empty and filled
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.differs as Firefox: columns that no cell starts in
+.box t 0 0 300 10
+.box a 0 0 300 0
+.box b 0 0 0 10
+.box c 0 0 300 10
+<table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 20%" colspan="2"></td></tr><tr><td class="b"></td><td class="c"><i></i><i></i></td></tr></table>
+== col span 3 min-width with one cell
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.differs as Firefox: columns that no cell starts in
+.box t 0 0 300 4
+.box a 2 2 296 0
+<table class="t" style="width: 50%; border-spacing: 2px"><col style="min-width: 40px" span="3"><tr><td class="a"></td></tr></table>
+== collapse: column only reached by a spanning cell
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.differs Chromium takes the border of the next row for the right edge of a row
+.box t 0 0 80 14
+.box a 3.5 3.5 73 7
+.box b 3.5 10.5 73 3.5
+<table class="t" style="width: 80px; border-collapse: collapse"><tr><td class="a" style="border: 7px solid black"></td></tr><tr><td class="b" colspan="2"></td></tr></table>
+== separate: column only reached by a spanning cell
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.box t 0 0 80 32
+.box a 4 4 72 10
+.box b 4 18 72 10
+<table class="t" style="width: 80px; border-spacing: 4px"><tr><td class="a"><i></i></td></tr><tr><td class="b" colspan="2"><i></i></td></tr></table>
+== separate: spanning cell wider than first column
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.box t 0 0 98 32
+.box a 4 4 90 10
+.box b 4 18 90 10
+<table class="t" style="border-spacing: 4px"><tr><td class="a"><i></i></td></tr><tr><td class="b" colspan="2"><i style="width: 90px"></i></td></tr></table>
+== separate: middle column only spanned
+.css body { font: 10px/1 a; width: 600px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 30px }
+.box t 0 0 188 32
+.box a 4 4 86 10
+.box b 94 4 90 10
+.box c 4 18 90 10
+<table class="t" style="border-spacing: 4px"><tr><td class="a"><i></i></td><td class="b" colspan="2"><i style="width: 90px"></i></td></tr><tr><td class="c" colspan="2"><i style="width: 90px"></i></td><td><i></i></td></tr></table>
+== collapsed row
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 56 29
+.box a 3 3 50 10
+.box b 3 13 50 0
+.box c 3 16 50 10
+<table class="t" style="border-spacing: 3px"><tr><td class="a"><i></i></td></tr><tr style="visibility: collapse"><td class="b"><i style="width: 50px"></i></td></tr><tr><td class="c"><i></i></td></tr></table>
+== collapsed column by col
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 49 16
+.box a 3 3 20 10
+.box b 23 3 0 10
+.box c 26 3 20 10
+<table class="t" style="border-spacing: 3px"><col><col style="visibility: collapse"><col><tr><td class="a"><i></i></td><td class="b"><i style="width: 50px"></i></td><td class="c"><i></i></td></tr></table>
+== collapsed colgroup with visible col
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.differs as Firefox: a collapsed group takes its visible tracks along
+.box t 0 0 49 16
+.box a 3 3 20 10
+.box b 23 3 0 10
+.box c 26 3 20 10
+<table class="t" style="border-spacing: 3px"><colgroup style="visibility: collapse"><col style="visibility: visible"><col></colgroup><col><tr><td class="a"><i></i></td><td class="b"><i style="width: 50px"></i></td><td class="c"><i></i></td></tr></table>
+== collapsed tbody with visible row
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.differs as Firefox: a collapsed group takes its visible tracks along
+.box t 0 0 26 19
+.box a 3 3 20 0
+.box b 3 3 20 0
+.box c 3 6 20 10
+<table class="t" style="border-spacing: 3px"><tbody style="visibility: collapse"><tr style="visibility: visible"><td class="a"><i></i></td></tr><tr><td class="b"><i></i></td></tr></tbody><tbody><tr><td class="c"><i></i></td></tr></tbody></table>
+== collapsed table
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 6
+.box a 3 3 20 0
+<table class="t" style="border-spacing: 3px; visibility: collapse"><tr><td class="a"><i></i></td></tr></table>
+== collapsed cell only
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 49 16
+.box a 3 3 20 10
+.box b 26 3 20 10
+<table class="t" style="border-spacing: 3px"><tr><td class="a" style="visibility: collapse"><i></i></td><td class="b"><i></i></td></tr></table>
+== collapsed row with table height
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 51.5
+.box a 3 3 20 45.5
+.box b 3 48.5 20 0
+<table class="t" style="border-spacing: 3px; height: 100px"><tr><td class="a"><i></i></td></tr><tr style="visibility: collapse"><td class="b"><i></i></td></tr></table>
+== collapsed column with table width
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 101.5 16
+.box a 3 3 95.5 10
+.box b 98.5 3 0 10
+<table class="t" style="border-spacing: 3px; width: 200px"><col><col style="visibility: collapse"><tr><td class="a"><i></i></td><td class="b"><i></i></td></tr></table>
+== collapsed column spanned cell
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 67.5 29
+.box a 3 3 38.5 10
+.box b 41.5 16 0 10
+.box c 44.5 3 20 10
+<table class="t" style="border-spacing: 3px"><col><col style="visibility: collapse"><col><tr><td class="a" colspan="2"><i style="width: 80px"></i></td><td class="c"><i></i></td></tr><tr><td><i></i></td><td class="b"><i></i></td><td><i></i></td></tr></table>
+== collapsed row spanned from above
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 49 42.5
+.box a 3 3 20 23.5
+.box b 26 26.5 20 0
+.box c 3 29.5 20 10
+<table class="t" style="border-spacing: 3px"><tr><td class="a" rowspan="2"><i style="height: 50px"></i></td><td><i></i></td></tr><tr style="visibility: collapse"><td class="b"><i></i></td></tr><tr><td class="c"><i></i></td></tr></table>
+== collapsed last row
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 16
+.box a 3 3 20 10
+.box b 3 13 20 0
+<table class="t" style="border-spacing: 3px"><tr><td class="a"><i></i></td></tr><tr style="visibility: collapse"><td class="b"><i></i></td></tr></table>
+== collapsed first column
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 16
+.box a 3 3 0 10
+.box b 3 3 20 10
+<table class="t" style="border-spacing: 3px"><col style="visibility: collapse"><col><tr><td class="a"><i></i></td><td class="b"><i></i></td></tr></table>
+== all rows collapsed
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 6
+.box a 3 3 20 0
+<table class="t" style="border-spacing: 3px"><tr style="visibility: collapse"><td class="a"><i></i></td></tr></table>
+== collapsed row with caption
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 90 26
+.box a 3 13 84 0
+.box cap 0 0 90 10
+<table class="t" style="border-spacing: 3px"><caption class="cap"><i style="width: 90px"></i></caption><tr style="visibility: collapse"><td class="a"><i></i></td></tr><tr><td><i></i></td></tr></table>
+== caption bottom margins
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 34 40
+.box cap 7 23 20 10
+.box a 3 3 28 10
+<table class="t" style="border-spacing: 3px"><caption class="cap" style="caption-side: bottom; margin: 7px"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== caption width percent
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 86 26
+.box cap 0 0 43 10
+.box a 3 13 80 10
+<table class="t" style="border-spacing: 3px"><caption class="cap" style="width: 50%"><i></i></caption><tr><td class="a"><i style="width: 80px"></i></td></tr></table>
+== caption wider than table
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 200 26
+.box cap 0 0 200 10
+.box a 3 13 194 10
+<table class="t" style="border-spacing: 3px"><caption class="cap" style="width: 200px"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== caption wider than table, table width set
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 200 26
+.box cap 0 0 200 10
+.box a 3 13 194 10
+<table class="t" style="border-spacing: 3px; width: 50px"><caption class="cap" style="width: 200px"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== two captions top and bottom
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 26 36
+.box c1 0 26 26 10
+.box c2 0 0 26 10
+.box a 3 13 20 10
+<table class="t" style="border-spacing: 3px"><caption class="c1" style="caption-side: bottom"><i></i></caption><caption class="c2"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== caption margin auto
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 200 26
+.box cap 75 0 50 10
+.box a 3 13 194 10
+<table class="t" style="border-spacing: 3px; width: 200px"><caption class="cap" style="width: 50px; margin: 0 auto"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== table height with caption
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 20 110
+.box cap 0 0 20 10
+.box a 0 10 20 100
+<table class="t" style="border-spacing: 0; height: 100px"><caption class="cap"><i></i></caption><tr><td class="a"><i></i></td></tr></table>
+== row group height
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 20 60
+.box g 0 0 20 60
+.box a 0 0 20 30
+.box b 0 30 20 30
+<table class="t" style="border-spacing: 0"><tbody class="g" style="height: 60px"><tr><td class="a"><i></i></td></tr><tr><td class="b"><i></i></td></tr></tbody></table>
+== row group percent height
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 20 100
+.box g 0 0 20 20
+.box a 0 0 20 20
+.box b 0 20 20 80
+<table class="t" style="border-spacing: 0; height: 100px"><tbody class="g" style="height: 20%"><tr><td class="a"><i></i></td></tr></tbody><tbody><tr><td class="b"><i></i></td></tr></tbody></table>
+== thead tfoot extra height
+.css body { font: 10px/1 a; width: 300px } td, th { padding: 0 } i { display: inline-block; height: 10px; vertical-align: top; width: 20px }
+.box t 0 0 20 100
+.box a 0 0 20 10
+.box b 0 10 20 80
+.box c 0 90 20 10
+<table class="t" style="border-spacing: 0; height: 100px"><thead><tr><td class="a"><i></i></td></tr></thead><tbody><tr><td class="b"><i></i></td></tr></tbody><tfoot><tr><td class="c"><i></i></td></tr></tfoot></table>

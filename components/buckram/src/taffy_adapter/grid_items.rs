@@ -8,7 +8,8 @@ use super::*;
 use crate::BlockDimensions;
 use crate::alignment::{OverflowAlignment, SelfAlignment, SelfPosition};
 use crate::grid::{
-    Available, GridItemInput, ItemBox, ItemMeasure, ItemOutput, LinePair, PerAxis, SizeQuery,
+    Available, GridItemInput, ItemBox, ItemMeasure, ItemOutput, ItemRatio, LinePair, PerAxis,
+    SizeQuery,
 };
 
 pub(super) fn logical<T>(flow: FlowAxes, width: T, height: T) -> PerAxis<T> {
@@ -67,7 +68,8 @@ pub(super) fn to_taffy(space: Available) -> AvailableSpace {
     }
 }
 
-pub(super) fn item_box(block: &BlockStyle, style: &Style, flow: FlowAxes) -> ItemBox {
+pub(super) fn item_box(node: &AlgorithmNode, flow: FlowAxes) -> ItemBox {
+    let (block, style) = (&node.block_style, &node.style);
     let dimensions =
         |value: BlockDimensions<BlockSizeValue>| logical(flow, value.width, value.height);
     ItemBox {
@@ -78,12 +80,9 @@ pub(super) fn item_box(block: &BlockStyle, style: &Style, flow: FlowAxes) -> Ite
         padding: sides(flow, block.padding),
         border: sides(flow, block.border),
         box_sizing: block.box_sizing,
-        aspect_ratio: style.aspect_ratio.or(block.aspect_ratio).map(|ratio| {
-            if flow.is_horizontal() {
-                ratio
-            } else {
-                ratio.recip()
-            }
+        ratio: block.aspect_ratio.map(|ratio| ItemRatio {
+            ratio,
+            inline_is_horizontal: flow.is_horizontal(),
         }),
         replaced: block.replaced || style.item_is_replaced,
         compressible: style.item_is_replaced || style.item_is_compressible_replaced,
@@ -211,6 +210,28 @@ impl ItemMeasure for Items<'_, '_> {
             first_baseline: baselines.first,
             last_baseline: baselines.last,
         }
+    }
+
+    fn keyword_limits(
+        &mut self,
+        item: usize,
+        axis: LogicalAxis,
+        query: SizeQuery,
+    ) -> [Option<f32>; 2] {
+        let size = |size| PhysicalOptionalSize::from_taffy(physical(self.flow, size));
+        let (containing, known) = (size(query.basis), size(query.known));
+        let room = match query.available.copied(axis) {
+            Available::Definite(size) => size,
+            Available::MinContent => 0.0,
+            Available::MaxContent => f32::INFINITY,
+        };
+        self.run.keyword_limits(
+            AlgorithmNodeId::from_taffy(self.nodes[item]),
+            (axis == LogicalAxis::Inline) == self.flow.is_horizontal(),
+            containing,
+            known,
+            room,
+        )
     }
 
     fn calc(&self, slot: crate::grid::CalcSlot, basis: f32) -> f32 {

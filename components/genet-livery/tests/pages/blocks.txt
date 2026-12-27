@@ -1,0 +1,799 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px; } .i { display: inline-block; } i { font-style: normal } .s { float: left; } .l { float: left; width: 50px; height: 20px } .r { float: right; width: 30px; height: 20px } .g { overflow: hidden } .p { position: absolute } .R { position: relative } .f { display: flex } .G { display: grid } .t { display: table } .V { writing-mode: vertical-rl } .M { padding-top: 1px }
+== min width over max width, block
+.box x 0 0 40 10
+.text 0 0 10 10
+<div class=x style="max-width:30px;min-width:40px">x</div>
+== min width over max width, definite width
+.box x 0 0 40 10
+.text 0 0 10 10
+<div class=x style="width:50px;max-width:30px;min-width:40px">x</div>
+== min width over max width, float
+.box x 0 0 40 10
+.text 0 0 60 10
+<div class="x s" style="max-width:30px;min-width:40px">xxxxxx</div>
+== min height over max height
+.box x 0 0 200 40
+.text 0 0 10 10
+<div class=x style="max-height:30px;min-height:40px">x</div>
+== min height over max height, definite height
+.box x 0 0 200 40
+.text 0 0 10 10
+<div class=x style="height:50px;max-height:30px;min-height:40px">x</div>
+== min height over max height, absolute
+.box x 0 0 40 40
+.text 0 0 10 10
+<div class="x p" style="height:50px;max-height:30px;min-height:40px;width:50px;max-width:30px;min-width:40px">x</div>
+== align right, max-width
+.box x 150 0 50 10
+.text 190 0 10 10
+<div align=right><div class=x style="max-width:50px">x</div></div>
+== align right, width
+.box x 150 0 50 10
+.text 190 0 10 10
+<div align=right><div class=x style="width:50px">x</div></div>
+== align center, max-width
+.box x 75 0 50 10
+.text 95 0 10 10
+<div align=center><div class=x style="max-width:50px">x</div></div>
+== align center, fit-content
+.box x 95 0 10 10
+.text 95 0 10 10
+<div align=center><div class=x style="width:fit-content">x</div></div>
+== align center, flow root beside a float
+.box x 100 0 50 10
+.text 120 0 10 10
+<div align=center><i class=l></i><div class="x g" style="width:50px">x</div></div>
+== align right, flow root beside a right float
+.box x 120 0 50 10
+.text 160 0 10 10
+<div align=right><i class=r></i><div class="x g" style="width:50px">x</div></div>
+== float after a collapsed-through box
+.box e 0 10 200 0
+.box x 0 10 50 20
+<div class=e style="margin:5px 0 10px"></div><i class="x l"></i>
+== float after a collapsed-through box in a flow root
+.box e 0 5 200 0
+.box x 0 10 50 20
+<div class=g><div class=e style="margin:5px 0 10px"></div><i class="x l"></i></div>
+== float after a collapsed-through box then text
+.box e 0 10 200 0
+.box x 0 10 50 20
+.box a 0 10 200 10
+.text 50 10 10 10
+<div class=e style="margin:5px 0 10px"></div><i class="x l"></i><div class=a>x</div>
+== float after a collapsed-through box in a flow root then text
+.box e 0 5 200 0
+.box x 0 10 50 20
+.box a 0 20 200 10
+.text 50 20 10 10
+<div class=g><div class=e style="margin:5px 0 10px"></div><i class="x l"></i><div class=a style="margin-top:20px">x</div></div>
+== float first then block with a margin
+.box x 0 20 50 20
+.box a 0 20 200 10
+.text 50 20 10 10
+<div><i class="x l"></i><div class=a style="margin-top:20px">x</div></div>
+== float first in a flow root then block with a margin
+.box x 0 0 50 20
+.box a 0 20 200 10
+.text 0 20 10 10
+<div class=g><i class="x l"></i><div class=a style="margin-top:20px">x</div></div>
+== float after a block with a margin
+.box x 0 20 50 20
+.box a 0 0 200 10
+.box b 0 30 200 10
+.text 0 0 10 10
+.text 50 30 10 10
+<div class=a style="margin-bottom:10px">x</div><i class="x l"></i><div class=b style="margin-top:20px">x</div>
+== empty span between margins
+.box a 0 0 200 5
+.box b 0 25 200 5
+<div class=a style="margin-bottom:10px;height:5px"></div><span></span><div class=b style="margin-top:20px;height:5px"></div>
+== empty span with padding between margins
+.box a 0 0 200 5
+.box b 0 45 200 5
+<div class=a style="margin-bottom:10px;height:5px"></div><span style="padding-left:1px"></span><div class=b style="margin-top:20px;height:5px"></div>
+== empty anonymous block with a float between margins
+.differs a positioned box or a float in the middle of a line
+.box a 0 0 200 5
+.box b 0 25 200 5
+.box x 0 15 50 20
+<div class=a style="margin-bottom:10px;height:5px"></div><span><i class="x l"></i></span><div class=b style="margin-top:20px;height:5px"></div>
+== empty span in a block between margins
+.box a 0 0 200 5
+.box b 0 25 200 5
+.box c 0 20 200 0
+<div class=a style="margin-bottom:10px;height:5px"></div><div class=c style="margin:15px 0"><span></span></div><div class=b style="margin-top:20px;height:5px"></div>
+== empty flow root at the top of a float
+.box x 0 0 50 20
+.box a 50 0 150 0
+<i class="x l"></i><div class="a g"></div>
+== empty flow root in a float
+.box x 0 0 50 20
+.box a 50 5 150 0
+<i class="x l"></i><div style="height:5px"></div><div class="a g"></div>
+== empty flow root at the end of a float
+.box x 0 0 50 20
+.box a 0 20 200 0
+<i class="x l"></i><div style="height:20px"></div><div class="a g"></div>
+== flow root grows past the first float
+.box x 0 0 50 10
+.box y 0 10 90 20
+.box a 90 0 110 20
+.text 90 0 50 10 | 150 0 50 10 | 90 10 50 10
+<i class="x l" style="height:10px"></i><i class="y l" style="height:20px;clear:left;width:90px"></i><div class="a g">xxxxx xxxxx xxxxx</div>
+== flow root with a width does not fit under the first float
+.box x 0 0 50 10
+.box y 0 10 90 20
+.box a 0 30 120 15
+<i class="x l" style="height:10px"></i><i class="y l" style="height:20px;clear:left;width:90px"></i><div class="a g" style="width:120px;height:15px"></div>
+== fit-content beside a float
+.box x 0 0 50 20
+.box a 50 0 150 20
+.text 50 0 50 10 | 110 0 50 10 | 50 10 50 10
+<i class="x l"></i><div class="a g" style="width:fit-content">xxxxx xxxxx xxxxx</div>
+== fit-content beside a float with margins
+.box x 0 0 50 20
+.box a 50 0 130 20
+.text 50 0 50 10 | 110 0 50 10 | 50 10 50 10
+<i class="x l"></i><div class="a g" style="width:fit-content;margin:0 20px">xxxxx xxxxx xxxxx</div>
+== max-content beside a float
+.box x 0 0 50 20
+.box a 0 20 170 10
+.text 0 20 50 10 | 60 20 50 10 | 120 20 50 10
+<i class="x l"></i><div class="a g" style="width:max-content">xxxxx xxxxx xxxxx</div>
+== min-content beside a float
+.box x 0 0 50 20
+.box a 50 0 50 30
+.text 50 0 50 10 | 50 10 50 10 | 50 20 50 10
+<i class="x l"></i><div class="a g" style="width:min-content">xxxxx xxxxx xxxxx</div>
+== fit-content without a float
+.box a 20 0 160 20
+.text 20 0 60 10 | 90 0 60 10 | 20 10 50 10
+<div class="a" style="width:fit-content;margin:0 20px">xxxxxx xxxxxx xxxxx</div>
+== fit-content plain block over a float
+.box x 0 0 50 20
+.box a 0 0 170 20
+.text 50 0 50 10 | 110 0 50 10 | 50 10 50 10
+<i class="x l"></i><div class="a" style="width:fit-content">xxxxx xxxxx xxxxx</div>
+== percentage height through an anonymous block
+.box a 0 10 200 30
+.text 0 0 10 10
+<div style="height:60px">x<div class=a style="height:50%;background:red"></div></div>
+== percentage height in an inline-block in an anonymous block
+.box a 0 10 10 30
+.text 0 0 10 10
+<div style="height:60px"><div>x</div><span class="a i" style="height:50%;width:10px"></span></div>
+== percentage height of an auto parent
+.box a 0 0 200 10
+.text 0 0 10 10
+<div><div class=a style="height:50%">x</div></div>
+== percentage max-height of an auto parent
+.box a 0 0 200 20
+.text 0 0 10 10
+.text 0 10 10 10
+<div><div class=a style="max-height:50%">x<br>x</div></div>
+== ratio with width
+.box a 0 0 40 20
+.box b 0 0 40 10
+<div class=a style="width:40px;aspect-ratio:2/1"><div class=b style="height:50%"></div></div>
+== ratio filling the width
+.box a 0 0 200 50
+.box b 0 0 200 25
+.text 0 0 10 10
+<div class=a style="aspect-ratio:4/1"><div class=b style="height:50%">x</div></div>
+== ratio with height
+.box a 0 0 80 40
+.text 0 0 10 10
+<div class=a style="height:40px;aspect-ratio:2/1">x</div>
+== ratio with height and a float
+.box x 0 0 50 20
+.box a 50 0 80 40
+.text 50 0 10 10
+<i class="x l"></i><div class="a g" style="height:40px;aspect-ratio:2/1">x</div>
+== ratio filling beside a float
+.box x 0 0 50 20
+.box a 50 0 150 15
+.text 50 0 10 10
+<i class="x l"></i><div class="a g" style="aspect-ratio:10/1">x</div>
+== ratio, content higher
+.box a 0 0 40 30
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+<div class=a style="width:40px;aspect-ratio:4/1">x<br>x<br>x</div>
+== ratio, content higher, overflow hidden
+.box a 0 0 40 10
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+<div class="a g" style="width:40px;aspect-ratio:4/1">x<br>x<br>x</div>
+== ratio, content higher, min-height 0
+.box a 0 0 40 10
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+<div class="a" style="width:40px;aspect-ratio:4/1;min-height:0">x<br>x<br>x</div>
+== ratio, max-height
+.box a 0 0 60 30
+.text 0 0 10 10
+<div class="a" style="aspect-ratio:2/1;max-height:30px">x</div>
+== ratio, min-height
+.box a 0 0 300 30
+.text 0 0 10 10
+<div class="a" style="aspect-ratio:10/1;min-height:30px">x</div>
+== ratio, max-height, float
+.box a 0 0 40 20
+.text 0 0 10 10
+<div class="a s" style="aspect-ratio:2/1;max-height:30px;min-height:20px">x</div>
+== ratio, border-box
+.box a 0 0 60 30
+.text 10 5 10 10
+<div class="a" style="aspect-ratio:2/1;box-sizing:border-box;padding:5px 10px;width:60px">x</div>
+== ratio, content-box
+.box a 0 0 80 40
+.text 10 5 10 10
+<div class="a" style="aspect-ratio:2/1;padding:5px 10px;width:60px">x</div>
+== height min-content
+.box a 0 0 200 20
+.text 0 0 10 10
+.text 0 10 10 10
+<div class="a" style="height:min-content;min-height:max-content;max-height:fit-content">x<br>x</div>
+== min-height max-content above a height
+.box a 0 0 200 20
+.text 0 0 10 10
+.text 0 10 10 10
+<div class="a" style="height:5px;min-height:max-content">x<br>x</div>
+== max-height min-content under a height
+.box a 0 0 200 20
+.text 0 0 10 10
+.text 0 10 10 10
+<div class="a" style="height:50px;max-height:min-content">x<br>x</div>
+== contain size
+.box a 0 0 200 0
+.text 0 0 10 10
+.text 0 10 10 10
+<div class="a" style="contain:size">x<br>x</div>
+== contain size, float
+.box a 0 0 6 6
+.text 3 3 10 10
+.text 3 13 10 10
+<div class="a s" style="contain:size;padding:3px">x<br>x</div>
+== contain size, height
+.box a 0 5 200 7
+.text 0 5 10 10
+.text 0 15 10 10
+<div class="a" style="contain:size;min-height:7px;margin:5px 0">x<br>x</div>
+== contain inline-size float
+.box a 0 0 0 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="a s" style="contain:inline-size">xx xx</div>
+== sticky block beside a float
+.box x 0 0 50 20
+.box a 0 0 200 10
+.text 50 0 40 10
+<i class="x l"></i><div class="a" style="position:sticky;top:0">xxxx</div>
+== relative flow root beside a float
+.box x 0 0 50 20
+.box a 53 0 150 10
+.text 53 0 40 10
+<i class="x l"></i><div class="a g R" style="left:3px">xxxx</div>
+== clear inside a block beside a float
+.box x 0 0 50 20
+.box a 0 0 200 30
+.box b 0 20 200 10
+.text 50 0 40 10
+.text 0 20 10 10
+<i class="x l"></i><div class="a">xxxx<div class=b style="clear:left">x</div></div>
+== clear inside a block with margins beside a float
+.box x 0 10 50 20
+.box a 0 10 200 30
+.box b 0 30 200 10
+.text 0 30 10 10
+<i class="x l"></i><div class="a" style="margin-top:10px"><div class=b style="clear:left;margin-top:15px">x</div></div>
+== nested blocks with margins beside a float
+.box x 0 15 50 20
+.box a 0 15 200 10
+.box b 0 15 200 10
+.box c 0 15 200 10
+.text 50 15 40 10
+<i class="x l"></i><div class="a" style="margin-top:4px"><div class=b style="margin-top:7px"><div class=c style="margin-top:15px">xxxx</div></div></div>
+== nested blocks with a float inside
+.box x 0 7 50 20
+.box a 0 7 200 10
+.box b 10 7 190 10
+.box c 10 7 190 10
+.box y 50 7 50 20
+.text 100 7 40 10
+.text 100 17 10 10
+<i class="x l"></i><div class="a" style="padding-left:10px"><div class=b style="margin-top:7px"><i class="y l"></i><div class=c>xxxx</div></div></div><div>x</div>
+== nested rtl block with a float inside
+.box x 0 0 50 20
+.box a 0 0 200 10
+.box y 170 0 30 20
+.text 130 0 40 10
+.text 50 10 10 10
+<i class="x l"></i><div class="a" style="padding-left:10px" dir=rtl><i class="y r"></i>xxxx</div><div>x</div>
+== float in a block, text after it
+.box x 0 0 50 20
+.box a 0 0 200 0
+.text 50 0 40 10
+<div class=a><i class="x l"></i></div><div>xxxx</div>
+== float in two blocks, flow root after it
+.box x 0 0 50 20
+.box a 0 0 200 0
+.box b 50 0 150 10
+.text 50 0 40 10
+<div><div class=a><i class="x l"></i></div></div><div class="b g">xxxx</div>
+== orthogonal block beside a float
+.box x 0 0 50 20
+.box a 50 0 10 40
+.text 50 0 10 10 | 50 10 10 10 | 50 20 10 10 | 50 30 10 10
+<i class="x l"></i><div class="a V">xxxx</div>
+== orthogonal block with a width beside a float
+.box x 0 0 50 20
+.box a 0 20 170 30
+.text 160 20 10 10 | 160 30 10 10 | 160 40 10 10 | 160 50 10 10
+<i class="x l"></i><div class="a V" style="width:170px;height:30px">xxxx</div>
+== float in an orthogonal block
+.box x 0 0 50 20
+.box a 0 0 50 60
+.text 40 20 10 10 | 40 30 10 10 | 40 40 10 10 | 40 50 10 10
+.text 0 60 10 10
+<div class="a V"><i class="x l"></i>xxxx</div><div>x</div>
+== flex container in blocks
+.box a 0 0 200 10
+.box b 0 0 20 10
+.text 0 0 20 10
+<div><div class="a f"><div class=b>xx</div></div></div>
+== flex container beside a float
+.box x 0 0 50 20
+.box a 50 0 150 10
+.box b 50 0 20 10
+.text 50 0 20 10
+<i class="x l"></i><div class="a f"><div class=b>xx</div></div>
+== flex container with a width beside a float
+.box x 0 0 50 20
+.box a 0 20 170 10
+.box b 0 20 20 10
+.text 0 20 20 10
+<i class="x l"></i><div class="a f" style="width:170px"><div class=b>xx</div></div>
+== grid container beside a float
+.box x 0 0 50 20
+.box a 60 0 140 10
+.box b 60 0 140 10
+.text 60 0 20 10
+<i class="x l"></i><div class="a G" style="margin-left:60px"><div class=b>xx</div></div>
+== table beside a float
+.box x 0 0 50 20
+.box a 50 0 20 10
+.text 50 0 20 10
+<i class="x l"></i><div class="a t">xx</div>
+== table with a width beside a float
+.box x 0 0 50 20
+.box a 0 20 200 10
+.text 0 20 20 10
+<i class="x l"></i><div class="a t" style="width:100%">xx</div>
+== table with auto margins beside a float
+.box x 0 0 50 20
+.box a 115 0 20 10
+.text 115 0 20 10
+<i class="x l"></i><div class="a t" style="margin:0 auto">xx</div>
+== flow root with auto margins beside a float
+.box x 0 0 50 20
+.box a 100 0 50 10
+.text 100 0 20 10
+<i class="x l"></i><div class="a g" style="margin:0 auto;width:50px">xx</div>
+== block child of a row flex box, percentage width inside
+.box a 0 0 50 20
+.box b 0 0 25 20
+.text 0 0 20 10 | 0 10 20 10
+<div class=f><div class=a><div class=b style="width:50%">xx xx</div></div></div>
+== block child of a row flex box with a float inside
+.box a 0 0 100 20
+.box x 0 0 50 20
+.text 50 0 20 10 | 80 0 20 10
+<div class=f><div class=a><i class="x l"></i>xx xx</div></div>
+== block child of a row flex box, ratio
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class=f><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== block child of a column flex box
+.box a 0 0 50 20
+.box b 0 0 25 20
+.text 0 0 20 10 | 0 10 20 10
+<div class=f style="flex-direction:column;align-items:flex-start"><div class=a><div class=b style="width:50%">xx xx</div></div></div>
+== block child of a column flex box, percentage height inside
+.box a 0 0 200 80
+.box b 0 0 200 40
+.text 0 0 20 10 | 30 0 20 10
+<div class=f style="flex-direction:column;height:80px"><div class=a style="flex:1"><div class=b style="height:50%">xx xx</div></div></div>
+== flex item stretches, percentage height inside
+.box a 0 0 50 80
+.box b 0 0 50 40
+.text 0 0 20 10 | 30 0 20 10
+<div class=f style="height:80px"><div class=a><div class=b style="height:50%">xx xx</div></div></div>
+== flex item not stretched, percentage height inside
+.box a 0 0 50 10
+.box b 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=f style="height:80px;align-items:start"><div class=a><div class=b style="height:50%">xx xx</div></div></div>
+== flex item min-content
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 30 10
+<div class=f><div class=a style="width:min-content">xx xxx</div></div>
+== flex item with min-width max-content
+.box a 0 0 60 10
+.text 0 0 20 10 | 30 0 30 10
+<div class=f style="width:30px"><div class=a style="min-width:max-content">xx xxx</div></div>
+== flex item with max-width
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 30 10
+<div class=f><div class=a style="max-width:30px">xx xxx</div></div>
+== column flex item with min over max height
+.box a 0 0 200 15
+.text 0 0 20 10 | 30 0 30 10
+<div class=f style="flex-direction:column"><div class=a style="max-height:5px;min-height:15px">xx xxx</div></div>
+== absolute box shrinks to fit
+.box a 150 0 90 10
+.text 150 0 40 10 | 200 0 40 10
+<div class="a p" style="left:150px">xxxx xxxx</div>
+== absolute box with a float and text
+.box a 0 0 140 20
+.box x 0 0 50 20
+.text 50 0 40 10 | 100 0 40 10
+<div class="a p"><i class="x l"></i>xxxx xxxx</div>
+== absolute box min-content
+.box a 0 0 50 20
+.text 0 0 40 10 | 0 10 50 10
+<div class="a p" style="width:min-content">xxxx xxxxx</div>
+== absolute box with ratio
+.box a 0 0 40 20
+.text 0 0 40 10
+<div class="a p" style="aspect-ratio:2/1">xxxx</div>
+== absolute box with ratio and height
+.box a 0 0 60 30
+.text 0 0 10 10
+<div class="a p" style="aspect-ratio:2/1;height:30px">x</div>
+== negative margins around a flow root in a float
+.box x 0 0 26 10
+.box a -7 0 40 10
+.text -7 0 40 10
+<div class="x s"><div class="a g" style="margin:0 -7px">xxxx</div></div>
+== block with nested float and negative margin
+.box x -10 0 50 20
+.box a -10 0 210 10
+.text 40 0 40 10
+.text 40 10 20 10
+<div class="a" style="margin-left:-10px"><i class="x l"></i>xxxx</div><div>xx</div>
+== margin collapses through a parent of empty blocks beside a float
+.box x 0 9 50 20
+.box a 0 9 200 0
+.box b 0 9 200 0
+.text 50 9 20 10
+<i class="x l"></i><div class="a" style="margin:3px 0"><div class=b style="margin:9px 0"></div></div><div>xx</div>
+== flow root with a margin after a block with a margin beside a float
+.box x 0 20 50 20
+.box a 0 0 200 10
+.box b 50 25 150 10
+.text 0 0 10 10
+.text 50 25 20 10
+<div class=a style="margin-bottom:10px">x</div><i class="x l"></i><div class="b g" style="margin-top:15px">xx</div>
+== flow root with a margin first in a parent beside a float
+.box x 0 5 50 20
+.box a 0 5 200 10
+.box b 50 5 150 10
+.text 50 5 20 10
+<i class="x l"></i><div class=a><div class="b g" style="margin-top:5px">xx</div></div>
+== block with a height and an overflowing float
+.box x 0 0 50 20
+.box a 0 0 200 5
+.box b 0 5 200 10
+.text 50 5 20 10
+<div class=a style="height:5px"><i class="x l"></i></div><div class="b">xx</div>
+== root with only a float
+.box x 0 0 50 20
+.box a 0 0 200 20
+<div class="a g"><i class="x l"></i></div>
+== negative margin pulls a flow root up beside a float
+.box x 0 0 50 20
+.box a 0 0 200 30
+.box b 50 15 150 10
+.text 50 15 20 10
+<i class="x l"></i><div class=a style="height:30px"></div><div class="b g" style="margin-top:-15px">xx</div>
+== ratio with a height, wide content
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 10
+.text 0 0 50 10
+<div class="x" style="height: 10px; aspect-ratio: 1/1">xxxxx</div>
+== ratio with a height, wide content, scrolls
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 10
+.text 0 0 50 10
+<div class="x g" style="height: 10px; aspect-ratio: 1/1">xxxxx</div>
+== ratio with a height, wide content, min 0
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 10
+.text 0 0 50 10
+<div class="x" style="height: 10px; aspect-ratio: 1/1; min-width: 0">xxxxx</div>
+== ratio with a height, two words
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 30 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="x" style="height: 10px; aspect-ratio: 1/1">xxx xx</div>
+== float ratio with a height, two words
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 30 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="x s" style="height: 10px; aspect-ratio: 1/1">xxx xx</div>
+== float ratio with a height, two words, max
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 20 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="x s" style="height: 10px; aspect-ratio: 1/1; max-width: 20px">xxx xx</div>
+== ratio with max height and wide content
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 10
+.text 0 0 50 10
+<div class="x" style="max-height: 10px; aspect-ratio: 1/1">xxxxx</div>
+== contribution of a ratio box with a height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 30 10
+.box y 0 0 30 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="x s"><div class="y" style="height: 10px; aspect-ratio: 1/1">xxx xx</div></div>
+== contribution of a ratio box with a height, min 0
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 10
+.box y 0 0 10 10
+.text 0 0 30 10 | 0 10 20 10
+<div class="x s"><div class="y" style="height: 10px; aspect-ratio: 1/1; min-width: 0">xxx xx</div></div>
+== inline-block ratio with a height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 10 0 30 20
+.text 0 10 10 10
+.text 10 0 30 10 | 10 10 20 10
+<div>a<span class="x i" style="height: 20px; aspect-ratio: 1/1">xxx xx</span></div>
+== float columns 2
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.differs Chromium keeps two lines together, orphans and widows are missing here
+.box x 0 0 200 20
+.text 0 0 20 10 | 30 0 20 10 | 60 0 20 10 | 0 10 20 10
+<div class="x s" style="columns: 2; column-gap: 10px">xx xx xx xx</div>
+== float columns 2 blocks
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 110 10
+.box y 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+.text 60 0 30 10
+<div class="x s" style="columns: 2; column-gap: 10px"><div class="y">xx xx</div><div>xxx</div></div>
+== float column width
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 20
+.box y 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 30 10
+<div class="x s" style="column-width: 30px; column-gap: 10px"><div class="y">xx xx</div><div>xxx</div></div>
+== float column width wide
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 80 20
+.box y 0 0 80 10
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 30 10
+<div class="x s" style="column-width: 80px; column-gap: 10px"><div class="y">xx xx</div><div>xxx</div></div>
+== float columns 2 and width
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 110 10
+.box y 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+.text 60 0 30 10
+<div class="x s" style="columns: 2 30px; column-gap: 10px"><div class="y">xx xx</div><div>xxx</div></div>
+== float columns with spanner
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 120 30
+.box y 0 10 120 10
+.text 0 0 20 10
+.text 0 10 90 10 | 100 10 20 10
+.text 0 20 30 10
+<div class="x s" style="columns: 2; column-gap: 10px"><div>xx</div><div class="y" style="column-span: all">xxxxxxxxx xx</div><div>xxx</div></div>
+== min-content columns 2
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.differs Chromium keeps two lines together, orphans and widows are missing here
+.box x 0 0 70 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x" style="columns: 2; column-gap: 10px; width: min-content"><div>xx xxx</div></div>
+== min-content columns width
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x" style="columns: 2 20px; column-gap: 10px; width: min-content"><div>xx xxx</div></div>
+== min-content column width alone
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x" style="column-width: 20px; column-gap: 10px; width: min-content"><div>xx xxx</div></div>
+== min-width percentage in float
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 20 10
+.box y 0 0 20 10
+.text 0 0 20 10
+<div class="x s"><div class="y" style="min-width: 50%">xx</div></div>
+== max-width percentage in float
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 40 10
+.box y 0 0 20 10
+.text 0 0 40 10
+<div class="x s"><div class="y" style="max-width: 50%">xxxx</div></div>
+== vertical, left and right floats
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 0 50 20
+.box r 20 80 30 20
+.text 40 20 10 10 | 40 30 10 10 | 40 40 10 10 | 40 50 10 10 | 30 20 10 10 | 30 30 10 10 | 30 40 10 10 | 30 50 10 10
+<div class="x V" style="height: 100px"><i class="l"></i><i class="r"></i>xxxx xxxx</div>
+== vertical-lr, left and right floats
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 0 50 20
+.box r 0 80 30 20
+.text 0 20 10 10 | 0 30 10 10 | 0 40 10 10 | 0 50 10 10 | 10 20 10 10 | 10 30 10 10 | 10 40 10 10 | 10 50 10 10
+<div class="x" style="height: 100px; writing-mode: vertical-lr"><i class="l"></i><i class="r"></i>xxxx xxxx</div>
+== sideways-lr, left and right floats
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 80 50 20
+.box r 0 0 30 20
+.text 0 70 10 10 | 0 60 10 10 | 0 50 10 10 | 0 40 10 10 | 10 70 10 10 | 10 60 10 10 | 10 50 10 10 | 10 40 10 10
+<div class="x" style="height: 100px; writing-mode: sideways-lr"><i class="l"></i><i class="r"></i>xxxx xxxx</div>
+== vertical rtl, left and right floats
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 0 50 20
+.box r 20 80 30 20
+.text 40 40 10 10 | 40 50 10 10 | 40 60 10 10 | 40 70 10 10 | 30 40 10 10 | 30 50 10 10 | 30 60 10 10 | 30 70 10 10
+<div class="x V" style="height: 100px; direction: rtl"><i class="l"></i><i class="r"></i>xxxx xxxx</div>
+== vertical, flow root beside a float
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 0 50 20
+.box y 40 20 10 80
+<div class="x V" style="height: 100px"><i class="l"></i><div class="y g" style="width: 10px"></div></div>
+== vertical-lr, align right
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 100
+.box y 0 80 10 20
+<div class="x" align="right" style="height: 100px; writing-mode: vertical-lr"><div class="y" style="height: 20px; width: 10px"></div></div>
+== vertical-rl, align right
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 10 100
+.box y 0 80 10 20
+<div class="x V" align="right" style="height: 100px"><div class="y" style="height: 20px; width: 10px"></div></div>
+== vertical-rl align right in horizontal
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 20
+.box y 190 0 10 20
+<div class="x" align="right"><div class="y V" style="height: 20px; width: 10px"></div></div>
+== vertical-lr block in vertical-rl beside float
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 50 100
+.box l 0 0 50 20
+.box y 26 20 24 80
+.box z 33 20 10 80
+.text 33 20 10 10 | 33 30 10 10 | 33 40 10 10 | 33 50 10 10
+<div class="x V" style="height: 100px"><i class="l"></i><div class="y" style="writing-mode: vertical-lr"><div class="z" style="margin: 0 7px">xxxx</div></div></div>
+== orthogonal, auto height, tall text
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 600
+.box y 0 0 20 600
+.text 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 50 10 10 | 10 60 10 10 | 10 70 10 10 | 10 80 10 10 | 10 100 10 10 | 10 110 10 10 | 10 120 10 10 | 10 130 10 10 | 10 150 10 10 | 10 160 10 10 | 10 170 10 10 | 10 180 10 10 | 10 200 10 10 | 10 210 10 10 | 10 220 10 10 | 10 230 10 10 | 10 250 10 10 | 10 260 10 10 | 10 270 10 10 | 10 280 10 10 | 10 300 10 10 | 10 310 10 10 | 10 320 10 10 | 10 330 10 10 | 10 350 10 10 | 10 360 10 10 | 10 370 10 10 | 10 380 10 10 | 10 400 10 10 | 10 410 10 10 | 10 420 10 10 | 10 430 10 10 | 10 450 10 10 | 10 460 10 10 | 10 470 10 10 | 10 480 10 10 | 10 500 10 10 | 10 510 10 10 | 10 520 10 10 | 10 530 10 10 | 10 550 10 10 | 10 560 10 10 | 10 570 10 10 | 10 580 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10
+<div class="x"><div class="y V">xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx</div></div>
+== orthogonal in max-height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x" style="max-height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal in height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x" style="height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal in min-height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 140
+.box y 0 0 10 140
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10
+<div class="x" style="min-height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal in float with height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 30 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x s" style="height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal in float with max-height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 30 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x s" style="max-height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal with percentage height in auto
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 300
+.box y 0 0 10 300
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10
+<div class="x"><div class="y V" style="height: 50%">xxxx xxxx xxxx</div></div>
+== orthogonal with percentage height in max-height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 30
+.box y 0 0 30 30
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x" style="max-height: 60px"><div class="y V" style="height: 50%">xxxx xxxx xxxx</div></div>
+== orthogonal with margins in height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 10 200 60
+.box y 3 10 30 40
+.text 23 10 10 10 | 23 20 10 10 | 23 30 10 10 | 23 40 10 10 | 13 10 10 10 | 13 20 10 10 | 13 30 10 10 | 13 40 10 10 | 3 10 10 10 | 3 20 10 10 | 3 30 10 10 | 3 40 10 10
+<div class="x" style="height: 60px"><div class="y V" style="margin: 10px 3px">xxxx xxxx xxxx</div></div>
+== orthogonal in an anonymous block in height
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 60
+.box y 10 0 30 60
+.text 0 52 10 10
+.text 30 0 10 10 | 30 10 10 10 | 30 20 10 10 | 30 30 10 10 | 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10
+<div class="x" style="height: 60px">a<div class="y V i">xxxx xxxx xxxx</div></div>
+== orthogonal flex item in a row
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x f" style="height: 60px"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal flex item in an auto row
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 140
+.box y 0 0 10 140
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 50 10 10 | 0 60 10 10 | 0 70 10 10 | 0 80 10 10 | 0 100 10 10 | 0 110 10 10 | 0 120 10 10 | 0 130 10 10
+<div class="x f"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal grid item in auto
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 140
+.box y 0 0 200 140
+.text 190 0 10 10 | 190 10 10 10 | 190 20 10 10 | 190 30 10 10 | 190 50 10 10 | 190 60 10 10 | 190 70 10 10 | 190 80 10 10 | 190 100 10 10 | 190 110 10 10 | 190 120 10 10 | 190 130 10 10
+<div class="x G"><div class="y V">xxxx xxxx xxxx</div></div>
+== orthogonal grid item start in 60
+.css td { padding: 1px } tbody { vertical-align: baseline }
+.box x 0 0 200 60
+.box y 0 0 30 60
+.text 20 0 10 10 | 20 10 10 10 | 20 20 10 10 | 20 30 10 10 | 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x G" style="grid: 60px / auto; align-items: start; justify-items: start"><div class="y V">xxxx xxxx xxxx</div></div>
+== block min-content trailing space
+.box x 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class=x style="width:min-content">xxx xx</div>
+== float min-content trailing space
+.box x 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="x s" style="width:min-content">xxx xx</div>
+== inline-block min-content
+.box x 10 0 30 20
+.text 0 10 10 10
+.text 10 0 30 10 | 10 10 20 10
+<div>a<span class="x i" style="width:min-content">xxx xx</span></div>
+== min-content of a nested block
+.box x 0 0 30 20
+.box y 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="x" style="width:min-content"><div class=y>xxx xx</div></div>
+== min-content of a nested span
+.box x 0 0 30 20
+.text 0 0 30 10
+.text
+.text 0 10 20 10
+<div class="x" style="width:min-content"><b>xxx</b> <b>xx</b></div>
+== min-content with three words
+.box x 0 0 40 30
+.text 0 0 10 10 | 0 10 40 10 | 0 20 20 10
+<div class="x" style="width:min-content">x xxxx xx</div>
+== grid min-content track
+.box x 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="G" style="grid-template-columns:min-content"><div class=x>xxx xx</div></div>

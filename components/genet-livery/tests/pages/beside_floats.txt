@@ -1,0 +1,496 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 300px; } i { font-style: normal } .w { display: flow-root; width: 100px; } .fl { float: left; width: 46px; height: 20px } .fr { float: right; width: 46px; height: 20px } .b { display: flow-root; height: 10px; border: 1px solid; } td { padding: 1px } tbody { vertical-align: baseline } table { border-spacing: 0 } img { display: block }
+== auto left ltr margin-left -20
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-left:-20px"></div></div>
+== auto left ltr margin-left 1
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-left:1px"></div></div>
+== auto left ltr margin-left 55
+.box w 0 0 100 20
+.box b 55 0 45 12
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-left:55px"></div></div>
+== auto left ltr margin-right 50
+.box w 0 0 100 20
+.box b 46 0 4 12
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-right:50px"></div></div>
+== auto left rtl margin-left -53
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:-53px"></div></div>
+== auto left rtl margin-left -46
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:-46px"></div></div>
+== auto left rtl margin-left -10
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:-10px"></div></div>
+== auto left rtl margin-left 46
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:46px"></div></div>
+== auto left rtl margin-left 50
+.box w 0 0 100 20
+.box b 50 0 50 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:50px"></div></div>
+== auto left rtl margin-left 55
+.box w 0 0 100 20
+.box b 55 0 45 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-left:55px"></div></div>
+== auto left rtl margin-right -100
+.box w 0 0 100 32
+.box b 0 20 200 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:-100px"></div></div>
+== auto left rtl margin-right -80
+.box w 0 0 100 32
+.box b 0 20 180 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:-80px"></div></div>
+== auto left rtl margin-right -46
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:-46px"></div></div>
+== auto left rtl margin-right -10
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:-10px"></div></div>
+== auto left rtl margin-right 0
+.box w 0 0 100 20
+.box b 46 0 54 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:0px"></div></div>
+== auto left rtl margin-right 45
+.box w 0 0 100 20
+.box b 46 0 9 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:45px"></div></div>
+== auto left rtl margin-right 60
+.box w 0 0 100 32
+.box b 0 20 40 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:60px"></div></div>
+== auto left rtl margin-right 80
+.box w 0 0 100 32
+.box b 0 20 20 12
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-right:80px"></div></div>
+== auto right ltr margin-left -46
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-left:-46px"></div></div>
+== auto right ltr margin-left -10
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-left:-10px"></div></div>
+== auto right ltr margin-left -1
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-left:-1px"></div></div>
+== auto right ltr margin-left 0
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-left:0px"></div></div>
+== auto right ltr margin-left 46
+.box w 0 0 100 20
+.box b 46 0 8 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-left:46px"></div></div>
+== auto right ltr margin-right -100
+.box w 0 0 100 32
+.box b 0 20 200 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-right:-100px"></div></div>
+== auto right ltr margin-right -80
+.box w 0 0 100 32
+.box b 0 20 180 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-right:-80px"></div></div>
+== auto right ltr margin-right -50
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-right:-50px"></div></div>
+== auto right rtl margin-left -100
+.box w 0 0 100 32
+.box b -100 20 200 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:-100px"></div></div>
+== auto right rtl margin-left -10
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:-10px"></div></div>
+== auto right rtl margin-left -1
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:-1px"></div></div>
+== auto right rtl margin-left 1
+.box w 0 0 100 20
+.box b 1 0 53 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:1px"></div></div>
+== auto right rtl margin-left 10
+.box w 0 0 100 20
+.box b 10 0 44 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:10px"></div></div>
+== auto right rtl margin-left 45
+.box w 0 0 100 20
+.box b 45 0 9 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:45px"></div></div>
+== auto right rtl margin-left 80
+.box w 0 0 100 20
+.box b 52 0 2 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-left:80px"></div></div>
+== auto right rtl margin-right -20
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-right:-20px"></div></div>
+== auto right rtl margin-right -1
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-right:-1px"></div></div>
+== auto right rtl margin-right 0
+.box w 0 0 100 20
+.box b 0 0 54 12
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-right:0px"></div></div>
+== width 40 left ltr margin-left -1
+.box w 0 0 100 20
+.box b 46 0 40 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-left:-1px"></div></div>
+== width 52 left ltr margin-left 1
+.box w 0 0 100 20
+.box b 46 0 52 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-left:1px"></div></div>
+== width 60 left ltr margin-left 40
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-left:40px"></div></div>
+== width 40 left ltr margin-right -20
+.box w 0 0 100 20
+.box b 46 0 40 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:-20px"></div></div>
+== width 40 left ltr margin-right 0
+.box w 0 0 100 20
+.box b 46 0 40 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:0px"></div></div>
+== width 40 left ltr margin-right 10
+.box w 0 0 100 20
+.box b 46 0 40 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:10px"></div></div>
+== width 40 left ltr margin-right 50
+.box w 0 0 100 20
+.box b 46 0 40 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:50px"></div></div>
+== width 52 left ltr margin-right -50
+.box w 0 0 100 20
+.box b 46 0 52 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-right:-50px"></div></div>
+== width 52 left ltr margin-right 0
+.box w 0 0 100 20
+.box b 46 0 52 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-right:0px"></div></div>
+== width 52 left ltr margin-right 40
+.box w 0 0 100 20
+.box b 46 0 52 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-right:40px"></div></div>
+== width 60 left ltr margin-right 46
+.box w 0 0 100 30
+.box b 0 20 60 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-right:46px"></div></div>
+== width 40 left rtl margin-left -20
+.box w 0 0 100 20
+.box b 60 0 40 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-left:-20px"></div></div>
+== width 40 left rtl margin-left -10
+.box w 0 0 100 20
+.box b 60 0 40 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-left:-10px"></div></div>
+== width 40 left rtl margin-left 60
+.box w 0 0 100 20
+.box b 60 0 40 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-left:60px"></div></div>
+== width 60 left rtl margin-left -50
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-50px"></div></div>
+== width 60 left rtl margin-left -20
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-20px"></div></div>
+== width 40 left rtl margin-right -20
+.box w 0 0 100 20
+.box b 60 0 40 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:-20px"></div></div>
+== width 40 left rtl margin-right 40
+.box w 0 0 100 30
+.box b 20 20 40 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:40px;margin-right:40px"></div></div>
+== width 52 left rtl margin-right -20
+.box w 0 0 100 20
+.box b 48 0 52 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-right:-20px"></div></div>
+== width 52 left rtl margin-right -1
+.box w 0 0 100 20
+.box b 48 0 52 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:52px;margin-right:-1px"></div></div>
+== width 60 left rtl margin-right 0
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-right:0px"></div></div>
+== width 60 left rtl margin-right 46
+.box w 0 0 100 30
+.box b -6 20 60 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="box-sizing:border-box;width:60px;margin-right:46px"></div></div>
+== width 52 right ltr margin-left -8
+.box w 0 0 100 20
+.box b 0 0 52 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:-8px"></div></div>
+== width 52 right ltr margin-left 0
+.box w 0 0 100 20
+.box b 0 0 52 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:0px"></div></div>
+== width 52 right ltr margin-left 46
+.box w 0 0 100 30
+.box b 46 20 52 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:46px"></div></div>
+== width 60 right ltr margin-left -10
+.box w 0 0 100 30
+.box b -10 20 60 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-10px"></div></div>
+== width 60 right ltr margin-left -8
+.box w 0 0 100 30
+.box b -8 20 60 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-8px"></div></div>
+== width 40 right ltr margin-right 1
+.box w 0 0 100 20
+.box b 0 0 40 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-right:1px"></div></div>
+== width 52 right ltr margin-right -10
+.box w 0 0 100 20
+.box b 0 0 52 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-right:-10px"></div></div>
+== width 52 right ltr margin-right 60
+.box w 0 0 100 20
+.box b 0 0 52 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-right:60px"></div></div>
+== width 60 right ltr margin-right -20
+.box w 0 0 100 30
+.box b 0 20 60 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:-20px"></div></div>
+== width 60 right ltr margin-right -10
+.box w 0 0 100 30
+.box b 0 20 60 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:-10px"></div></div>
+== width 60 right ltr margin-right 60
+.box w 0 0 100 30
+.box b 0 20 60 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:60px"></div></div>
+== width 40 right rtl margin-left -50
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-left:-50px"></div></div>
+== width 40 right rtl margin-left -1
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-left:-1px"></div></div>
+== width 40 right rtl margin-left 10
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-left:10px"></div></div>
+== width 40 right rtl margin-left 60
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-left:60px"></div></div>
+== width 52 right rtl margin-left -10
+.box w 0 0 100 20
+.box b 2 0 52 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:-10px"></div></div>
+== width 52 right rtl margin-left 50
+.box w 0 0 100 20
+.box b 2 0 52 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:50px"></div></div>
+== width 52 right rtl margin-left 60
+.box w 0 0 100 20
+.box b 2 0 52 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-left:60px"></div></div>
+== width 60 right rtl margin-left -10
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-10px"></div></div>
+== width 60 right rtl margin-left -1
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:-1px"></div></div>
+== width 60 right rtl margin-left 10
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:10px"></div></div>
+== width 60 right rtl margin-left 60
+.box w 0 0 100 30
+.box b 40 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-left:60px"></div></div>
+== width 40 right rtl margin-right -20
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-right:-20px"></div></div>
+== width 40 right rtl margin-right 0
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-right:0px"></div></div>
+== width 40 right rtl margin-right 40
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-right:40px"></div></div>
+== width 40 right rtl margin-right 46
+.box w 0 0 100 20
+.box b 14 0 40 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:40px;margin-right:46px"></div></div>
+== width 52 right rtl margin-right 60
+.box w 0 0 100 20
+.box b -12 0 52 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:52px;margin-right:60px"></div></div>
+== width 60 right rtl margin-right -50
+.box w 0 0 100 30
+.box b 90 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:-50px"></div></div>
+== width 60 right rtl margin-right 40
+.box w 0 0 100 30
+.box b 0 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:40px"></div></div>
+== width 60 right rtl margin-right 46
+.box w 0 0 100 30
+.box b -6 20 60 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60px;margin-right:46px"></div></div>
+== both 10 left ltr
+.box w 0 0 100 20
+.box b 46 0 44 12
+.text 47 1 20 10 | 47 11 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin:0 10px">xx xx</div></div>
+== margin-top 5 left ltr
+.box w 0 0 100 20
+.box b 46 5 54 12
+.text 47 6 20 10 | 77 6 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-top:5px">xx xx</div></div>
+== margin-top 25 left ltr
+.box w 0 0 100 37
+.box b 0 25 100 12
+.text 1 26 20 10 | 31 26 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-top:25px">xx xx</div></div>
+== margin-top -5 left ltr
+.box w 0 0 100 20
+.box b 46 -5 54 12
+.text 47 -4 20 10 | 77 -4 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="margin-top:-5px">xx xx</div></div>
+== relative left ltr
+.box w 0 0 100 20
+.box b 49 0 54 12
+.text 50 1 20 10 | 80 1 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="position:relative;left:3px">xx xx</div></div>
+== clear right left ltr
+.box w 0 0 100 20
+.box b 46 0 54 12
+.text 47 1 20 10 | 77 1 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="clear:right">xx xx</div></div>
+== padding 10% left ltr
+.box w 0 0 100 20
+.box b 46 0 54 12
+.text 57 1 20 10 | 57 11 20 10
+<div class=w dir=ltr><i class=fl></i><div class=b style="padding:0 10%">xx xx</div></div>
+== min-width 60 left rtl
+.box w 0 0 100 32
+.box b 0 20 100 12
+.text 49 21 20 10 | 79 21 20 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="min-width:60px">xx xx</div></div>
+== max-width 20 left rtl
+.box w 0 0 100 20
+.box b 78 0 22 12
+.text 79 1 20 10 | 79 11 20 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="max-width:20px">xx xx</div></div>
+== min-width 25 margin 40 left rtl
+.box w 0 0 100 32
+.box b 33 20 27 12
+.text 39 21 20 10 | 39 31 20 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="min-width:25px;margin:0 40px">xx xx</div></div>
+== margin-top 25 left rtl
+.box w 0 0 100 37
+.box b 0 25 100 12
+.text 49 26 20 10 | 79 26 20 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="margin-top:25px">xx xx</div></div>
+== tall wide left rtl
+.box w 0 0 100 72
+.box b 28 20 72 52
+.text 49 21 20 10 | 79 21 20 10
+<div class=w dir=rtl><i class=fl></i><div class=b style="height:50px;width:70px">xx xx</div></div>
+== both -10 right ltr
+.box w 0 0 100 20
+.box b 0 0 54 12
+.text 1 1 20 10 | 31 1 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin:0 -10px">xx xx</div></div>
+== auto right right ltr
+.box w 0 0 100 20
+.box b 0 0 22 12
+.text 1 1 20 10 | 1 11 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="width:20px;margin-right:auto">xx xx</div></div>
+== min-width 60 right ltr
+.box w 0 0 100 32
+.box b 0 20 100 12
+.text 1 21 20 10 | 31 21 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="min-width:60px">xx xx</div></div>
+== max-width 20 right ltr
+.box w 0 0 100 20
+.box b 0 0 22 12
+.text 1 1 20 10 | 1 11 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="max-width:20px">xx xx</div></div>
+== min-width 25 margin 40 right ltr
+.box w 0 0 100 32
+.box b 40 20 27 12
+.text 41 21 20 10 | 41 31 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="min-width:25px;margin:0 40px">xx xx</div></div>
+== margin-top 5 right ltr
+.box w 0 0 100 20
+.box b 0 5 54 12
+.text 1 6 20 10 | 31 6 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-top:5px">xx xx</div></div>
+== margin-top 25 right ltr
+.box w 0 0 100 37
+.box b 0 25 100 12
+.text 1 26 20 10 | 31 26 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="margin-top:25px">xx xx</div></div>
+== relative right ltr
+.box w 0 0 100 20
+.box b 3 0 54 12
+.text 4 1 20 10 | 34 1 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="position:relative;left:3px">xx xx</div></div>
+== padding 10% right ltr
+.box w 0 0 100 20
+.box b 0 0 54 12
+.text 11 1 20 10 | 11 11 20 10
+<div class=w dir=ltr><i class=fr></i><div class=b style="padding:0 10%">xx xx</div></div>
+== auto left 10 right right rtl
+.box w 0 0 100 20
+.box b 32 0 22 12
+.text 33 1 20 10 | 33 11 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="width:20px;margin:0 10px 0 auto">xx xx</div></div>
+== width 60% right rtl
+.box w 0 0 100 30
+.box b 40 20 60 10
+.text 49 21 20 10 | 79 21 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="box-sizing:border-box;width:60%">xx xx</div></div>
+== min-width 25 right rtl
+.box w 0 0 100 20
+.box b 0 0 54 12
+.text 3 1 20 10 | 33 1 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="min-width:25px">xx xx</div></div>
+== margin-top 5 wide right rtl
+.box w 0 0 100 32
+.box b 18 20 82 12
+.text 49 21 20 10 | 79 21 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="margin-top:5px;width:80px">xx xx</div></div>
+== relative right rtl
+.box w 0 0 100 20
+.box b 3 0 54 12
+.text 6 1 20 10 | 36 1 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="position:relative;left:3px">xx xx</div></div>
+== fit-content right rtl
+.box w 0 0 100 20
+.box b 2 0 52 12
+.text 3 1 20 10 | 33 1 20 10
+<div class=w dir=rtl><i class=fr></i><div class=b style="width:fit-content">xx xx</div></div>
+== left and right margins -7 ltr
+.box w 0 0 100 30
+.box b 30 0 30 12
+<div class=w dir=ltr><i class=fl style="width:30px"></i><i class=fr style="width:40px;height:30px"></i><div class=b style="margin:0 -7px"></div></div>
+== left and right width 20 auto ltr
+.box w 0 0 100 30
+.box b 34 0 22 12
+<div class=w dir=ltr><i class=fl style="width:30px"></i><i class=fr style="width:40px;height:30px"></i><div class=b style="width:20px;margin:0 auto"></div></div>

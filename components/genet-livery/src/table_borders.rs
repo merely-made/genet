@@ -7,7 +7,7 @@ use buckram::{
 };
 use livery::{
     ComputedValues,
-    values::{BorderStyle, ComputedColor, VerticalAlign},
+    values::{BorderStyle, ComputedColor, ContentPosition, VerticalAlign},
 };
 
 use crate::{box_tree::GeneratedBoxTree, layout::border_width_px, style::StylePlane};
@@ -213,6 +213,18 @@ fn table_border_order(
 }
 
 pub(crate) fn table_cell_alignment(computed: &ComputedValues) -> TableCellAlignment {
+    match computed.align_content.0.position {
+        ContentPosition::Normal => {},
+        ContentPosition::Baseline => return TableCellAlignment::Baseline,
+        ContentPosition::Center | ContentPosition::SpaceAround | ContentPosition::SpaceEvenly => {
+            return TableCellAlignment::Middle;
+        },
+        ContentPosition::End
+        | ContentPosition::FlowEnd
+        | ContentPosition::FlexEnd
+        | ContentPosition::LastBaseline => return TableCellAlignment::Bottom,
+        _ => return TableCellAlignment::Top,
+    }
     match computed.vertical_align {
         VerticalAlign::Top => TableCellAlignment::Top,
         VerticalAlign::Middle => TableCellAlignment::Middle,

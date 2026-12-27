@@ -1,0 +1,431 @@
+css: body { font: 10px/10px a }
+== intrinsic 004, width min-content
+.css td { padding: 1px }
+.box a 8 8 100 50
+.box b 8 58 100 50
+<div class=a style="height: 50px; width: min-content; aspect-ratio: 2/1"></div><div class=b style="height: min-content; width: 100px; aspect-ratio: 2/1"></div>
+== intrinsic 011, fit-content
+.css td { padding: 1px }
+.box a 8 8 100 50
+.box b 8 58 100 50
+<div class=a style="height: 50px; width: fit-content; aspect-ratio: 2/1"></div><div class=b style="height: fit-content; width: 100px; aspect-ratio: 2/1"></div>
+== max-content
+.css td { padding: 1px }
+.box a 8 8 100 50
+.box b 8 58 100 50
+<div class=a style="height: 50px; width: max-content; aspect-ratio: 2/1"></div><div class=b style="height: max-content; width: 100px; aspect-ratio: 2/1"></div>
+== intrinsic 014
+.css td { padding: 1px }
+.box a 8 8 100 100
+.box b 8 8 100 100
+<div class=a style="width: min-content"><div class=b style="width: min-content; height: 100px; aspect-ratio: 1/1"></div></div>
+== intrinsic 015
+.css td { padding: 1px }
+.box a 8 8 100 100
+.box b 8 8 100 100
+<div class=a style="width: max-content"><div class=b style="width: min-content; height: 100px; aspect-ratio: 1/1"></div></div>
+== block 021
+.css td { padding: 1px }
+.box a 8 8 100 100
+.box b 8 8 200 0
+<div class=a style="max-height: 100px; aspect-ratio: 1/1; width: max-content"><div class=b style="width: 200px"></div></div>
+== block 032
+.css td { padding: 1px }
+.box a 8 8 100 25
+.box b 8 33 100 25
+.box c 8 58 100 25
+.box d 8 83 100 25
+<div class=a style="aspect-ratio: 4/1; height: 300px; max-height: 25px"></div><div class=b style="aspect-ratio: 4/1; height: 10px; min-height: 25px"></div><div class=c style="aspect-ratio: 4/1; width: min-content; height: 300px; max-height: 25px"></div><div class=d style="aspect-ratio: 4/1; width: min-content; height: 10px; min-height: 25px"></div>
+== margin collapsing 002
+.css td { padding: 1px }
+.box a 8 30 100 25
+.box b 8 55 100 50
+.box c 8 55 100 0
+.box d 8 105 100 25
+.text 8 10 10 10
+<p>x</p><div class=a style="width: 100px; height: 25px; margin-bottom: -200px"></div><div class=b style="width: 100px; margin: 0px; aspect-ratio: 2/1"><div class=c style="width: 100px; margin-top: 50px; margin-bottom: 200px"></div></div><div class=d style="width: 100px; height: 25px"></div>
+== flex 008
+.css td { padding: 1px }
+.box f 8 8 100 100
+.box a 8 8 50 100
+.box b 58 8 50 100
+<div class=f style="display: flex; flex-direction: column; flex-wrap: wrap; width: 100px; aspect-ratio: 1/1"><div class=a style="width: 50px; height: 100px"></div><div class=b style="width: 50px; height: 100px"></div></div>
+== flex 032
+.css td { padding: 1px }
+.box f 8 8 100 100
+.box a 8 8 100 100
+.box b 8 8 100 100
+<div class=f style="display: flex; flex-direction: column; width: 100px"><div class=a style="aspect-ratio: 1/1"><div class=b style="height: 100%"></div></div></div>
+== flex 033
+.css td { padding: 1px }
+.box f 8 8 784 100
+.box a 8 8 100 100
+.box b 8 8 100 100
+<div class=f style="display: flex; flex-direction: column"><div class=a style="aspect-ratio: 1/1; width: 100px"><div class=b style="height: 100%"></div></div></div>
+== grid 017
+.css td { padding: 1px }
+.css .i { aspect-ratio: 2/1; writing-mode: vertical-lr }
+.box g 8 8 100 100
+.box a 8 8 100 50
+.box b 8 58 100 50
+<div class=g style="display: grid; grid-template-columns: auto; width: min-content"><div class="i a" style="width: 100px; height: min-content"></div><div class="i b" style="width: 100px; height: 1%; min-height: min-content"></div></div>
+== border-box and max-content 002
+.css td { padding: 1px }
+.box w 8 8 502 502
+.box i 9 9 500 500
+<div class=w style="border: 1px solid; width: max-content"><div class=i style="max-width: max-content; height: 500px; aspect-ratio: 1; padding: 10px 20px; box-sizing: border-box"></div></div>
+== border-box and max-content, no maximum
+.css td { padding: 1px }
+.box w 8 8 502 502
+.box i 9 9 500 500
+<div class=w style="border: 1px solid; width: max-content"><div class=i style="height: 500px; aspect-ratio: 1; padding: 10px 20px; box-sizing: border-box"></div></div>
+== border-box and max-content, maximum min-content
+.css td { padding: 1px }
+.box w 8 8 502 502
+.box i 9 9 500 500
+<div class=w style="border: 1px solid; width: max-content"><div class=i style="max-width: min-content; height: 500px; aspect-ratio: 1; padding: 10px 20px; box-sizing: border-box"></div></div>
+== border-box and max-content, maximum fit-content
+.css td { padding: 1px }
+.box w 8 8 502 502
+.box i 9 9 500 500
+<div class=w style="border: 1px solid; width: max-content"><div class=i style="max-width: fit-content; height: 500px; aspect-ratio: 1; padding: 10px 20px; box-sizing: border-box"></div></div>
+== table child
+.css td { padding: 1px }
+.css html { height: 100%; width: 100% } body { box-sizing: border-box; display: table; margin: 0 auto; width: 100%; height: 100% } .c { box-sizing: border-box; display: table-row; width: 100%; height: 100% } .w { box-sizing: border-box; width: 100%; height: 100%; padding-top: 100px }
+.box html 0 0 800 600
+.box body 0 0 800 600
+.box c 0 0 800 600
+.box w 0 0 800 600
+.text 0 100 70 10
+<div class=c><div class=w>wrapped</div></div>
+== replaced 029
+.css td { padding: 1px }
+.box a 8 8 100 102
+.box c 8 8 100 100
+<div class=a style="inline-size: min-content"><canvas class=c width=100 height=100 style="writing-mode: vertical-rl; block-size: 100%"></canvas></div>
+== table beside float
+.css td { padding: 1px }
+.box c 8 8 100 100
+.box f 58 8 50 100
+.box t 8 8 50 100
+<div class=c style="width: 100px"><div class=f style="float: right; width: 50px; height: 100px"></div><div class=t style="display: table; max-width: 50%; height: 100px"><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div><div style="float: left; width: 20px; height: 10px"></div></div></div>
+== contribution 001 b
+.css td { padding: 1px }
+.box t 8 8 120 100
+.box f 8 8 100 100
+.box o 108 8 20 100
+<div class=t style="width: max-content"><div class=f style="float: left; width: 100px; height: 100px"></div><div class=o style="overflow: hidden; width: stretch; height: 100px"><div style="width: 20px"></div></div></div>
+== contribution 001 float stretch
+.css td { padding: 1px }
+.box t 8 8 120 0
+.box f 8 8 100 100
+.box o 8 108 120 20
+<div class=t style="width: max-content"><div class=f style="float: left; width: 100px; height: 100px"></div><div class=o style="float: left; width: stretch"><div style="width: 20px; height: 20px"></div></div></div>
+== flex line 004 a
+.css td { padding: 1px }
+.css .f { display: flex; flex-direction: column; max-width: 100px; width: min-content; height: 100px; border: solid; flex-wrap: wrap; align-content: start; font: 20px/1 a } .f > div { border: 3px solid } .s { width: -moz-available; width: -webkit-fill-available; width: stretch }
+.box f 8 8 32 106
+.box a 11 11 26 81
+.box b 37 11 26 81
+.text 14 14 20 20
+.text 40 14 20 20
+<div class=f><div class="s a" style="height: 75px">a</div><div class="s b" style="height: 75px">b</div></div>
+== flex line 004 b
+.css td { padding: 1px }
+.css .f { display: flex; flex-direction: column; max-width: 100px; width: min-content; height: 100px; border: solid; flex-wrap: wrap; align-content: start; font: 20px/1 a } .f > div { border: 3px solid } .s { width: -moz-available; width: -webkit-fill-available; width: stretch }
+.box f 8 8 106 106
+.box a 11 11 156 81
+.box b 167 11 100 81
+.box c 11 92 156 6
+.text 14 14 20 20
+.text 170 14 20 20
+<div class=f><div class="s a" style="height: 75px">c</div><div class=c style="width: 150px"></div><div class="s b" style="height: 75px">d</div></div>
+== transferred minimum, no keyword
+.css td { padding: 1px }
+.css .a { float: left } .b { aspect-ratio: 1; min-height: 200px } .c { width: 50px; height: 1px }
+.box a 8 8 50 200
+.box b 8 8 50 200
+<div class=a><div class=b style="max-width: 50px"><div class=c></div></div></div>
+== transferred minimum, max-content
+.css td { padding: 1px }
+.css .a { float: left } .b { aspect-ratio: 1; min-height: 200px } .c { width: 50px; height: 1px }
+.box a 8 8 200 200
+.box b 8 8 200 200
+<div class=a><div class=b style="max-width: max-content"><div class=c></div></div></div>
+== transferred minimum, min-content
+.css td { padding: 1px }
+.css .a { float: left } .b { aspect-ratio: 1; min-height: 200px } .c { width: 50px; height: 1px }
+.box a 8 8 200 200
+.box b 8 8 200 200
+<div class=a><div class=b style="max-width: min-content"><div class=c></div></div></div>
+== canvas 042 1
+.css td { padding: 1px }
+.css canvas { box-sizing: border-box; aspect-ratio: 1; width: auto; height: auto }
+.box c 8 8 50 50
+<canvas class=c width=100 height=50 style="max-width: 50px; max-height: 70px; padding-top: 50px"></canvas>
+== canvas 042 2
+.css td { padding: 1px }
+.css canvas { box-sizing: border-box; aspect-ratio: 1; width: auto; height: auto }
+.box c 8 8 50 50
+<canvas class=c width=50 height=100 style="max-width: 70px; max-height: 50px; padding-left: 50px"></canvas>
+== canvas 042 3
+.css td { padding: 1px }
+.css canvas { box-sizing: border-box; aspect-ratio: 1; width: auto; height: auto }
+.box c 8 8 175 175
+<canvas class=c width=50 height=100 style="min-width: 150px; min-height: 175px; padding-left: 50px"></canvas>
+== canvas 042 4
+.css td { padding: 1px }
+.css canvas { box-sizing: border-box; aspect-ratio: 1; width: auto; height: auto }
+.box c 8 8 175 175
+<canvas class=c width=100 height=50 style="min-width: 175px; min-height: 150px; padding-top: 50px"></canvas>
+== positioned, ratio, content higher
+.css td { padding: 1px }
+.box c 8 8 160 120
+.box a 8 8 160 120
+<div class=c style="position: relative; display: inline-block; width: 160px; height: 120px"><div class=a style="position: absolute; top: 0; left: 0; width: 160px; aspect-ratio: 16 / 9"><div style="height: 120px"></div></div></div>
+== positioned, ratio, content higher, min-content
+.css td { padding: 1px }
+.box c 8 8 160 120
+.box a 8 8 160 120
+<div class=c style="position: relative; display: inline-block; width: 160px; height: 120px"><div class=a style="position: absolute; top: 0; left: 0; width: 160px; height: min-content; aspect-ratio: 16 / 9"><div style="height: 120px"></div></div></div>
+== positioned, ratio, min-content
+.css td { padding: 1px }
+.box c 8 8 160 120
+.box a 8 8 160 90
+<div class=c style="position: relative; display: inline-block; width: 160px; height: 120px"><div class=a style="position: absolute; top: 0; left: 0; width: 160px; height: min-content; aspect-ratio: 16 / 9"><div style="height: 20px"></div></div></div>
+== positioned, ratio, fit-content, bottom
+.css td { padding: 1px }
+.box c 8 8 160 120
+.box a 8 8 160 90
+<div class=c style="position: relative; display: inline-block; width: 160px; height: 120px"><div class=a style="position: absolute; top: 0; left: 0; bottom: -90px; width: 160px; height: fit-content; aspect-ratio: 16 / 9"><div style="height: 20px"></div></div></div>
+== height 5
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 30 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== height 5, min-width 0
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="height: 5px; min-width: 0">xxx xx</div><div class=b>x</div></div>
+== height 5, overflow hidden
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="height: 5px; overflow: hidden">xxx xx</div><div class=b>x</div></div>
+== height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 30
+.box a 8 8 30 30
+.box b 58 8 100 30
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== height 5, padding
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 11
+.box a 8 8 36 11
+.box b 58 8 100 11
+.text 11 11 30 10 | 11 21 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="height: 5px; padding: 3px">xxx xx</div><div class=b>x</div></div>
+== height 5, auto columns
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 40 10
+.box a 8 8 30 5
+.box b 38 8 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 38 8 10 10
+<div class=g style="grid-template-columns: auto auto; width: max-content"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== height 5, auto columns, justify start
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 40 10
+.box a 8 8 30 5
+.box b 38 8 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 38 8 10 10
+<div class=g style="grid-template-columns: auto auto; width: max-content; justify-items: start"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== height 5, justify start
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 30 5
+.box b 58 8 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g style="justify-items: start"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== height 5, justify stretch
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 50 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g style="justify-items: stretch"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== width 5
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 20
+.box a 8 8 5 20
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="width: 5px">xxx xx</div><div class=b>x</div></div>
+== width 5, min-height 0
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="width: 5px; min-height: 0">xxx xx</div><div class=b>x</div></div>
+== width 5, max-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="width: 5px; max-height: min-content">xxx xx</div><div class=b>x</div></div>
+== automatic
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 100
+.box a 8 8 50 100
+.box b 58 8 100 100
+.text 8 8 30 10 | 8 18 20 10 | 8 28 30 10 | 8 38 20 10 | 8 48 30 10 | 8 58 20 10 | 8 68 30 10 | 8 78 20 10 | 8 88 30 10 | 8 98 20 10
+.text 58 8 10 10
+<div class=g><div class="r a">xxx xx xxx xx xxx xx xxx xx xxx xx</div><div class=b>x</div></div>
+== automatic, align stretch, high neighbour
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 50
+.box a 8 8 50 50
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g style="align-items: stretch"><div class="r a">xxx xx</div><div class=b style="height: 20px">x</div></div>
+== align stretch, justify normal, high neighbour
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 50
+.box a 8 8 50 50
+.box b 58 8 100 20
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="align-self: stretch">xxx xx</div><div class=b style="height: 20px">x</div></div>
+== max-height 5
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="max-height: 5px">xxx xx</div><div class=b>x</div></div>
+== max-height 5, justify start
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 5 5
+.box b 58 8 100 10
+.text 8 8 30 10 | 8 18 20 10
+.text 58 8 10 10
+<div class=g><div class="r a" style="max-height: 5px; justify-self: start">xxx xx</div><div class=b>x</div></div>
+== float height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box a 8 8 30 30
+.text 8 8 30 10 | 8 18 20 10
+<div class="r a" style="float: left; height: 5px; min-height: min-content">xxx xx</div>
+== float height 5
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box a 8 8 30 5
+.text 8 8 30 10 | 8 18 20 10
+<div class="r a" style="float: left; height: 5px">xxx xx</div>
+== flex row, height 5
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 10
+.box a 8 8 30 5
+.box b 38 8 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 38 8 10 10
+<div class=g style="display: flex"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== flex row, height 5, min-height min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 30
+.box a 8 8 30 30
+.box b 38 8 10 30
+.text 8 8 30 10 | 8 18 20 10
+.text 38 8 10 10
+<div class=g style="display: flex"><div class="r a" style="height: 5px; min-height: min-content">xxx xx</div><div class=b>x</div></div>
+== flex column, height 5, start
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 15
+.box a 8 8 30 5
+.box b 8 13 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 8 13 10 10
+<div class=g style="display: flex; flex-direction: column; align-items: start"><div class="r a" style="height: 5px">xxx xx</div><div class=b>x</div></div>
+== flex column, height 5, width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 15
+.box a 8 8 30 5
+.box b 8 13 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 8 13 10 10
+<div class=g style="display: flex; flex-direction: column; align-items: start"><div class="r a" style="height: 5px; width: min-content">xxx xx</div><div class=b>x</div></div>
+== flex column, height 40, width min-content
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 50
+.box a 8 8 40 40
+.box b 8 48 10 10
+.text 8 8 30 10 | 8 18 20 10
+.text 8 48 10 10
+<div class=g style="display: flex; flex-direction: column; align-items: start"><div class="r a" style="height: 40px; width: min-content">xxx xx</div><div class=b>x</div></div>
+== flex row, percentage child in a ratio item
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 40
+.box a 8 8 40 40
+.box c 8 8 40 20
+<div class=g style="display: flex; align-items: start"><div class="r a" style="width: 40px"><div class=c style="height: 50%"></div></div></div>
+== flex row, percentage child in a growing ratio item
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 200
+.box a 8 8 200 200
+.box c 8 8 200 100
+<div class=g style="display: flex; align-items: start"><div class="r a" style="flex: 1"><div class=c style="height: 50%"></div></div></div>
+== flex column, percentage child in a stretched ratio item, min-height on the container
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 200 300
+.box a 8 8 200 300
+.box c 8 8 200 150
+<div class=g style="display: flex; flex-direction: column; min-height: 300px"><div class="r a" style="flex-grow: 1"><div class=c style="height: 50%"></div></div></div>
+== flex column wraps, ratio, tall item
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 100 150
+.box a 8 8 50 150
+.box b 58 8 50 60
+<div class=g style="display: flex; flex-direction: column; flex-wrap: wrap; width: 100px; aspect-ratio: 1"><div class=a style="width: 50px; height: 150px"></div><div class=b style="width: 50px; height: 60px"></div></div>
+== flex column wraps, ratio, three items
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 100 100
+.box a 8 8 20 50
+.box b 8 58 20 50
+.box c 58 8 20 50
+<div class=g style="display: flex; flex-direction: column; flex-wrap: wrap; width: 100px; aspect-ratio: 1"><div class=a style="width: 20px; height: 50px"></div><div class=b style="width: 20px; height: 50px"></div><div class=c style="width: 20px; height: 50px"></div></div>
+== flex column wraps, min-content width
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 40 60
+.box a 8 8 20 50
+.box b 28 8 30 50
+.box c 73 8 10 50
+<div class=g style="display: flex; flex-direction: column; flex-wrap: wrap; width: min-content; height: 60px; margin-bottom: 5px"><div class=a style="width: 20px; height: 50px"></div><div class=b style="width: 30px; height: 50px"></div><div class=c style="width: 10px; height: 50px; margin: 0 15px"></div></div>
+== flex column wraps, float
+.css .g { display: grid; grid-template-columns: 50px 100px; width: 200px } .r { aspect-ratio: 1 }
+.box g 8 8 90 60
+.box a 8 8 20 50
+.box b 28 8 30 50
+.box c 73 8 10 50
+<div class=g style="display: flex; flex-direction: column; flex-wrap: wrap; float: left; width: auto; height: 60px"><div class=a style="width: 20px; height: 50px"></div><div class=b style="width: 30px; height: 50px"></div><div class=c style="width: 10px; height: 50px; margin: 0 15px"></div></div>

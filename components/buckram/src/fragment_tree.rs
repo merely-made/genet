@@ -133,12 +133,20 @@ impl Fragment {
         }
     }
 
-    pub fn from_physical_with_logical(
-        box_id: BoxId,
-        physical_rect: PhysicalRect,
-        logical_rect: LogicalRect,
-        flow: FlowAxes,
-    ) -> Self {
+    pub fn from_physical(box_id: BoxId, physical_rect: PhysicalRect, flow: FlowAxes) -> Self {
+        if flow.is_horizontal() {
+            return Self::from_horizontal_physical(box_id, physical_rect);
+        }
+        let size = flow.logical_size(PhysicalSize {
+            width: physical_rect.width,
+            height: physical_rect.height,
+        });
+        let logical_rect = LogicalRect {
+            inline_start: 0.0,
+            block_start: 0.0,
+            inline_size: size.inline,
+            block_size: size.block,
+        };
         Self {
             id: FragmentId(u32::MAX),
             box_id,
@@ -250,13 +258,16 @@ impl Fragment {
     }
 
     fn translate(&mut self, offset: PhysicalOffset) {
-        let logical = self.flow.logical_offset(offset);
-        self.logical_rect.inline_start += logical.inline;
-        self.logical_rect.block_start += logical.block;
-        self.own_overflow.inline_start += logical.inline;
-        self.own_overflow.block_start += logical.block;
-        self.overflow.inline_start += logical.inline;
-        self.overflow.block_start += logical.block;
+        if self.logical_is_physical() {
+            for rect in [
+                &mut self.logical_rect,
+                &mut self.own_overflow,
+                &mut self.overflow,
+            ] {
+                rect.inline_start += offset.x;
+                rect.block_start += offset.y;
+            }
+        }
         self.physical_rect.x += offset.x;
         self.physical_rect.y += offset.y;
     }
@@ -697,11 +708,15 @@ impl FragmentTree {
         collected
     }
 
+    pub fn has_children(&self, id: FragmentId) -> bool {
+        self.children.contains_key(&id)
+    }
+
     pub fn resize_leaf(&mut self, id: FragmentId, size: PhysicalSize) -> bool {
         let Some(slot) = self.slots.get(&id).copied() else {
             return false;
         };
-        if self.children.contains_key(&id) {
+        if self.has_children(id) {
             return false;
         }
         let fragment = &mut self.fragments[slot];
@@ -960,8 +975,15 @@ impl FragmentTree {
 
         let current_children = self.structural_children(current);
         let previous_children = previous.structural_children(prior);
+        let mut free = 0;
         for current_child in current_children {
-            let candidate = previous_children.iter().copied().find(|candidate| {
+            while previous_children
+                .get(free)
+                .is_some_and(|child| consumed.contains(child))
+            {
+                free += 1;
+            }
+            let candidate = previous_children[free..].iter().copied().find(|candidate| {
                 !consumed.contains(candidate)
                     && same_fragment_context(
                         self.get(current_child).expect("a child fragment is live"),

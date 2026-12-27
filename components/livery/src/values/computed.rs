@@ -317,13 +317,7 @@ impl ResolveViewport for Size {
     const RESOLVES_RELATIVE: bool = true;
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        match *self {
-            Self::FitContent(value) => {
-                Self::FitContent(value.resolve_relative(environment).not_negative())
-            },
-            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
-            value => value,
-        }
+        self.resolve_relative(environment)
     }
 }
 
@@ -331,7 +325,10 @@ impl ResolveViewport for FlexBasis {
     const RESOLVES_RELATIVE: bool = true;
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        self.resolve_relative(environment)
+        match self {
+            Self::Width(size) => Self::Width(size.resolve_relative(environment)),
+            Self::Content => Self::Content,
+        }
     }
 }
 

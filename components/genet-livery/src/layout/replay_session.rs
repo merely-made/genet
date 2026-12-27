@@ -22,7 +22,7 @@ pub(in crate::layout) struct AloneCommit<Id> {
     replay: ReplayPlane,
     region: HashSet<BoxId>,
     region_nodes: HashSet<Id>,
-    moved: HashMap<Id, (f32, f32)>,
+    moved: MovedText<Id>,
     order: Option<Vec<Id>>,
 }
 
@@ -341,11 +341,10 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             self.viewport,
             LayoutResult::new(self.buckram.take_box_tree(), pass.fragments),
             Some(pass.text_frame),
-            self.block_algorithms,
             TablePaintPlane::default(),
             TableShadowLedger::default(),
         );
-        local.prepare_atomic_inline_text(dom, styles, text, Some(&region_nodes));
+        local.prepare_text_controls(dom, styles, text, dom.document(), Some(&region_nodes));
         self.buckram.replace_box_tree(local.buckram.take_box_tree());
         let text = local.text_frame.take().unwrap_or_default();
         let same_sources = self
@@ -388,12 +387,8 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     }
 
     /// The nodes of reused subtrees that ended up elsewhere, and how far away.
-    fn moved_text(
-        &self,
-        boxes: &buckram::CssBoxTree<Id>,
-        pass: &InlinePass<Id>,
-    ) -> HashMap<Id, (f32, f32)> {
-        let mut moved = HashMap::new();
+    fn moved_text(&self, boxes: &buckram::CssBoxTree<Id>, pass: &InlinePass<Id>) -> MovedText<Id> {
+        let mut moved = MovedText::default();
         for reused in &pass.reused {
             let offset = reused.moved(&pass.fragments);
             if offset.x == 0.0 && offset.y == 0.0 {
@@ -460,20 +455,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             {
                 return Ok(None);
             }
-            let atomic = phase!(
-                "atomics",
-                layout_atomic_subtrees(
-                    dom,
-                    styles,
-                    boxes,
-                    self.viewport.0,
-                    self.viewport.1,
-                    &AtomicPass::Contribution,
-                    text,
-                    images,
-                    Some(reuse.region()),
-                )
-            )?;
             let pass = phase!(
                 "pass",
                 format_inline_groups(
@@ -482,16 +463,13 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                     boxes,
                     self.viewport,
                     text,
-                    &atomic,
                     images,
                     Some(&reuse),
                 )
             )?;
             if let Some(pass) = pass {
-                let bases =
-                    basis_sensitive_roots(styles, boxes, &pass.fragments, &atomic, self.viewport);
                 let (_, region) = reuse.finish();
-                return Ok(bases.is_empty().then_some((pass, region)));
+                return Ok(Some((pass, region)));
             }
             let (missed, _) = reuse.finish();
             if missed
@@ -540,11 +518,10 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             self.viewport,
             LayoutResult::new(boxes.into_tree(), pass.fragments),
             Some(pass.text_frame),
-            self.block_algorithms,
             std::mem::take(&mut self.table_paint),
             std::mem::take(&mut self.table_shadow),
         );
-        next.prepare_atomic_inline_text(dom, styles, text, Some(&region_nodes));
+        next.prepare_text_controls(dom, styles, text, dom.document(), Some(&region_nodes));
         let fresh = next.text_frame.take().unwrap_or_default();
         let mut frame = self.text_frame.take().unwrap_or_default();
         let same_sources = phase!("  text", frame.replace_and_move(&replaced, &moved, &fresh));

@@ -1,10 +1,10 @@
 use buckram::{
     BlockSizeValue, BlockStyle, CollapsedTracks, ContainingBlock, DisplayOutside, FloatSide,
-    FlowLength, FlowLengthAuto, InternalTableRole, PerAxis, TableAxisStyle, TableCellStyle,
-    TableStyles, TableTrack, TableTrackGroup,
+    FlowLength, FlowLengthAuto, InternalTableRole, LinePair, LogicalAxis, PerAxis, TableAxisStyle,
+    TableCellAlignment, TableCellStyle, TableStyles, TableTrack, TableTrackGroup,
 };
 use livery::values::{
-    FlexDirection as CssFlexDirection, TableLayout as CssTableLayout, Visibility,
+    FlexDirection as CssFlexDirection, OverflowPosition, TableLayout as CssTableLayout, Visibility,
 };
 
 use super::*;
@@ -25,10 +25,12 @@ where
     let em = pending.font_size;
     let table = table_block_style(boxes, styles, pending, flow);
     let margin = flow.logical_sides(table.margin);
-    let margin = [margin.inline_start, margin.inline_end].map(|side| match side {
-        FlowLengthAuto::Auto => FlowLength::ZERO,
-        FlowLengthAuto::Value(value) => value,
-    });
+    let margins = |start, end| {
+        LinePair::new(start, end).map(|side| match side {
+            FlowLengthAuto::Auto => FlowLength::ZERO,
+            FlowLengthAuto::Value(value) => value,
+        })
+    };
     let spacing = |length: Length| match computed.border_collapse {
         BorderCollapse::Collapse => 0.0,
         BorderCollapse::Separate => length.unit.to_px(length.value, em, LIVE_ROOT_FONT_SIZE),
@@ -57,15 +59,16 @@ where
     };
     let has_height = |computed: &ComputedValues, basis: Option<f32>| match computed.height {
         CssSize::Value(height) => basis.is_some() || !height.has_percentage(),
+        CssSize::Stretch => basis.is_some(),
         _ => false,
     };
     let table_has_height = has_height(computed, pending.containing_height);
     TableStyles {
         table: TableAxisStyle::of(&table, flow),
-        inline_margins: FlowLength {
-            px: margin[0].px + margin[1].px,
-            percentage: margin[0].percentage + margin[1].percentage,
-        },
+        margins: PerAxis::new(
+            margins(margin.inline_start, margin.inline_end),
+            margins(margin.block_start, margin.block_end),
+        ),
         spacing: PerAxis::new(
             spacing(computed.border_spacing.horizontal),
             spacing(computed.border_spacing.vertical),
@@ -86,7 +89,14 @@ where
                     sizes: node
                         .map(|node| TableAxisStyle::of(&tree.block_style(node), flow))
                         .unwrap_or_default(),
-                    alignment: computed.map(table_cell_alignment).unwrap_or_default(),
+                    alignment: if node.is_some_and(|node| is_turned(&tree.block_style(node))) {
+                        TableCellAlignment::Top
+                    } else {
+                        computed.map(table_cell_alignment).unwrap_or_default()
+                    },
+                    is_unsafe: computed.is_some_and(|computed| {
+                        computed.align_content.0.overflow == Some(OverflowPosition::Unsafe)
+                    }),
                     contents_follow_height: (table_has_height
                         || computed.is_some_and(|computed| has_height(computed, None)))
                         && has_percentage_heights(boxes, styles, cell.source),

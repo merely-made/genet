@@ -1,6 +1,4 @@
-use genet_livery::{
-    BlockAlgorithmCounts, Device, InteractionStates, StyleSet, layout, resolve_styles,
-};
+use genet_livery::{Device, InteractionStates, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
@@ -18,7 +16,7 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-fn census_and_rects(html: &str, ids: &[&str]) -> (BlockAlgorithmCounts, Vec<(f32, f32, f32, f32)>) {
+fn rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
     let document = StaticDocument::parse(html);
     let styles = resolve_styles(
         &document,
@@ -27,8 +25,7 @@ fn census_and_rects(html: &str, ids: &[&str]) -> (BlockAlgorithmCounts, Vec<(f32
         &InteractionStates::default(),
     );
     let fragments = layout(&document, &styles, 800.0, 600.0).expect("layout");
-    let rects = ids
-        .iter()
+    ids.iter()
         .map(|name| {
             let id = find(&document, document.document(), name).expect(name);
             let rect = fragments
@@ -37,20 +34,11 @@ fn census_and_rects(html: &str, ids: &[&str]) -> (BlockAlgorithmCounts, Vec<(f32
                 .unwrap_or_else(|| panic!("{name} has a fragment"));
             (rect.x, rect.y, rect.width, rect.height)
         })
-        .collect();
-    (fragments.block_algorithm_counts(), rects)
-}
-
-fn assert_no_css_facing_taffy(census: BlockAlgorithmCounts) {
-    assert_eq!(census.css_facing_taffy(), 0, "{census:?}");
-    assert_eq!(
-        census.taffy, census.backend_sizing,
-        "every remaining Taffy block is scratch measurement {census:?}"
-    );
+        .collect()
 }
 
 #[test]
-fn a_table_under_nested_blocks_keeps_every_block_ancestor_on_buckram() {
+fn a_table_under_nested_blocks_starts_at_their_top() {
     let html = "<html><body style=\"margin:0\">\
         <div id=\"outer\"><div id=\"inner\">\
           <table id=\"table\" style=\"border-collapse:collapse\"><tbody>\
@@ -58,9 +46,7 @@ fn a_table_under_nested_blocks_keeps_every_block_ancestor_on_buckram() {
           </tbody></table>\
         </div><div id=\"after\" style=\"height:10px\"></div></div>\
         </body></html>";
-    let (census, got) = census_and_rects(html, &["outer", "inner", "table", "after"]);
-    assert_no_css_facing_taffy(census);
-    assert!(census.buckram >= 4, "{census:?}");
+    let got = rects(html, &["outer", "inner", "table", "after"]);
     let (_outer, inner, table, after) = (got[0], got[1], got[2], got[3]);
     assert_eq!(
         table.1, inner.1,
@@ -82,8 +68,7 @@ fn an_auto_margin_table_is_centered_by_its_grid_width() {
             <tr><td style=\"padding:0\"><div style=\"width:100px; height:20px\"></div></td></tr>\
           </tbody></table>\
         </div></body></html>";
-    let (census, got) = census_and_rects(html, &["host", "table"]);
-    assert_no_css_facing_taffy(census);
+    let got = rects(html, &["host", "table"]);
     let (host, table) = (got[0], got[1]);
     assert_eq!(
         table.2, 100.0,
@@ -103,15 +88,14 @@ fn a_caption_is_as_wide_as_the_table_wrapper() {
           <caption id=\"caption\" style=\"margin:0; padding:0; text-align:left\">c</caption>\
           <tbody><tr><td style=\"padding:0\"><div style=\"width:100px; height:20px\"></div></td></tr></tbody>\
         </table></body></html>";
-    let (census, got) = census_and_rects(html, &["table", "caption"]);
-    assert_no_css_facing_taffy(census);
+    let got = rects(html, &["table", "caption"]);
     let (table, caption) = (got[0], got[1]);
     assert_eq!(table.2, 100.0, "{table:?}");
     assert_eq!(caption.2, 100.0, "{caption:?}");
 }
 
 #[test]
-fn a_deferred_flow_root_does_not_defer_its_block_ancestors() {
+fn the_margins_of_a_flow_root_collapse_with_its_siblings() {
     let html = "<html><body style=\"margin:0\">\
         <div id=\"before\" style=\"height:40px; margin-bottom:30px\"></div>\
         <div id=\"root\" style=\"display:flow-root; margin-top:10px; margin-bottom:20px\">\
@@ -119,11 +103,7 @@ fn a_deferred_flow_root_does_not_defer_its_block_ancestors() {
         </div>\
         <div id=\"after\" style=\"height:10px\"></div>\
         </body></html>";
-    let (census, got) = census_and_rects(html, &["before", "root", "after"]);
-    assert!(
-        census.buckram >= 2,
-        "html and body stay on Buckram {census:?}"
-    );
+    let got = rects(html, &["before", "root", "after"]);
     let (before, root, after) = (got[0], got[1], got[2]);
     assert_eq!(before.1, 0.0, "{before:?}");
     assert_eq!(root.1, 70.0, "40px + max(30px, 10px) {root:?}");

@@ -7,19 +7,16 @@ use std::{
 
 use buckram::{
     AlgorithmAvailableSpace, AlgorithmKind, AlgorithmNodeId, AlgorithmSize, AlgorithmTree,
-    AnonymousBoxKind,
-    Baselines, BlockBoxSizing, BlockCornerRadii, BlockCornerRadius, BlockDeferral, BlockDimensions,
-    BlockPosition as BuckramBlockPosition, BlockSizeValue, BlockStyle, BoxGeneration, BoxId,
-    BoxOrigin, ClearSide, CollapsedBorderGeometry, ContainingBlock, CssBox, DisplayInside,
-    DisplayOutside, DisplayRole,
-    FloatContextProvenance, FloatLineConstraints, FloatReferenceBox, FloatSide, FlowAxes,
-    FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment, FragmentId, FragmentTree,
-    InternalTableRole, IntrinsicSizeCache, IntrinsicSizeKind,
-    IntrinsicSizeQuery, IntrinsicSizes, LayoutResult, LinePair, LogicalAxis, LogicalRect,
-    OverconstrainedInlineAlignment, PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides,
-    PhysicalSize, PositioningScheme, StaticPosition, StaticPositionSource, TableCellInput,
-    TableCellOutput, TableCellRequest, TableFragmentRole, TableFragments, TableGrid,
-    TableGridInputs, TableGridLines, TableRowSpan, TableTrackInput,
+    AnonymousBoxKind, Baselines, BlockBoxSizing, BlockCornerRadii, BlockCornerRadius,
+    BlockDimensions, BlockPosition as BuckramBlockPosition, BlockSizeValue, BlockStyle,
+    BoxGeneration, BoxId, BoxOrigin, BoxRatio, ClearSide, CollapsedBorderGeometry, ContainingBlock,
+    CssBox, DisplayInside, DisplayOutside, FloatLineConstraints, FloatReferenceBox, FloatSide,
+    FlowAxes, FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment,
+    FragmentId, FragmentTree, InternalTableRole, IntrinsicSizeKind, IntrinsicSizes, LayoutResult,
+    LinePair, LogicalRect, OverconstrainedInlineAlignment, PerAxis, PhysicalOffset, PhysicalRect,
+    PhysicalSide, PhysicalSides, PhysicalSize, PositioningScheme, StaticEdge, StaticPosition,
+    StaticPositionSource, TableCellInput, TableCellOutput, TableCellRequest, TableFragmentRole,
+    TableFragments, TableGrid, TableGridInputs, TableGridLines, TableRowSpan, TableTrackInput,
     resolve_collapsed_border_geometry,
 };
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -27,14 +24,13 @@ use livery::{
     ComputedValues,
     media::{Device, ViewportSizes},
     values::{
-        BorderCollapse, BorderStyle, BorderWidth,
-        BoxSizing as CssBoxSizing, CaptionSide, Clear as CssClear, ColumnCount, ColumnFill,
-        ColumnWidth, ComputedColor, ContainerType, Display as CssDisplay,
-        FlexBasis as CssFlexBasis, FlexDirection as CssFlexDirection, Float as CssFloat, FontSize,
-        Gap as CssGap, Inset, Length,
-        LengthPercentage as CssLengthPercentage, LineHeight, Margin, Overflow as CssOverflow,
-        Position as CssPosition, Radius, SelfPosition, ShapeOutside as CssShapeOutside,
-        Size as CssSize, VerticalAlign, WhiteSpaceCollapse,
+        BorderCollapse, BorderStyle, BorderWidth, BoxSizing as CssBoxSizing, CaptionSide,
+        Clear as CssClear, ColumnCount, ColumnFill, ColumnWidth, ComputedColor, ContainerType,
+        ContentPosition, Display as CssDisplay, FlexBasis as CssFlexBasis,
+        FlexDirection as CssFlexDirection, Float as CssFloat, FontSize, Gap as CssGap, Inset,
+        Length, LengthPercentage as CssLengthPercentage, LineHeight, Margin,
+        Overflow as CssOverflow, Position as CssPosition, Radius, SelfPosition,
+        ShapeOutside as CssShapeOutside, Size as CssSize, VerticalAlign, WhiteSpaceCollapse,
     },
 };
 use taffy::{
@@ -42,7 +38,7 @@ use taffy::{
     prelude::{Dimension, LengthPercentage, LengthPercentageAuto},
     style::{
         BoxSizing, Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis,
-        FlexDirection, Float as TaffyFloat, Overflow, Position, Style,
+        FlexDirection, Overflow, Position, Style,
     },
 };
 
@@ -54,22 +50,25 @@ use crate::{
     table_shadow::{
         LIVE_ROOT_FONT_SIZE, PendingTable, TableShadowLedger, verify_assigned_columns,
     },
-    table_wrapper::{grid_style, wrapper_style},
-    text::{InlineLayout, InlineRequest, TextFrame},
+    table_wrapper::{
+        anonymous_table_style, grid_style, wrapped_table_grid, wrapped_table_style, wrapper_style,
+    },
+    text::{InlineLayout, InlineRequest, MovedText, TextFrame},
 };
 
 mod alignment;
-mod atomic_basis;
 mod build_block;
 mod build_inline;
 mod containers;
+mod containment;
 mod controls;
-mod empty_inlines;
 mod flex_axes;
 mod generated_image;
 mod grid_geometry;
 mod grid_input;
 mod hit_testing;
+mod inline_measure;
+mod line_boxes;
 mod multicol;
 mod positioned;
 mod query;
@@ -78,7 +77,6 @@ mod replay_damage;
 mod replay_session;
 #[cfg(test)]
 mod replay_tests;
-mod retained_geometry;
 mod retained;
 mod retained_session;
 mod scroll_batch;
@@ -99,19 +97,15 @@ mod tests;
 #[cfg(test)]
 mod grid_tests;
 mod text_batch;
-#[cfg(test)]
-pub(crate) use text_batch::{FIXTURE_FAULT, FIXTURE_GATE, FIXTURE_UPDATES, INPUT_OWNERSHIP};
 mod transaction;
 mod used_values;
 
-#[cfg(test)]
-pub(crate) use atomic_basis::basis_passes;
-use atomic_basis::*;
 use build_block::*;
 use build_inline::*;
 pub use containers::{
     resolve_container_query_styles, resolve_container_query_styles_with_text_system,
 };
+use inline_measure::*;
 use positioned::*;
 use replay::*;
 use retained::*;
@@ -140,38 +134,6 @@ pub(crate) use tables::TablePaintModel;
 
 pub(crate) type Fragment = PhysicalRect;
 
-#[derive(Clone, Copy)]
-struct IntrinsicTableWrapper {
-    node: AlgorithmNodeId,
-    sizes: IntrinsicSizes,
-    used: f32,
-}
-
-fn set_query_table_wrapper_width<Context, Source>(
-    tree: &mut AlgorithmTree<Context, Source>,
-    wrapper: AlgorithmNodeId,
-    width: f32,
-) {
-    tree.style_mut(wrapper).size.width = Dimension::length(width);
-    tree.set_table_wrapper_inline_size(wrapper, width);
-}
-
-fn nested_table_wrappers_in_cell<Context, Source>(
-    tree: &AlgorithmTree<Context, Source>,
-    root: AlgorithmNodeId,
-    wrappers: &HashMap<AlgorithmNodeId, IntrinsicTableWrapper>,
-) -> Vec<IntrinsicTableWrapper> {
-    let mut pending = vec![root];
-    let mut nested = Vec::new();
-    while let Some(node) = pending.pop() {
-        if let Some(table) = wrappers.get(&node) {
-            nested.push(*table);
-        }
-        pending.extend_from_slice(tree.children(node));
-    }
-    nested
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StickyScrollport {
     pub rect: PhysicalRect,
@@ -192,72 +154,12 @@ fn supports_retained_sticky_table_part(role: InternalTableRole) -> bool {
 }
 
 #[derive(Clone, Debug)]
-struct AtomicSubtree {
-    root: BoxId,
-    fragments: Vec<AtomicFragment>,
-    tables: TableFragmentPlane,
-    grids: Vec<(BoxId, buckram::GridGeometry)>,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct AtomicFragment {
-    box_id: BoxId,
-    fragment: Fragment,
-    static_fragment: Fragment,
-    containing_block_area: Option<PhysicalRect>,
-    used_margins: PhysicalSides<f32>,
-    used_padding: Option<PhysicalSides<f32>>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct AtomicLayoutPlane {
-    fragments: HashMap<BoxId, Fragment>,
-    intrinsic_inline: HashMap<BoxId, IntrinsicSizes>,
-    inline_baselines: HashMap<BoxId, f32>,
-    subtrees: Vec<AtomicSubtree>,
-    table_shadow: TableShadowLedger,
-    table_paint: TablePaintPlane,
-}
-
-impl AtomicLayoutPlane {
-    pub fn get(&self, box_id: BoxId) -> Option<&Fragment> {
-        self.fragments.get(&box_id)
-    }
-
-    pub fn inline_baseline(&self, box_id: BoxId) -> Option<f32> {
-        self.inline_baselines.get(&box_id).copied()
-    }
-}
-
-impl<Id> crate::text::FragmentLookup<Id> for AtomicLayoutPlane
-where
-    Id: Copy + Eq + Hash,
-{
-    fn rect(&self, _id: Id) -> Option<&Fragment> {
-        None
-    }
-
-    fn atomic_box_rect(&self, box_id: BoxId) -> Option<&Fragment> {
-        self.get(box_id)
-    }
-
-    fn atomic_box_intrinsic_inline(&self, box_id: BoxId) -> Option<IntrinsicSizes> {
-        self.intrinsic_inline.get(&box_id).copied()
-    }
-
-    fn atomic_box_baseline(&self, box_id: BoxId) -> Option<f32> {
-        self.inline_baseline(box_id)
-    }
-}
-
-#[derive(Clone, Debug)]
 pub struct LiveryLayout<Id> {
     borrowed_revision: u64,
     pub(crate) viewport: (f32, f32),
     page_scroll: (f32, f32),
     buckram: LayoutResult<Id>,
     text_frame: Option<TextFrame<Id>>,
-    block_algorithms: BlockAlgorithmCounts,
     table_paint: TablePaintPlane,
     table_shadow: TableShadowLedger,
     replay: ReplayPlane,
@@ -269,18 +171,6 @@ pub(crate) enum RetainedRootFormatting<Id> {
     Unsupported,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct BlockAlgorithmCounts {
-    pub buckram: usize,
-    pub taffy: usize,
-    pub backend_sizing: usize,
-}
-
-impl BlockAlgorithmCounts {
-    pub fn css_facing_taffy(self) -> usize {
-        self.taffy.saturating_sub(self.backend_sizing)
-    }
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayoutError(String);
 
@@ -298,107 +188,17 @@ impl LayoutError {
 
 impl Error for LayoutError {}
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct TextMeasure {
     min_width: f32,
     max_width: f32,
     height: f32,
-    baselines: Option<(f32, f32)>,
-    wrap: Option<Box<TextWrap>>,
-    vertical: bool,
-}
-
-#[derive(Clone)]
-struct TextWrap {
-    source: BoxId,
-    parent_style: ComputedValues,
-    prepared: std::sync::Arc<crate::text::prepared::PreparedInlineGroup>,
-    generation: u64,
-    group: crate::text::InlineGroupId,
-    results: Vec<crate::text::ShapeResult>,
-    formatted: Vec<(f32, f32, Option<(f32, f32)>)>,
-}
-
-fn wrapped_text_height<D>(
-    context: &mut TextMeasure,
-    width: f32,
-    text: Option<&mut TextSystem>,
-    dom: &D,
-) -> Result<f32, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let (Some(wrap), Some(text)) = (context.wrap.as_deref_mut(), text) else {
-        return Ok(context.height);
-    };
-    if width >= context.max_width - 0.5 {
-        return Ok(context.height);
-    }
-    if let Some(&(_, height, _)) = wrap
-        .formatted
-        .iter()
-        .find(|(formatted, ..)| (formatted - width).abs() <= 0.01)
-    {
-        return Ok(height);
-    }
-    let fragments = AtomicLayoutPlane::default();
-    let (height, baselines) = text
-        .format_prepared_inline_group::<D::NodeId, _>(
-            &wrap.prepared,
-            &fragments,
-            dom.quirks_mode(),
-            InlineRequest {
-                roots: &[wrap.source],
-                parent_style: &wrap.parent_style,
-                width,
-                intrinsic_kind: None,
-                line_constraints: None,
-            },
-            crate::text::Candidates::Transactional {
-                results: &mut wrap.results,
-                generation: wrap.generation,
-                group: wrap.group,
-            },
-        )
-        .map_err(|error| {
-            LayoutError::retained_state(match error {
-                crate::text::PreparedFormatError::Batch(error) => {
-                    format!("late text batch rejected: {error:?}")
-                },
-                crate::text::PreparedFormatError::EmptyLateResult => {
-                    "late text batch returned no result".to_string()
-                },
-                crate::text::PreparedFormatError::InvalidLateResult => {
-                    "late text batch returned invalid result".to_string()
-                },
-            })
-        })?
-        .map_or((context.height, None), |layout| {
-            (layout.size().1, layout.baselines())
-        });
-    wrap.formatted.push((width, height, baselines));
-    Ok(height)
-}
-
-fn text_baselines(context: &TextMeasure, width: f32) -> Option<(f32, f32)> {
-    context
-        .wrap
-        .as_deref()
-        .filter(|_| width < context.max_width - 0.5)
-        .and_then(|wrap| {
-            wrap.formatted
-                .iter()
-                .find(|(formatted, ..)| (formatted - width).abs() <= 0.01)
-        })
-        .map_or(context.baselines, |(_, _, baselines)| *baselines)
 }
 
 fn feed_line_baselines<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     root: AlgorithmNodeId,
-    table_rows: bool,
-    line_baselines: impl Fn(&Context, f32) -> Option<(f32, f32)>,
+    line_baselines: impl Fn(&Context, AlgorithmSize<f32>) -> Baselines,
 ) -> bool {
     let mut found = false;
     let mut hidden = Vec::new();
@@ -406,12 +206,23 @@ fn feed_line_baselines<Context, Source>(
     while let Some((id, muted)) = stack.pop() {
         if id != root && tree.kind(id) == AlgorithmKind::Table {
             let rows = tree.baselines(id);
-            if table_rows && !muted {
-                found |= rows.first.is_some();
-            } else {
+            if muted {
                 hidden.push((id, rows));
                 tree.set_baselines(id, Baselines::default());
+            } else {
+                found |= rows.first.is_some();
             }
+            continue;
+        }
+        if let Some(context) = tree.context(id) {
+            let size = tree.layout(id);
+            let lines = if muted {
+                Baselines::default()
+            } else {
+                line_baselines(context, AlgorithmSize::new(size.width, size.height))
+            };
+            found |= lines != Baselines::default();
+            tree.set_baselines(id, lines);
             continue;
         }
         let wrapper = tree
@@ -424,14 +235,7 @@ fn feed_line_baselines<Context, Source>(
                 muted || (wrapper && tree.kind(*child) != AlgorithmKind::Table),
             )
         }));
-        let width = tree.layout(id).width;
-        let lines = tree
-            .context(id)
-            .filter(|_| !muted)
-            .and_then(|context| line_baselines(context, width))
-            .and_then(|(first, last)| Baselines::new(Some(first), Some(last)));
-        found |= lines.is_some();
-        tree.set_baselines(id, lines.unwrap_or_default());
+        tree.set_baselines(id, Baselines::default());
     }
     tree.propagate_declared_baselines_within(root);
     for (id, rows) in hidden {
@@ -448,352 +252,17 @@ fn measure_text_algorithm_node(
     let Some(context) = context else {
         return AlgorithmSize::new(0.0, 0.0);
     };
-    measure_text_leaf(known, available, context, |context, _| context.height)
-}
-
-fn measure_text_leaf(
-    known: AlgorithmSize<Option<f32>>,
-    available: AlgorithmSize<AlgorithmAvailableSpace>,
-    context: &mut TextMeasure,
-    block_at: impl FnOnce(&mut TextMeasure, f32) -> f32,
-) -> AlgorithmSize<f32> {
-    let (known_inline, known_block, available_inline) = if context.vertical {
-        (known.height, known.width, available.height)
-    } else {
-        (known.width, known.height, available.width)
-    };
-    let available_inline = match available_inline {
+    let available = match available.width {
         AlgorithmAvailableSpace::Definite(size) => size,
         AlgorithmAvailableSpace::MinContent => context.min_width,
         AlgorithmAvailableSpace::MaxContent => context.max_width,
     };
-    let inline = known_inline.unwrap_or(context.max_width.min(available_inline.max(0.0)));
-    let block = known_block.unwrap_or_else(|| block_at(context, inline));
-    if context.vertical {
-        AlgorithmSize::new(block, inline)
-    } else {
-        AlgorithmSize::new(inline, block)
-    }
-}
-
-struct InlineMeasure {
-    owner: Option<BoxId>,
-    formatting_owner: BoxId,
-    roots: Vec<BoxId>,
-    style: Box<ComputedValues>,
-    width: f32,
-    height: f32,
-    replaced_size: Option<(f32, f32)>,
-    measured_column_tracks: Option<buckram::ColumnTracks>,
-    layouts: Vec<InlineLayoutEntry>,
-    placement_constraints: Option<FloatLineConstraints>,
-    prepared: Option<text_batch::PreparedMeasure>,
-    shape_error: Option<LayoutError>,
-    marker_line: Option<f32>,
-}
-
-struct InlineLayoutEntry {
-    width: f32,
-    intrinsic: Option<IntrinsicSizeKind>,
-    constraints: Option<FloatLineConstraints>,
-    layout: InlineLayout<BoxId>,
-}
-
-#[derive(Clone, Copy)]
-struct InlineMeasureGeometry<'a> {
-    width: f32,
-    intrinsic_kind: Option<IntrinsicSizeKind>,
-    line_constraints: Option<&'a FloatLineConstraints>,
-}
-
-fn inline_width_distance(left: f32, right: f32) -> f32 {
-    if left == right {
-        0.0
-    } else {
-        (left - right).abs()
-    }
-}
-
-fn inline_measure_matches(
-    entry_width: f32,
-    entry_policy: Option<IntrinsicSizeKind>,
-    width: f32,
-    policy: Option<IntrinsicSizeKind>,
-) -> bool {
-    entry_policy == policy && inline_width_distance(entry_width, width) <= 0.01
-}
-
-impl InlineMeasure {
-    fn uses_vertical_text(&self) -> bool {
-        self.prepared
-            .as_ref()
-            .is_some_and(|measure| measure.template.supports_vertical_text())
-    }
-
-    fn physical_inline_size(&self, width: f32, height: f32) -> f32 {
-        if self.uses_vertical_text() {
-            height
-        } else {
-            width
-        }
-    }
-
-    fn cached_size(
-        &self,
-        width: f32,
-        intrinsic: Option<IntrinsicSizeKind>,
-        constraints: Option<&FloatLineConstraints>,
-    ) -> Option<(f32, f32)> {
-        self.layouts
-            .iter()
-            .find(|entry| {
-                inline_measure_matches(entry.width, entry.intrinsic, width, intrinsic)
-                    && entry.constraints.as_ref() == constraints
-            })
-            .map(|entry| entry.layout.size())
-    }
-
-    fn remember(
-        &mut self,
-        width: f32,
-        intrinsic: Option<IntrinsicSizeKind>,
-        constraints: Option<&FloatLineConstraints>,
-        layout: InlineLayout<BoxId>,
-    ) -> (f32, f32) {
-        let size = layout.size();
-        self.layouts.push(InlineLayoutEntry {
-            width,
-            intrinsic,
-            constraints: constraints.cloned(),
-            layout,
-        });
-        size
-    }
-
-    fn layout_for_width(&self, width: f32) -> Option<&InlineLayout<BoxId>> {
-        self.layouts
-            .iter()
-            .filter(|entry| entry.constraints.as_ref() == self.placement_constraints.as_ref())
-            .min_by(|left, right| {
-                inline_width_distance(left.width, width)
-                    .total_cmp(&inline_width_distance(right.width, width))
-                    .then(left.intrinsic.is_some().cmp(&right.intrinsic.is_some()))
-            })
-            .map(|entry| &entry.layout)
-    }
-}
-
-fn measure_inline_context<D>(
-    text: &mut TextSystem,
-    dom: &D,
-    _styles: &StylePlane<D::NodeId>,
-    _boxes: &GeneratedBoxTree<D::NodeId>,
-    atomic: &AtomicLayoutPlane,
-    context: &mut InlineMeasure,
-    geometry: InlineMeasureGeometry<'_>,
-) -> (f32, f32)
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if let Some(size) = context.replaced_size {
-        return size;
-    }
-    let InlineMeasureGeometry {
-        width,
-        intrinsic_kind,
-        line_constraints: constraints,
-    } = geometry;
-    if let Some(constraints) = constraints {
-        context.placement_constraints = Some(constraints.clone());
-    }
-    context
-        .cached_size(width, intrinsic_kind, constraints)
-        .unwrap_or_else(|| {
-            let prepared = context
-                .prepared
-                .as_mut()
-                .expect("inline batch must flush before measurement");
-            if let Some(atom) = prepared.template.missing_atom::<D::NodeId, _>(atomic) {
-                context.shape_error.get_or_insert_with(|| {
-                    LayoutError::retained_state(format!("missing inline atom geometry: {atom:?}"))
-                });
-                return (context.width, context.height);
-            }
-            let formatted = text.format_prepared_inline_group::<D::NodeId, _>(
-                &prepared.template,
-                atomic,
-                dom.quirks_mode(),
-                InlineRequest {
-                    roots: &context.roots,
-                    parent_style: &context.style,
-                    width,
-                    intrinsic_kind,
-                    line_constraints: constraints,
-                },
-                crate::text::Candidates::Transactional {
-                    results: &mut prepared.results,
-                    generation: prepared.generation,
-                    group: prepared.group,
-                },
-            );
-            let formatted = match formatted {
-                Ok(formatted) => formatted,
-                Err(error) => {
-                    context.shape_error.get_or_insert_with(|| {
-                        LayoutError::retained_state(match error {
-                            crate::text::PreparedFormatError::Batch(error) => {
-                                format!("late inline batch rejected: {error:?}")
-                            },
-                            crate::text::PreparedFormatError::EmptyLateResult => {
-                                "late inline batch returned no result".to_string()
-                            },
-                            crate::text::PreparedFormatError::InvalidLateResult => {
-                                "late inline batch returned invalid result".to_string()
-                            },
-                        })
-                    });
-                    return (context.width, context.height);
-                },
-            };
-            if let Some(layout) = formatted {
-                return context.remember(width, intrinsic_kind, constraints, layout);
-            }
-            if let Some(baseline) = &mut context.marker_line {
-                let (above, height) = text.line_box(&context.style);
-                *baseline = above;
-                context.height = height;
-            }
-            (context.width, context.height)
-        })
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the measured inline context needs its formatter, DOM, style, box, and atomic inputs"
-)]
-fn measure_inline_algorithm_node<D>(
-    text: &mut TextSystem,
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    boxes: &GeneratedBoxTree<D::NodeId>,
-    atomic: &AtomicLayoutPlane,
-    intrinsic_sizes: &mut IntrinsicSizeCache,
-    known: AlgorithmSize<Option<f32>>,
-    available: AlgorithmSize<AlgorithmAvailableSpace>,
-    context: Option<&mut InlineMeasure>,
-    line_constraints: Option<&FloatLineConstraints>,
-) -> AlgorithmSize<f32>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let Some(context) = context else {
-        return AlgorithmSize::new(0.0, 0.0);
-    };
-    if let Some((width, height)) = context.replaced_size {
-        return AlgorithmSize::new(known.width.unwrap_or(width), known.height.unwrap_or(height));
-    }
-    let vertical = context.uses_vertical_text();
-    let (known_inline, known_block, available_inline) = if vertical {
-        (known.height, known.width, available.height)
-    } else {
-        (known.width, known.height, available.width)
-    };
-    let (query_width, definite_cap, intrinsic_kind) = match available_inline {
-        AlgorithmAvailableSpace::Definite(width) => (width, Some(width), None),
-        AlgorithmAvailableSpace::MinContent => (0.01, None, Some(IntrinsicSizeKind::MinContent)),
-        AlgorithmAvailableSpace::MaxContent => {
-            (f32::INFINITY, None, Some(IntrinsicSizeKind::MaxContent))
-        },
-    };
-    let intrinsic_width = intrinsic_kind.and_then(|kind| {
-        let owner = context.owner?;
-        let query = IntrinsicSizeQuery::new(owner, LogicalAxis::Inline, kind);
-        intrinsic_sizes.get(query).or_else(|| {
-            let min_content = measure_inline_context(
-                text,
-                dom,
-                styles,
-                boxes,
-                atomic,
-                context,
-                InlineMeasureGeometry {
-                    width: 0.01,
-                    intrinsic_kind: Some(IntrinsicSizeKind::MinContent),
-                    line_constraints: None,
-                },
-            )
-            .0;
-            let max_content = measure_inline_context(
-                text,
-                dom,
-                styles,
-                boxes,
-                atomic,
-                context,
-                InlineMeasureGeometry {
-                    width: f32::INFINITY,
-                    intrinsic_kind: Some(IntrinsicSizeKind::MaxContent),
-                    line_constraints: None,
-                },
-            )
-            .0;
-            let sizes = IntrinsicSizes::new(min_content, max_content)?;
-            let result = sizes.get(kind);
-            intrinsic_sizes.insert(owner, LogicalAxis::Inline, sizes);
-            Some(result)
-        })
-    });
-    let requested_width = known_inline.or(intrinsic_width).unwrap_or(query_width);
-    let column_tracks = (intrinsic_kind.is_none()
-        && (!context.style.writing_mode.is_vertical() || vertical))
-        .then(|| multicol::column_tracks(boxes, context, requested_width))
-        .flatten();
-    let flow_width = column_tracks.map_or(requested_width, |tracks| tracks.inline_size);
-    context.measured_column_tracks = None;
-    let (measured_width, measured_height) = measure_inline_context(
-        text,
-        dom,
-        styles,
-        boxes,
-        atomic,
-        context,
-        InlineMeasureGeometry {
-            width: flow_width,
-            intrinsic_kind,
-            line_constraints: intrinsic_kind
-                .is_none()
-                .then_some(line_constraints)
-                .flatten(),
-        },
-    );
-    if let Some(tracks) = column_tracks
-        && let Some(layout) = context.layout_for_width(flow_width)
-        && let Some(columns) = multicol::line_columns(context, layout, tracks)
-    {
-        context.measured_column_tracks = column_tracks.filter(|_| {
-            context
-                .roots
-                .iter()
-                .all(|&root| boxes[root].positioning.is_in_flow())
-        });
-        let block = known_block.unwrap_or(columns.block_size);
-        return if vertical {
-            AlgorithmSize::new(block, requested_width)
-        } else {
-            AlgorithmSize::new(requested_width, block)
-        };
-    }
-    let inline = known_inline.or(intrinsic_width).unwrap_or_else(|| {
-        definite_cap.map_or(measured_width, |cap| measured_width.min(cap.max(0.0)))
-    });
-    let block = known_block.unwrap_or(measured_height);
-    if vertical {
-        AlgorithmSize::new(block, inline)
-    } else {
-        AlgorithmSize::new(inline, block)
-    }
+    AlgorithmSize::new(
+        known
+            .width
+            .unwrap_or(context.max_width.min(available.max(0.0))),
+        known.height.unwrap_or(context.height),
+    )
 }
 
 fn verify_one_table<Id>(
@@ -836,57 +305,39 @@ fn verify_one_table<Id>(
     );
 }
 
+fn is_turned(style: &BlockStyle) -> bool {
+    style.flow.is_horizontal() != style.containing_flow.is_horizontal()
+}
+
 fn format_table_cell<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     node: AlgorithmNodeId,
     request: TableCellRequest,
     edge: LinePair<f32>,
-    mut measure: impl FnMut(&mut Context, InlineMeasureGeometry<'_>) -> (f32, f32),
-    line_baselines: impl Fn(&Context, f32) -> Option<(f32, f32)>,
+    measure: impl FnMut(
+        AlgorithmSize<Option<f32>>,
+        AlgorithmSize<AlgorithmAvailableSpace>,
+        AlgorithmNodeId,
+        Option<&mut Context>,
+        Option<&FloatLineConstraints>,
+    ) -> AlgorithmSize<f32>,
+    line_baselines: impl Fn(&Context, AlgorithmSize<f32>) -> Baselines,
 ) -> TableCellOutput {
-    let style = tree.style_mut(node);
-    let saved = (style.size, style.min_size, style.max_size, style.box_sizing);
-    style.box_sizing = BoxSizing::ContentBox;
-    style.size.width = Dimension::length(request.content_inline_size);
-    style.min_size.width = LengthPercentageAuto::auto();
-    style.max_size.width = LengthPercentageAuto::auto();
-    style.min_size.height = LengthPercentageAuto::auto();
-    style.max_size.height = LengthPercentageAuto::auto();
-    style.size.height = request
-        .content_block_size
-        .map_or(Dimension::auto(), Dimension::length);
-    tree.compute_layout_with_measure_excluding_out_of_flow_children(
-        node,
-        AlgorithmSize::new(
-            AlgorithmAvailableSpace::Definite(request.content_inline_size),
-            AlgorithmAvailableSpace::MaxContent,
-        ),
-        |known, available, _, context, _| {
-            let Some(context) = context else {
-                return AlgorithmSize::new(0.0, 0.0);
-            };
-            let (width, intrinsic_kind) = match available.width {
-                AlgorithmAvailableSpace::Definite(width) => (width, None),
-                AlgorithmAvailableSpace::MinContent => (0.01, Some(IntrinsicSizeKind::MinContent)),
-                AlgorithmAvailableSpace::MaxContent => {
-                    (f32::INFINITY, Some(IntrinsicSizeKind::MaxContent))
-                },
-            };
-            let (measured_width, measured_height) = measure(
-                context,
-                InlineMeasureGeometry {
-                    width: known.width.unwrap_or(width),
-                    intrinsic_kind,
-                    line_constraints: None,
-                },
-            );
-            AlgorithmSize::new(
-                known.width.unwrap_or(measured_width),
-                known.height.unwrap_or(measured_height),
-            )
-        },
-    );
-    let lines = feed_line_baselines(tree, node, true, line_baselines);
+    let style = tree.block_style(node);
+    let is_turned = is_turned(&style);
+    let (inline, block) = if is_turned {
+        (
+            request.content_block_size,
+            Some(request.content_inline_size),
+        )
+    } else {
+        (
+            Some(request.content_inline_size),
+            request.content_block_size,
+        )
+    };
+    tree.lay_out_content(node, inline, block, measure);
+    let lines = !is_turned && feed_line_baselines(tree, node, line_baselines);
     let border_box = tree.unrounded_layout(node).height;
     let own = tree.baselines(node);
     let baselines = Baselines::new(
@@ -895,41 +346,10 @@ fn format_table_cell<Context, Source>(
     )
     .filter(|_| lines && own.first.is_some())
     .unwrap_or_default();
-    let style = tree.style_mut(node);
-    (style.size, style.min_size, style.max_size, style.box_sizing) = saved;
     TableCellOutput {
         content_block_size: (border_box - edge.start - edge.end).max(0.0),
         baselines,
     }
-}
-
-fn populate_inline_baselines(tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>) {
-    let direct = tree
-        .node_ids()
-        .filter_map(|node| {
-            let rect = tree.layout(node);
-            tree.context(node)
-                .and_then(|context| {
-                    context
-                        .layout_for_width(context.physical_inline_size(rect.width, rect.height))
-                        .and_then(|layout| layout.baselines())
-                        .or(context.marker_line.map(|baseline| (baseline, baseline)))
-                })
-                .and_then(|(first, last)| Baselines::new(Some(first), Some(last)))
-                .map(|baselines| (node, baselines))
-        })
-        .collect::<Vec<_>>();
-    for node in tree.node_ids().collect::<Vec<_>>() {
-        let empty = matches!(tree.kind(node), AlgorithmKind::Block | AlgorithmKind::Leaf)
-            && tree.layout(node).height == 0.0;
-        if empty {
-            tree.set_baselines(node, Baselines::default());
-        }
-    }
-    for (node, baselines) in direct {
-        tree.set_baselines(node, baselines);
-    }
-    tree.propagate_declared_baselines();
 }
 
 fn positioned_intrinsic_sizes<Context, Source>(
@@ -945,14 +365,12 @@ fn positioned_intrinsic_sizes<Context, Source>(
 ) -> HashMap<BoxId, IntrinsicSizes> {
     candidates
         .iter()
-        .filter_map(|(box_id, node)| {
-            tree.positioned_intrinsic_inline_sizes(
-                *node,
-                |known, available, node, context, lines| {
-                    measure(known, available, node, context, lines)
-                },
+        .map(|(box_id, node)| {
+            let flow = tree.block_style(*node).flow;
+            (
+                *box_id,
+                tree.content_inline_sizes(*node, flow, &mut measure),
             )
-            .map(|sizes| (*box_id, sizes))
         })
         .collect()
 }
@@ -1030,29 +448,6 @@ struct FragmentCursor {
     parent: Option<FragmentId>,
 }
 
-fn intrinsic_owner_for_flow_children<Id>(
-    boxes: &GeneratedBoxTree<Id>,
-    parent: BoxId,
-    children: &[BoxId],
-) -> Option<BoxId>
-where
-    Id: Copy + Eq + Hash,
-{
-    let mut groups = 0;
-    let mut inside_group = false;
-    for child in children {
-        if box_is_inline(boxes, *child) {
-            if !inside_group {
-                groups += 1;
-                inside_group = true;
-            }
-        } else {
-            inside_group = false;
-        }
-    }
-    (groups == 1).then_some(parent)
-}
-
 fn box_is_inline<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId) -> bool
 where
     Id: Copy + Eq + Hash,
@@ -1080,18 +475,18 @@ where
                 PositioningScheme::Absolute | PositioningScheme::Fixed
             ) {
                 positioned.push(*child);
-                continue;
+            } else if !crate::text::is_line_box(boxes, *child) {
+                visit(boxes, *child, positioned);
             }
-            visit(boxes, *child, positioned);
         }
     }
 
     let mut positioned = Vec::new();
     for root in roots {
-        if boxes[*root].positioning.is_in_flow() {
-            visit(boxes, *root, &mut positioned);
-        } else {
+        if !boxes[*root].positioning.is_in_flow() {
             positioned.push(*root);
+        } else if !crate::text::is_line_box(boxes, *root) {
+            visit(boxes, *root, &mut positioned);
         }
     }
     positioned
@@ -1101,7 +496,14 @@ fn anonymous_block_style<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId) -> Blo
 where
     Id: Copy + Eq + Hash,
 {
-    BlockStyle::anonymous(boxes[box_id].flow, boxes.containing_flow(box_id))
+    let css_box = &boxes[box_id];
+    BlockStyle {
+        anonymous: css_box.display.internal_table != Some(InternalTableRole::Cell),
+        ..BlockStyle::anonymous(
+            table_pass::laid_out_flow(boxes, box_id),
+            table_pass::laid_out_containing_flow(boxes, box_id),
+        )
+    }
 }
 
 fn positioned_pseudo_style<'a, Id: Copy + Eq + Hash>(
@@ -1130,7 +532,7 @@ fn generated_box_styles<Id: Copy + Eq + Hash>(
         let font_size = font_size_px(&style.font_size, parent_font_size);
         (
             to_block_style(boxes, styles, id, style, font_size),
-            to_taffy_style(style, font_size),
+            to_taffy_style(style, boxes[id].flow, font_size),
         )
     } else {
         (
@@ -1151,24 +553,11 @@ where
     Id: Copy + Eq + Hash,
 {
     let css_box = &boxes[box_id];
-    let containing_flow = boxes.containing_flow(box_id);
-    let mut size_containment = match computed.container_type {
-        ContainerType::Normal => BlockDimensions::new(false, false),
-        ContainerType::InlineSize if computed.writing_mode.is_vertical() => {
-            BlockDimensions::new(false, true)
-        },
-        ContainerType::InlineSize => BlockDimensions::new(true, false),
-        ContainerType::Size => BlockDimensions::new(true, true),
-    };
-    if computed.contain.has_size() {
-        size_containment = BlockDimensions::new(true, true);
-    } else if computed.contain.has_inline_size() {
-        if computed.writing_mode.is_vertical() {
-            size_containment.height = true;
-        } else {
-            size_containment.width = true;
-        }
-    }
+    let flow = table_pass::laid_out_flow(boxes, box_id);
+    let containing_flow = table_pass::laid_out_containing_flow(boxes, box_id);
+    let is_a_turned_cell = css_box.display.internal_table == Some(InternalTableRole::Cell)
+        && flow.is_horizontal() != containing_flow.is_horizontal();
+    let size_containment = containment::size_containment(computed, css_box);
     let establishes_bfc = matches!(
         css_box.display.inside,
         Some(DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid)
@@ -1185,12 +574,27 @@ where
     ) || computed.float != CssFloat::None
         || crate::is_scroll_container(computed)
         || computed.contain.has_layout()
-        || computed.contain.has_paint();
+        || computed.contain.has_paint()
+        || computed.container_type != ContainerType::Normal
+        || css_box.display.internal_table == Some(InternalTableRole::Wrapper)
+        || (computed.column_span == livery::values::ColumnSpan::All
+            && css_box.display.outside == Some(DisplayOutside::Block)
+            && css_box.display.internal_table.is_none())
+        || (computed.align_content.0.position != ContentPosition::Normal
+            && css_box.display.inside == Some(DisplayInside::Flow));
+    let monolithic = !matches!(
+        css_box.display.inside,
+        Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+    ) || css_box.display.internal_table.is_some()
+        || css_box.display.outside == Some(DisplayOutside::Inline)
+        || crate::is_scroll_container(computed)
+        || (size_containment.width && size_containment.height);
     let shape_reference_box = shape_outside_reference_box(computed);
     let nonlinear_shape_radius = shape_outside_has_nonlinear_radius(computed);
 
     BlockStyle {
-        flow: css_box.flow,
+        anonymous: false,
+        flow,
         containing_flow,
         size: BlockDimensions::new(
             block_size_value(computed.width, font_size),
@@ -1275,6 +679,7 @@ where
             CssClear::Both => ClearSide::Both,
         },
         establishes_bfc,
+        monolithic,
         shrink_to_fit: matches!(
             if computed.writing_mode.is_vertical() {
                 computed.height
@@ -1282,11 +687,15 @@ where
                 computed.width
             },
             CssSize::Auto
-        ) && (computed.display == CssDisplay::InlineBlock
+        ) && ((matches!(
+            computed.display,
+            CssDisplay::InlineBlock | CssDisplay::InlineGrid
+        ) && css_box.display.outside == Some(DisplayOutside::Inline))
             || computed.float != CssFloat::None),
         replaced: css_box.replaced,
-        aspect_ratio: computed.aspect_ratio.preferred_ratio(),
+        aspect_ratio: box_ratio(computed),
         size_containment,
+        hides_baselines: containment::hides_baselines(computed, css_box),
         has_nonlinear_lengths: block_style_has_nonlinear_lengths(computed),
         overconstrained_inline_alignment: boxes
             .origin_node(box_id)
@@ -1296,6 +705,18 @@ where
                 LegacyDescendantAlignment::Center => OverconstrainedInlineAlignment::Center,
                 LegacyDescendantAlignment::LineRight => OverconstrainedInlineAlignment::LineRight,
             }),
+        justify_self: buckram::SelfAlignment::default(),
+        align_content: if is_a_turned_cell {
+            alignment::cell_alignment(crate::table_borders::table_cell_alignment(computed))
+        } else if matches!(
+            css_box.display.inside,
+            Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+        ) || css_box.display.internal_table == Some(InternalTableRole::Caption)
+        {
+            alignment::content_alignment(computed.align_content.0, css_box.flow)
+        } else {
+            buckram::ContentAlignment::default()
+        },
         is_root_element: css_box.parent().is_none()
             && matches!(css_box.origin, BoxOrigin::Element(_)),
     }
@@ -1336,7 +757,11 @@ fn block_size_value(value: CssSize, em: f32) -> BlockSizeValue {
         CssSize::None => BlockSizeValue::None,
         CssSize::MinContent => BlockSizeValue::MinContent,
         CssSize::MaxContent => BlockSizeValue::MaxContent,
-        CssSize::FitContent(value) => BlockSizeValue::FitContent(flow_length(value, em)),
+        CssSize::FitContent => BlockSizeValue::FitContent,
+        CssSize::Stretch => BlockSizeValue::Stretch,
+        CssSize::FitContentWithin(value) => {
+            BlockSizeValue::FitContentWithin(flow_length(value, em))
+        },
         CssSize::Value(value) => BlockSizeValue::Length(flow_length(value, em)),
     }
 }
@@ -1356,20 +781,27 @@ fn block_inset(value: Inset, em: f32) -> FlowLengthAuto {
 }
 
 fn flow_length(value: CssLengthPercentage, em: f32) -> FlowLength {
+    if let Some(length) = value.linear(em, 16.0) {
+        return FlowLength {
+            px: length.px,
+            percentage: length.percentage,
+            at_least: length.at_least,
+            at_most: length.at_most,
+        };
+    }
     let px = value.to_px(em, 16.0, 0.0);
-    let percentage = match value {
-        CssLengthPercentage::Zero | CssLengthPercentage::Length(_) => 0.0,
-        CssLengthPercentage::Percentage(share) => share,
-        CssLengthPercentage::Calc(calc) => calc.percentage,
-        CssLengthPercentage::Math(_) => value.to_px(em, 16.0, 1.0) - px,
-    };
-    FlowLength { px, percentage }
+    FlowLength::new(px, value.to_px(em, 16.0, 1.0) - px)
 }
 
 fn block_style_has_nonlinear_lengths(computed: &ComputedValues) -> bool {
     let size_has_math = |size| match size {
-        CssSize::FitContent(value) | CssSize::Value(value) => length_has_math(value),
-        CssSize::Auto | CssSize::None | CssSize::MinContent | CssSize::MaxContent => false,
+        CssSize::FitContentWithin(value) | CssSize::Value(value) => length_has_math(value),
+        CssSize::Auto
+        | CssSize::None
+        | CssSize::MinContent
+        | CssSize::MaxContent
+        | CssSize::FitContent
+        | CssSize::Stretch => false,
     };
     let margin_has_math = |margin| match margin {
         Margin::Value(value) => length_has_math(value),
@@ -1405,91 +837,7 @@ fn block_style_has_nonlinear_lengths(computed: &ComputedValues) -> bool {
 }
 
 fn length_has_math(value: CssLengthPercentage) -> bool {
-    matches!(value, CssLengthPercentage::Math(_))
-}
-
-fn supports_nested_float_state<Id>(
-    css_box: &CssBox<Id>,
-    block_style: BlockStyle,
-    kind: AlgorithmKind,
-) -> bool {
-    kind == AlgorithmKind::Block
-        && css_box.display.outside == Some(DisplayOutside::Block)
-        && css_box.display.internal_table.is_none()
-        && !block_style.establishes_bfc
-        && matches!(
-            block_style.position,
-            BuckramBlockPosition::Static | BuckramBlockPosition::Relative
-        )
-        && block_style.float == FloatSide::None
-        && !block_style.replaced
-        && block_style.flow.is_horizontal()
-        && block_style.containing_flow.is_horizontal()
-}
-
-fn supports_float_avoidance<Id>(
-    css_box: &CssBox<Id>,
-    block_style: BlockStyle,
-    kind: AlgorithmKind,
-) -> bool {
-    matches!(
-        kind,
-        AlgorithmKind::Leaf | AlgorithmKind::Block | AlgorithmKind::Flex | AlgorithmKind::Grid
-    ) && (css_box.display.outside == Some(DisplayOutside::Block)
-        || (css_box.display.outside == Some(DisplayOutside::Inline) && block_style.shrink_to_fit))
-        && matches!(
-            css_box.display.inside,
-            Some(
-                DisplayInside::Flow
-                    | DisplayInside::FlowRoot
-                    | DisplayInside::Flex
-                    | DisplayInside::Grid
-            ) | None
-        )
-        && css_box.display.internal_table.is_none()
-        && block_style.establishes_bfc
-        && block_style.position == BuckramBlockPosition::Static
-        && block_style.float == FloatSide::None
-        && !block_style.replaced
-        && block_style.flow.is_horizontal()
-        && block_style.containing_flow.is_horizontal()
-}
-
-fn supports_intrinsic_shrink_to_fit<Id, Context, Source>(
-    tree: &AlgorithmTree<Context, Source>,
-    node: AlgorithmNodeId,
-    boxes: &GeneratedBoxTree<Id>,
-    box_id: BoxId,
-    computed: &ComputedValues,
-    block_style: BlockStyle,
-    kind: AlgorithmKind,
-) -> bool {
-    let css_box = &boxes[box_id];
-    let float_root = css_box.display.outside == Some(DisplayOutside::Block)
-        && block_style.float != FloatSide::None;
-    let atomic_inline_root = css_box.display.outside == Some(DisplayOutside::Inline)
-        && block_style.float == FloatSide::None;
-    let direct_flex_item = css_box
-        .parent()
-        .is_some_and(|parent| boxes[parent].display.inside == Some(DisplayInside::Flex));
-    matches!(
-        kind,
-        AlgorithmKind::Block | AlgorithmKind::Leaf | AlgorithmKind::Flex | AlgorithmKind::Grid
-    ) && matches!(
-        css_box.display.inside,
-        Some(
-            DisplayInside::Flow
-                | DisplayInside::FlowRoot
-                | DisplayInside::Flex
-                | DisplayInside::Grid
-        )
-    ) && css_box.display.internal_table.is_none()
-        && block_style.position == BuckramBlockPosition::Static
-        && block_style.shrink_to_fit
-        && computed.vertical_align == VerticalAlign::Baseline
-        && block_style.flow.is_horizontal() == block_style.containing_flow.is_horizontal()
-        && (float_root || (atomic_inline_root && !direct_flex_item))
-        && tree.supports_intrinsic_shrink_to_fit(node)
+    matches!(value, CssLengthPercentage::Math(_)) && value.linear(16.0, 16.0).is_none()
 }
 
 fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
@@ -1503,26 +851,6 @@ fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
         (Some(FormattingContextKind::Grid), _) => AlgorithmKind::Grid,
         _ => AlgorithmKind::Block,
     }
-}
-
-fn wrapped_table_grid<Id>(boxes: &GeneratedBoxTree<Id>, wrapper: BoxId) -> Option<BoxId>
-where
-    Id: Copy + Eq + Hash,
-{
-    boxes[wrapper]
-        .children()
-        .iter()
-        .copied()
-        .find(|child| boxes[*child].display.internal_table == Some(InternalTableRole::Grid))
-}
-
-fn anonymous_table_style(
-    inherited: Option<&ComputedValues>,
-    initial: impl FnOnce() -> ComputedValues,
-) -> ComputedValues {
-    let mut style = inherited.map_or_else(initial, ComputedValues::for_child);
-    style.display = CssDisplay::Table;
-    style
 }
 
 fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
@@ -1591,26 +919,6 @@ fn caption_horizontal_margins(computed: &ComputedValues, em: f32, basis: Option<
     resolve(computed.margin_left) + resolve(computed.margin_right)
 }
 
-fn wrapper_needs_float_fallback<Id>(
-    boxes: &GeneratedBoxTree<Id>,
-    wrapper: BoxId,
-    style: &Style,
-) -> bool
-where
-    Id: Copy + Eq + Hash,
-{
-    let laid_out_as_an_item = boxes[wrapper].parent().is_some_and(|parent| {
-        matches!(
-            boxes[parent].formatting_context,
-            Some(FormattingContextKind::Flex | FormattingContextKind::Grid)
-        )
-    });
-    boxes[wrapper].display.outside == Some(DisplayOutside::Block)
-        && !laid_out_as_an_item
-        && style.position != Position::Absolute
-        && style.float == TaffyFloat::None
-}
-
 fn anonymous_taffy_style<Id>(css_box: &CssBox<Id>) -> Style {
     let display = match (css_box.formatting_context, css_box.display.internal_table) {
         (Some(FormattingContextKind::Flex), _) => Display::Flex,
@@ -1634,7 +942,6 @@ where
     }
 }
 
-use retained_geometry::fragment_for_box;
 
 type TableFragmentPlane = HashMap<BoxId, TableFragments>;
 
@@ -1696,23 +1003,7 @@ where
                             height: cursor.containing.height,
                         },
                     );
-                    let fragment = if flow.is_horizontal() {
-                        TreeFragment::from_horizontal_physical(box_id, rect)
-                    } else {
-                        let logical_rect = flow.logical_rect(
-                            PhysicalRect {
-                                x: computed.x,
-                                y: computed.y,
-                                width: computed.width,
-                                height: computed.height,
-                            },
-                            PhysicalSize {
-                                width: cursor.containing.width,
-                                height: cursor.containing.height,
-                            },
-                        );
-                        TreeFragment::from_physical_with_logical(box_id, rect, logical_rect, flow)
-                    };
+                    let fragment = TreeFragment::from_physical(box_id, rect, flow);
                     record_static_position(
                         boxes,
                         box_id,
@@ -1775,15 +1066,19 @@ where
     Id: Copy + Eq + Hash,
 {
     grid_geometry::record_boxes(tree, node, output.fragments);
-    let computed = tree.layout(node);
+    let computed = if output.column.is_some() {
+        tree.unrounded_layout(node)
+    } else {
+        tree.layout(node)
+    };
     let static_computed = tree.static_layout(node);
-    let rounded_rect = Fragment {
+    let laid_out_rect = Fragment {
         x: cursor.origin.x + computed.x,
         y: cursor.origin.y + computed.y,
         width: computed.width,
         height: computed.height,
     };
-    let rect = multicol::cell_origin(tree, boxes, node, output, rounded_rect);
+    let rect = multicol::cell_origin(tree, boxes, node, output, laid_out_rect);
     let column = output.column;
     let direct_group = column.and_then(|column| column.direct_group_rect(node));
     let rect = direct_group.unwrap_or(rect);
@@ -1799,21 +1094,15 @@ where
         x: rect.x,
         y: rect.y,
     };
-    let relative_rect = Fragment {
-        x: rect.x - cursor.origin.x,
-        y: rect.y - cursor.origin.y,
-        width: rect.width,
-        height: rect.height,
-    };
     let formatting = tree.context(node).and_then(|context| {
         let group_width = direct_group.map_or_else(
             || context.physical_inline_size(computed.width, computed.height),
             |group| context.physical_inline_size(group.width, group.height),
         );
-        let tracks = (direct_group.is_none()
-            && (!context.style.writing_mode.is_vertical() || context.uses_vertical_text()))
-        .then(|| multicol::column_tracks(boxes, context, group_width))
-        .flatten();
+        let tracks = direct_group
+            .is_none()
+            .then(|| context.column_tracks(group_width))
+            .flatten();
         let width = tracks.map_or(group_width, |tracks| tracks.inline_size);
         let layout = context.layout_for_width(width)?;
         Some((context, layout, group_width, width, tracks))
@@ -1860,6 +1149,13 @@ where
                 .map(|plan| crate::text::InlineColumnPlacement {
                     plan,
                     available_inline: group_width,
+                    block_size: boxes[context.formatting_owner]
+                        .flow
+                        .logical_size(PhysicalSize {
+                            width: computed.width,
+                            height: computed.height,
+                        })
+                        .block,
                     flow: boxes[context.formatting_owner].flow,
                 }),
             line_slice,
@@ -1925,10 +1221,6 @@ where
                 .and_then(|placement| placement.fragments.get(&box_id))
                 .filter(|fragments| !fragments.is_empty())
                 .map(Vec::as_slice);
-            let empty = (placement.is_some() && line_fragments.is_none())
-                .then(|| empty_inlines::piece(boxes, text_frame, box_id))
-                .flatten();
-            let line_fragments = line_fragments.or(empty.as_ref().map(std::slice::from_ref));
             if let Some(line_fragments) = line_fragments {
                 for (line_index, line_fragment) in line_fragments.iter().enumerate() {
                     let relative_line = Fragment {
@@ -1956,14 +1248,9 @@ where
                     );
                     record_static_position(boxes, box_id, parent, static_rect, None, output);
                     let baselines = fragment_baselines(tree, boxes, node, box_id, *line_fragment);
-                    let fragment_id = if let Some((fragmentainer, flow)) = inner_column {
-                        let fragment = TreeFragment::from_physical_with_logical(
-                            box_id,
-                            *line_fragment,
-                            static_rect,
-                            flow,
-                        )
+                    let fragment = TreeFragment::from_physical(box_id, *line_fragment, flow)
                         .with_baselines(baselines);
+                    let fragment_id = if let Some((fragmentainer, _)) = inner_column {
                         output.fragments.push_in_fragmentainer(
                             fragment,
                             parent,
@@ -1971,13 +1258,6 @@ where
                             fragmentainer,
                         )
                     } else if let Some(column) = column {
-                        let fragment = TreeFragment::from_physical_with_logical(
-                            box_id,
-                            *line_fragment,
-                            static_rect,
-                            flow,
-                        )
-                        .with_baselines(baselines);
                         output.fragments.push_in_fragmentainer(
                             fragment,
                             parent,
@@ -1985,45 +1265,23 @@ where
                             column.id,
                         )
                     } else {
-                        let fragment = fragment_for_box(
-                            boxes,
-                            box_id,
-                            *line_fragment,
-                            relative_line,
-                            cursor.containing,
-                        )
-                        .with_baselines(baselines);
                         output.fragments.push(fragment, parent, parent)
                     };
                     child_parent.get_or_insert(fragment_id);
                 }
             } else {
                 let flow = boxes[box_id].flow;
-                let static_rect = multicol::static_anchor(
+                multicol::static_anchor(
                     tree, boxes, node, box_id, cursor, parent, static_computed, output,
                 );
                 let baselines = fragment_baselines(tree, boxes, node, box_id, rect);
                 let fragment_id = if let Some((column, source)) = column.zip(source_in_column) {
                     let column = column.resume(output.fragments, box_id, source);
                     let piece = column.project(source, true);
-                    let logical = if flow.is_horizontal() {
-                        LogicalRect::from_horizontal_physical(piece)
-                    } else {
-                        LogicalRect {
-                            block_size: flow
-                                .logical_size(PhysicalSize {
-                                    width: piece.width,
-                                    height: piece.height,
-                                })
-                                .block,
-                            ..static_rect
-                        }
-                    };
-                    let mut fragment =
-                        TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
-                            .with_baselines(baselines)
-                            .with_used_margins(tree.used_margins(node))
-                            .with_used_padding(tree.used_padding(node));
+                    let mut fragment = TreeFragment::from_physical(box_id, piece, flow)
+                        .with_baselines(baselines)
+                        .with_used_margins(tree.used_margins(node))
+                        .with_used_padding(tree.used_padding(node));
                     let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
                     if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
@@ -2052,7 +1310,7 @@ where
                     )
                 } else {
                     output.fragments.push(
-                        fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
+                        TreeFragment::from_physical(box_id, rect, flow)
                             .with_baselines(baselines)
                             .with_used_margins(tree.used_margins(node))
                             .with_used_padding(tree.used_padding(node)),
@@ -2091,6 +1349,19 @@ where
             styles,
         );
     }
+    if tree.context(node).is_some() {
+        let placed = placement.map(|placement| placement.fragments);
+        return collect_line_boxes(
+            tree,
+            boxes,
+            node,
+            placed.unwrap_or_default(),
+            tables,
+            output.fragments,
+            text_frame,
+            styles,
+        );
+    }
     for child in tree.children(node) {
         collect_inline_fragments(
             tree,
@@ -2103,6 +1374,62 @@ where
             },
             tables,
             output,
+            text_frame,
+            styles,
+        )?;
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "continues the fragment walk below a line with the walk's own inputs"
+)]
+fn collect_line_boxes<Id>(
+    tree: &AlgorithmTree<InlineMeasure, Vec<BoxId>>,
+    boxes: &GeneratedBoxTree<Id>,
+    lines: AlgorithmNodeId,
+    placed: HashMap<BoxId, Vec<Fragment>>,
+    tables: &TableFragmentPlane,
+    fragments: &mut FragmentTree,
+    text_frame: &mut TextFrame<Id>,
+    styles: &StylePlane<Id>,
+) -> Result<(), LayoutError>
+where
+    Id: Copy + Eq + Hash,
+{
+    for &child in tree.children(lines) {
+        let [box_id] = *tree.source(child).as_slice() else {
+            continue;
+        };
+        if placed.get(&box_id).is_none_or(Vec::is_empty) {
+            continue;
+        }
+        let Some(id) = fragments.fragment_ids_for_box(box_id).last().copied() else {
+            continue;
+        };
+        fragments.record_used_edges(id, tree.used_margins(child), tree.used_padding(child));
+        let rect = fragments
+            .get(id)
+            .expect("a box found by its id is in the tree")
+            .physical_rect();
+        collect_inline_fragments(
+            tree,
+            boxes,
+            child,
+            FragmentCursor {
+                origin: Point {
+                    x: rect.x,
+                    y: rect.y,
+                },
+                containing: rect,
+                parent: Some(id),
+            },
+            tables,
+            &mut FragmentOutput {
+                fragments,
+                column: None,
+            },
             text_frame,
             styles,
         )?;
@@ -2222,57 +1549,6 @@ fn is_collapsible_whitespace(text: &str) -> bool {
         .all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
 }
 
-fn is_atomic_inline_box<D>(dom: &D, styles: &StylePlane<D::NodeId>, id: D::NodeId) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    styles.get(id).is_some_and(|style| {
-        matches!(style.display, CssDisplay::InlineBlock | CssDisplay::InlineGrid)
-            || style.display == CssDisplay::InlineTable
-            || (style.display == CssDisplay::Inline && is_replaced_element(dom, id))
-            || (is_replaced_element(dom, id)
-                && crate::box_tree::is_internal_table_display(style.display))
-    })
-}
-
-fn has_atomic_inline_ancestor<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    boxes: &GeneratedBoxTree<D::NodeId>,
-    id: D::NodeId,
-) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let mut ancestor = dom.parent(id);
-    while let Some(candidate) = ancestor {
-        if boxes
-            .principal_box(candidate)
-            .is_some_and(|box_id| boxes[box_id].display.outside == Some(DisplayOutside::Inline))
-            && is_atomic_inline_box(dom, styles, candidate)
-        {
-            return true;
-        }
-        ancestor = dom.parent(candidate);
-    }
-    false
-}
-
-fn is_replaced_element<D>(dom: &D, id: D::NodeId) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy,
-{
-    dom.kind(id) == NodeKind::Element
-        && dom.element_name(id).is_some_and(|name| {
-            name.local.as_str().eq_ignore_ascii_case("img")
-                || name.local.as_str().eq_ignore_ascii_case("canvas")
-                || name.local.as_str().eq_ignore_ascii_case("iframe")
-        })
-}
-
 fn has_default_object_size_only<D>(dom: &D, id: D::NodeId) -> bool
 where
     D: LayoutDom,
@@ -2305,199 +1581,46 @@ where
     false
 }
 
-pub(in crate::layout) fn replaced_min_max(
-    natural: (f32, f32),
-    min_width: Option<f32>,
-    max_width: Option<f32>,
-    min_height: Option<f32>,
-    max_height: Option<f32>,
-) -> (f32, f32) {
-    let (w, h) = natural;
-    let min_w = min_width.unwrap_or(0.0);
-    let min_h = min_height.unwrap_or(0.0);
-    let max_w = max_width.unwrap_or(f32::INFINITY).max(min_w);
-    let max_h = max_height.unwrap_or(f32::INFINITY).max(min_h);
-    if w <= 0.0 || h <= 0.0 {
-        return (w.clamp(min_w, max_w), h.clamp(min_h, max_h));
-    }
-    let ratio = w / h;
-    match (w > max_w, w < min_w, h > max_h, h < min_h) {
-        (true, _, true, _) => {
-            if max_w / w <= max_h / h {
-                (max_w, (max_w / ratio).max(min_h))
-            } else {
-                ((max_h * ratio).max(min_w), max_h)
-            }
-        },
-        (_, true, _, true) => {
-            if min_w / w <= min_h / h {
-                ((min_h * ratio).min(max_w), min_h)
-            } else {
-                (min_w, (min_w / ratio).min(max_h))
-            }
-        },
-        (_, true, true, _) => (min_w, max_h),
-        (true, _, _, true) => (max_w, min_h),
-        (true, _, _, _) => (max_w, (max_w / ratio).max(min_h)),
-        (_, true, _, _) => (min_w, (min_w / ratio).min(max_h)),
-        (_, _, true, _) => ((max_h * ratio).max(min_w), max_h),
-        (_, _, _, true) => ((min_h * ratio).min(max_w), min_h),
-        _ => (w, h),
-    }
-}
-
 fn apply_replaced_intrinsic_style<D>(
-    style: &mut Style,
+    style: &mut BlockStyle,
     dom: &D,
     id: D::NodeId,
     computed: &ComputedValues,
     image_sources: &dyn crate::ImageSourceLookup,
-    font_size: f32,
-    block_level_flow: bool,
-    containing_width: f32,
 ) -> Option<(f32, f32)>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
     if has_default_object_size_only(dom, id) {
-        let (default_width, default_height) = DEFAULT_OBJECT_SIZE;
-        if matches!(computed.width, CssSize::Auto) {
-            style.size.width = Dimension::length(default_width);
-        }
-        if matches!(computed.height, CssSize::Auto) {
-            style.size.height = Dimension::length(default_height);
-        }
-        return Some(DEFAULT_OBJECT_SIZE);
+        return Some(containment::natural_size_of(style, DEFAULT_OBJECT_SIZE));
     }
-    let intrinsic = replaced_intrinsic_size(dom, id, image_sources);
-    apply_natural_replaced_size(
-        style,
-        intrinsic,
-        computed,
-        font_size,
-        block_level_flow,
-        containing_width,
-    )
+    let natural = replaced_intrinsic_size(dom, id, image_sources)?;
+    let natural = containment::natural_size_of(style, natural);
+    apply_natural_ratio(style, natural, computed);
+    Some(natural)
 }
 
-fn apply_natural_replaced_size(
-    style: &mut Style,
-    intrinsic: Option<(f32, f32)>,
+fn apply_natural_ratio(
+    style: &mut BlockStyle,
+    (width, height): (f32, f32),
     computed: &ComputedValues,
-    font_size: f32,
-    block_level_flow: bool,
-    containing_width: f32,
-) -> Option<(f32, f32)> {
-    let natural_ratio = intrinsic
-        .filter(|(width, height)| *width > 0.0 && *height > 0.0)
-        .map(|(width, height)| width / height);
-
-    let width = definite_size(computed.width, font_size);
-    let height = definite_size(computed.height, font_size);
+) {
     if computed.aspect_ratio.uses_natural_ratio()
-        && natural_ratio.is_some()
-        && !(width.is_some() && height.is_some())
+        && let Some(ratio) = BoxRatio::of_content(width / height)
     {
-        style.aspect_ratio = natural_ratio;
+        style.aspect_ratio = Some(ratio);
     }
-
-    let width_auto = matches!(computed.width, CssSize::Auto);
-    let height_auto = matches!(computed.height, CssSize::Auto);
-    let author_ratio = !computed.aspect_ratio.uses_natural_ratio();
-    let content_box = matches!(computed.box_sizing, CssBoxSizing::ContentBox);
-    if let Some((natural_width, natural_height)) =
-        intrinsic.filter(|_| block_level_flow && !author_ratio && content_box)
-    {
-        if width_auto && natural_width > 0.0 && !(!height_auto && natural_ratio.is_some()) {
-            style.size.width = Dimension::length(natural_width);
-        }
-        if height_auto && natural_ratio.is_none() && natural_height > 0.0 {
-            style.size.height = Dimension::length(natural_height);
-        }
-    }
-
-    if let Some(natural) = intrinsic.filter(|(w, h)| {
-        block_level_flow
-            && !author_ratio
-            && !content_box
-            && width_auto
-            && height_auto
-            && *w > 0.0
-            && *h > 0.0
-    }) {
-        let (edge_x, edge_y) = box_edges(computed, font_size, containing_width);
-        let content = |size: CssSize, edge: f32| definite_size(size, font_size).map(|v| v - edge);
-        let (used_width, used_height) = replaced_min_max(
-            natural,
-            content(computed.min_width, edge_x),
-            content(computed.max_width, edge_x),
-            content(computed.min_height, edge_y),
-            content(computed.max_height, edge_y),
-        );
-        style.size.width = Dimension::length(used_width + edge_x);
-        style.size.height = Dimension::length(used_height + edge_y);
-        style.aspect_ratio = None;
-    }
-    intrinsic
 }
 
-pub(in crate::layout) enum ControlBaseline {
-    Line(f32),
-    BottomEdge,
-    Content,
-}
-
-fn form_control_baseline<D>(
-    dom: &D,
-    id: D::NodeId,
-    computed: &ComputedValues,
-    font_size: f32,
-    containing_width: f32,
-    border_box_height: f32,
-    (above, line_height): (f32, f32),
-) -> Option<ControlBaseline>
-where
-    D: LayoutDom,
-    D::NodeId: Copy,
-{
-    let name = dom.element_name(id)?;
-    if name.ns.as_str() != "http://www.w3.org/1999/xhtml" {
-        return None;
-    }
-    let attribute = |local: &str| dom.attribute(id, &Namespace::from(""), &LocalName::from(local));
-    let one_line = match name.local.as_str().to_ascii_lowercase().as_str() {
-        "input" => !matches!(
-            attribute("type").map(str::to_ascii_lowercase).as_deref(),
-            Some("checkbox" | "radio" | "range" | "color" | "file" | "image" | "hidden")
-        ),
-        "select" => {
-            attribute("multiple").is_none()
-                && attribute("size")
-                    .and_then(crate::presentational_hints::parse_non_negative_integer_px)
-                    .is_none_or(|size| size <= 1.0)
+fn box_ratio(computed: &ComputedValues) -> Option<BoxRatio> {
+    let box_sizing = match computed.box_sizing {
+        CssBoxSizing::BorderBox if !computed.aspect_ratio.uses_natural_ratio() => {
+            BlockBoxSizing::BorderBox
         },
-        "textarea" => false,
-        "button" => return Some(ControlBaseline::Content),
-        _ => return None,
+        _ => BlockBoxSizing::ContentBox,
     };
-    if !one_line {
-        return Some(ControlBaseline::BottomEdge);
-    }
-    let px = |value: CssLengthPercentage| {
-        absolute_length_percentage(value, font_size, 16.0, containing_width)
-    };
-    let top = px(computed.padding_top.0)
-        + border_width_px(
-            computed.border_top_style,
-            computed.border_top_width,
-            font_size,
-        );
-    let (_, edges) = box_edges(computed, font_size, containing_width);
-    let content = border_box_height - edges;
-    Some(ControlBaseline::Line(
-        top + (content - line_height) * 0.5 + above,
-    ))
+    BoxRatio::new(computed.aspect_ratio.preferred_ratio()?, box_sizing)
 }
 
 fn box_edges(computed: &ComputedValues, font_size: f32, containing_width: f32) -> (f32, f32) {
@@ -2558,7 +1681,11 @@ where
     if !style.replaced {
         return None;
     }
-    let intrinsic_size = replaced_intrinsic_size(dom, id, image_sources).map(|(width, height)| {
+    let contained = style.size_containment;
+    let natural = replaced_intrinsic_size(dom, id, image_sources)
+        .or((contained.width || contained.height).then_some(DEFAULT_OBJECT_SIZE));
+    let intrinsic_size = natural.map(|natural| {
+        let (width, height) = containment::natural_size_of(style, natural);
         style
             .containing_flow
             .logical_size(PhysicalSize { width, height })
@@ -2617,19 +1744,6 @@ where
         })
         .and_then(crate::presentational_hints::parse_non_negative_integer_px)
         .unwrap_or(default)
-}
-
-fn definite_size(size: CssSize, font_size: f32) -> Option<f32> {
-    let CssSize::Value(value) = size else {
-        return None;
-    };
-    match value {
-        CssLengthPercentage::Length(length) => Some(absolute_length(length, font_size, 16.0)),
-        CssLengthPercentage::Calc(calc) if calc.percentage == 0.0 => {
-            Some(calc.px + calc.em * font_size + calc.rem * 16.0)
-        },
-        _ => None,
-    }
 }
 
 fn collapsed_word_width(text: &str) -> usize {

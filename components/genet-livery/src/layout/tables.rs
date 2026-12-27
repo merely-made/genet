@@ -13,6 +13,10 @@ impl TablePaintModel {
         self.fragments.fragments()
     }
 
+    pub(crate) fn cells_by_track(&self) -> Vec<Vec<usize>> {
+        self.fragments.cells_by_track()
+    }
+
     pub(crate) fn is_separated(&self) -> bool {
         self.separated
     }
@@ -35,16 +39,8 @@ impl TablePaintModel {
             .map(|geometry| geometry.table)
     }
 
-    pub(in crate::layout) fn manages(&self, box_id: BoxId) -> bool {
-        self.fragments.fragments().iter().any(|fragment| {
-            fragment.box_id == box_id
-                && (self.is_collapsed()
-                    || (self.separated && fragment.role != TableFragmentRole::Grid))
-        })
-    }
-
-    pub(in crate::layout) fn clips_cell(&self, box_id: BoxId) -> bool {
-        self.clipped_cells.contains(&box_id)
+    fn manages(&self, part: InternalTableRole) -> bool {
+        self.is_collapsed() || (self.separated && part != InternalTableRole::Grid)
     }
 
     pub(in crate::layout) fn remap_box_ids(&mut self, identities: &buckram::LayoutIdentityMap) {
@@ -64,23 +60,6 @@ impl TablePaintModel {
     }
 }
 
-pub(in crate::layout) fn cell_content_width<Context, Source>(
-    tree: &AlgorithmTree<Context, Source>,
-    cell: AlgorithmNodeId,
-) -> f32 {
-    tree.children(cell)
-        .iter()
-        .filter(|child| !tree.block_style(**child).is_out_of_flow())
-        .map(|child| tree.unrounded_layout(*child).width)
-        .reduce(f32::max)
-        .unwrap_or_else(|| {
-            let border = tree.block_style(cell).border;
-            let padding = tree.used_padding(cell).unwrap_or_default();
-            let edges = border.left + border.right + padding.left + padding.right;
-            (tree.unrounded_layout(cell).width - edges).max(0.0)
-        })
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TablePaintPlane {
     pub(in crate::layout) tables: HashMap<BoxId, TablePaintModel>,
@@ -91,12 +70,37 @@ impl TablePaintPlane {
         self.tables.get(&grid)
     }
 
-    pub(in crate::layout) fn manages(&self, box_id: BoxId) -> bool {
-        self.tables.values().any(|table| table.manages(box_id))
+    fn table_around<Id: Copy + Eq + Hash>(
+        &self,
+        boxes: &buckram::CssBoxTree<Id>,
+        part: BoxId,
+    ) -> Option<&TablePaintModel> {
+        let role_of = |id: BoxId| boxes[id].display.internal_table;
+        let outside = [InternalTableRole::Wrapper, InternalTableRole::Caption];
+        role_of(part).filter(|role| !outside.contains(role))?;
+        let grid = std::iter::successors(Some(part), |id| boxes[*id].parent())
+            .find(|id| role_of(*id) == Some(InternalTableRole::Grid))?;
+        self.table(grid)
     }
 
-    pub(in crate::layout) fn clips_cell(&self, box_id: BoxId) -> bool {
-        self.tables.values().any(|table| table.clips_cell(box_id))
+    pub(in crate::layout) fn manages<Id: Copy + Eq + Hash>(
+        &self,
+        boxes: &buckram::CssBoxTree<Id>,
+        box_id: BoxId,
+    ) -> bool {
+        boxes[box_id].display.internal_table.is_some_and(|part| {
+            self.table_around(boxes, box_id)
+                .is_some_and(|table| table.manages(part))
+        })
+    }
+
+    pub(in crate::layout) fn clips_cell<Id: Copy + Eq + Hash>(
+        &self,
+        boxes: &buckram::CssBoxTree<Id>,
+        box_id: BoxId,
+    ) -> bool {
+        self.table_around(boxes, box_id)
+            .is_some_and(|table| table.clipped_cells.contains(&box_id))
     }
 
     pub(in crate::layout) fn fragments(&self) -> TableFragmentPlane {
@@ -104,10 +108,6 @@ impl TablePaintPlane {
             .iter()
             .map(|(grid, table)| (*grid, table.fragments.clone()))
             .collect()
-    }
-
-    pub(in crate::layout) fn merge(&mut self, other: Self) {
-        self.tables.extend(other.tables);
     }
 
     pub(in crate::layout) fn replace_subtree_from<Id>(
@@ -192,7 +192,7 @@ where
         computed.width
     };
     match block_size_value(block_axis, font_size) {
-        BlockSizeValue::Length(length) if length.percentage == 0.0 => Some(length.px),
+        BlockSizeValue::Length(length) => length.definite_px(),
         _ => None,
     }
 }

@@ -205,7 +205,7 @@ where
         return Some(ScrollMetrics::default());
     }
     let mut edges = fragment_edges(style, fragment);
-    if style.display == Display::Table {
+    if matches!(style.display, Display::Table | Display::InlineTable) {
         edges.border = [0.0; 4];
     }
     let client = (

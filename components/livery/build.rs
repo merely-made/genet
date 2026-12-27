@@ -528,7 +528,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("font-weight", "normal") => "crate::values::FontWeight::Normal",
         ("font-width", "normal") => "crate::values::FontWidth::NORMAL",
         ("flex-direction", "row") => "crate::values::FlexDirection::Row",
-        ("flex-basis", "auto") => "crate::values::FlexBasis::Auto",
+        ("flex-basis", "auto") => "crate::values::FlexBasis::Width(crate::values::Size::Auto)",
         ("flex-factor", "0") => "crate::values::FlexFactor::ZERO",
         ("flex-factor", "1") => "crate::values::FlexFactor::ONE",
         ("flex-wrap", "nowrap") => "crate::values::FlexWrap::NoWrap",
@@ -1146,8 +1146,13 @@ fn generate(db: &Database) -> String {
     }
     out.push_str("}\n\nimpl PropertyValue {\n    pub fn parse(property: PropertyId, input: &str) -> Result<Self, crate::values::ParseError> {\n        match property {\n");
     for property in &db.property {
+        let check = match (property.value_type.as_str(), property.initial.as_str()) {
+            ("size", "none") => ".and_then(crate::values::Size::as_limit)",
+            ("size", _) => ".and_then(crate::values::Size::as_size)",
+            _ => "",
+        };
         out.push_str(&format!(
-            "            PropertyId::{property} => input.parse::<{value_path}>().map(Self::{value_variant}),\n",
+            "            PropertyId::{property} => input.parse::<{value_path}>(){check}.map(Self::{value_variant}),\n",
             property = rust_name(&property.name),
             value_path = value_type_path(&property.value_type),
             value_variant = rust_name(&property.value_type),

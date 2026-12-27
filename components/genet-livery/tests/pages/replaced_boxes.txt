@@ -1,0 +1,799 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px } .p { padding: 2px 5px; border: 1px solid }
+== in a line, plain
+.box x 0 0 200 52
+.box a 10 0 100 50
+.text 0 42 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style=""></canvas></div>
+== in a line, max-width
+.box x 0 0 200 27
+.box a 10 0 50 25
+.text 0 17 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== in a line, min-width
+.box x 0 0 200 77
+.box a 10 0 150 75
+.text 0 67 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== in a line, max-height
+.box x 0 0 200 22
+.box a 10 0 40 20
+.text 0 12 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== in a line, min-height
+.box x 0 0 200 82
+.box a 10 0 160 80
+.text 0 72 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== in a line, both maxima
+.box x 0 0 200 12
+.box a 10 0 20 10
+.text 0 2 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== in a line, both minima
+.box x 0 0 200 92
+.box a 10 0 180 90
+.text 0 82 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== in a line, min-width and max-height
+.box x 0 0 200 22
+.box a 10 0 150 20
+.text 0 12 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== in a line, width
+.box x 0 0 200 22
+.box a 10 0 40 20
+.text 0 12 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== in a line, height
+.box x 0 0 200 32
+.box a 10 0 60 30
+.text 0 22 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== in a line, width and max-height
+.box x 0 0 200 22
+.box a 10 0 80 20
+.text 0 12 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== in a line, height and max-width
+.box x 0 0 200 82
+.box a 10 0 60 80
+.text 0 72 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== in a line, percent width
+.box x 0 0 200 52
+.box a 10 0 100 50
+.text 0 42 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== in a line, percent max-width
+.box x 0 0 200 27
+.box a 10 0 50 25
+.text 0 17 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== in a line, ratio
+.box x 0 0 200 102
+.box a 10 0 100 100
+.text 0 92 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== in a line, ratio and width
+.box x 0 0 200 62
+.box a 10 0 60 60
+.text 0 52 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== in a line, max-width with padding
+.box x 0 0 200 37
+.box a 10 0 60 35
+.text 0 27 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== in a line, border-box max-width with padding
+.box x 0 0 200 32
+.box a 10 0 50 30
+.text 0 22 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== in a line, border-box width with padding
+.box x 0 0 200 32
+.box a 10 0 50 30
+.text 0 22 10 10
+<div class="x">q<canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== block, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; "></canvas></div>
+== block, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-width: 50px"></canvas></div>
+== block, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; min-width: 150px"></canvas></div>
+== block, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-height: 20px"></canvas></div>
+== block, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; min-height: 80px"></canvas></div>
+== block, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-width: 50px; max-height: 10px"></canvas></div>
+== block, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; min-width: 120px; min-height: 90px"></canvas></div>
+== block, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; min-width: 150px; max-height: 20px"></canvas></div>
+== block, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; width: 40px"></canvas></div>
+== block, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; height: 30px"></canvas></div>
+== block, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; width: 80px; max-height: 20px"></canvas></div>
+== block, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; height: 80px; max-width: 60px"></canvas></div>
+== block, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; width: 50%"></canvas></div>
+== block, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-width: 25%"></canvas></div>
+== block, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; aspect-ratio: 1"></canvas></div>
+== block, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; aspect-ratio: 1; width: 60px"></canvas></div>
+== block, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-width: 50px; padding: 5px"></canvas></div>
+== block, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== block, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x"><canvas class="a" width="100" height="50" style="display: block; width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== float, plain
+.box x 0 0 200 0
+.box a 0 0 100 50
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; "></canvas></div>
+== float, max-width
+.box x 0 0 200 0
+.box a 0 0 50 25
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-width: 50px"></canvas></div>
+== float, min-width
+.box x 0 0 200 0
+.box a 0 0 150 75
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; min-width: 150px"></canvas></div>
+== float, max-height
+.box x 0 0 200 0
+.box a 0 0 40 20
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-height: 20px"></canvas></div>
+== float, min-height
+.box x 0 0 200 0
+.box a 0 0 160 80
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; min-height: 80px"></canvas></div>
+== float, both maxima
+.box x 0 0 200 0
+.box a 0 0 20 10
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-width: 50px; max-height: 10px"></canvas></div>
+== float, both minima
+.box x 0 0 200 0
+.box a 0 0 180 90
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; min-width: 120px; min-height: 90px"></canvas></div>
+== float, min-width and max-height
+.box x 0 0 200 0
+.box a 0 0 150 20
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; min-width: 150px; max-height: 20px"></canvas></div>
+== float, width
+.box x 0 0 200 0
+.box a 0 0 40 20
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; width: 40px"></canvas></div>
+== float, height
+.box x 0 0 200 0
+.box a 0 0 60 30
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; height: 30px"></canvas></div>
+== float, width and max-height
+.box x 0 0 200 0
+.box a 0 0 80 20
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; width: 80px; max-height: 20px"></canvas></div>
+== float, height and max-width
+.box x 0 0 200 0
+.box a 0 0 60 80
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; height: 80px; max-width: 60px"></canvas></div>
+== float, percent width
+.box x 0 0 200 0
+.box a 0 0 100 50
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; width: 50%"></canvas></div>
+== float, percent max-width
+.box x 0 0 200 0
+.box a 0 0 50 25
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-width: 25%"></canvas></div>
+== float, ratio
+.box x 0 0 200 0
+.box a 0 0 100 100
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; aspect-ratio: 1"></canvas></div>
+== float, ratio and width
+.box x 0 0 200 0
+.box a 0 0 60 60
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; aspect-ratio: 1; width: 60px"></canvas></div>
+== float, max-width with padding
+.box x 0 0 200 0
+.box a 0 0 60 35
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-width: 50px; padding: 5px"></canvas></div>
+== float, border-box max-width with padding
+.box x 0 0 200 0
+.box a 0 0 50 30
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== float, border-box width with padding
+.box x 0 0 200 0
+.box a 0 0 50 30
+<div class="x"><canvas class="a" width="100" height="50" style="float: left; width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex row, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== flex row, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== flex row, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== flex row, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== flex row, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== flex row, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== flex row, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== flex row, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== flex row, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== flex row, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== flex row, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== flex row, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== flex row, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== flex row, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== flex row, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== flex row, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== flex row, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== flex row, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex row, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex row start, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== flex row start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== flex row start, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== flex row start, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== flex row start, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== flex row start, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== flex row start, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== flex row start, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== flex row start, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== flex row start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== flex row start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== flex row start, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== flex row start, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== flex row start, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== flex row start, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== flex row start, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== flex row start, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== flex row start, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex row start, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex column, plain
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== flex column, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== flex column, min-width
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== flex column, max-height
+.box x 0 0 200 20
+.box a 0 0 200 20
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== flex column, min-height
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== flex column, both maxima
+.box x 0 0 200 10
+.box a 0 0 50 10
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== flex column, both minima
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== flex column, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 200 20
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== flex column, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== flex column, height
+.box x 0 0 200 30
+.box a 0 0 200 30
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== flex column, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== flex column, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== flex column, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== flex column, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== flex column, ratio
+.box x 0 0 200 200
+.box a 0 0 200 200
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== flex column, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== flex column, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== flex column, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex column, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; flex-direction: column"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex column start, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== flex column start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== flex column start, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== flex column start, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== flex column start, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== flex column start, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== flex column start, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== flex column start, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== flex column start, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== flex column start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== flex column start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== flex column start, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== flex column start, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== flex column start, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== flex column start, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== flex column start, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== flex column start, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== flex column start, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== flex column start, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== grid, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== grid, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== grid, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== grid, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== grid, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== grid, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== grid, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== grid, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== grid, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== grid, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== grid, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== grid, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== grid, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== grid, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== grid, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== grid, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== grid, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== grid, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== grid, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: grid"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== grid start, plain
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style=""></canvas></div>
+== grid start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></div>
+== grid start, min-width
+.box x 0 0 200 75
+.box a 0 0 150 75
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></div>
+== grid start, max-height
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></div>
+== grid start, min-height
+.box x 0 0 200 80
+.box a 0 0 160 80
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></div>
+== grid start, both maxima
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></div>
+== grid start, both minima
+.box x 0 0 200 90
+.box a 0 0 180 90
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></div>
+== grid start, min-width and max-height
+.box x 0 0 200 20
+.box a 0 0 150 20
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></div>
+== grid start, width
+.box x 0 0 200 20
+.box a 0 0 40 20
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></div>
+== grid start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></div>
+== grid start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></div>
+== grid start, height and max-width
+.box x 0 0 200 80
+.box a 0 0 60 80
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></div>
+== grid start, percent width
+.box x 0 0 200 50
+.box a 0 0 100 50
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></div>
+== grid start, percent max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></div>
+== grid start, ratio
+.box x 0 0 200 100
+.box a 0 0 100 100
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></div>
+== grid start, ratio and width
+.box x 0 0 200 60
+.box a 0 0 60 60
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></div>
+== grid start, max-width with padding
+.box x 0 0 200 35
+.box a 0 0 60 35
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></div>
+== grid start, border-box max-width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== grid start, border-box width with padding
+.box x 0 0 200 30
+.box a 0 0 50 30
+<div class="x" style="display: grid; align-items: start; justify-items: start"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></div>
+== inline-block, plain
+.box x 10 0 100 52
+.box a 10 0 100 50
+.text 0 42 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style=""></canvas></span></div>
+== inline-block, max-width
+.box x 10 0 50 27
+.box a 10 0 50 25
+.text 0 17 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-width: 50px"></canvas></span></div>
+== inline-block, min-width
+.box x 10 0 150 77
+.box a 10 0 150 75
+.text 0 67 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="min-width: 150px"></canvas></span></div>
+== inline-block, max-height
+.box x 10 0 40 22
+.box a 10 0 40 20
+.text 0 12 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-height: 20px"></canvas></span></div>
+== inline-block, min-height
+.box x 10 0 160 82
+.box a 10 0 160 80
+.text 0 72 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="min-height: 80px"></canvas></span></div>
+== inline-block, both maxima
+.box x 10 0 20 12
+.box a 10 0 20 10
+.text 0 2 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-width: 50px; max-height: 10px"></canvas></span></div>
+== inline-block, both minima
+.box x 10 0 180 92
+.box a 10 0 180 90
+.text 0 82 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="min-width: 120px; min-height: 90px"></canvas></span></div>
+== inline-block, min-width and max-height
+.box x 10 0 150 22
+.box a 10 0 150 20
+.text 0 12 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="min-width: 150px; max-height: 20px"></canvas></span></div>
+== inline-block, width
+.box x 10 0 40 22
+.box a 10 0 40 20
+.text 0 12 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="width: 40px"></canvas></span></div>
+== inline-block, height
+.box x 10 0 60 32
+.box a 10 0 60 30
+.text 0 22 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="height: 30px"></canvas></span></div>
+== inline-block, width and max-height
+.box x 10 0 80 22
+.box a 10 0 80 20
+.text 0 12 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="width: 80px; max-height: 20px"></canvas></span></div>
+== inline-block, height and max-width
+.box x 10 0 60 82
+.box a 10 0 60 80
+.text 0 72 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="height: 80px; max-width: 60px"></canvas></span></div>
+== inline-block, percent width
+.box x 10 0 100 27
+.box a 10 0 50 25
+.text 0 17 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="width: 50%"></canvas></span></div>
+== inline-block, percent max-width
+.box x 10 0 100 14.5
+.box a 10 0 25 12.5
+.text 0 4.5 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-width: 25%"></canvas></span></div>
+== inline-block, ratio
+.box x 10 0 100 102
+.box a 10 0 100 100
+.text 0 92 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="aspect-ratio: 1"></canvas></span></div>
+== inline-block, ratio and width
+.box x 10 0 60 62
+.box a 10 0 60 60
+.text 0 52 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="aspect-ratio: 1; width: 60px"></canvas></span></div>
+== inline-block, max-width with padding
+.box x 10 0 60 37
+.box a 10 0 60 35
+.text 0 27 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px"></canvas></span></div>
+== inline-block, border-box max-width with padding
+.box x 10 0 50 32
+.box a 10 0 50 30
+.text 0 22 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="max-width: 50px; padding: 5px; box-sizing: border-box"></canvas></span></div>
+== inline-block, border-box width with padding
+.box x 10 0 50 32
+.box a 10 0 50 30
+.text 0 22 10 10
+<div>q<span class="x" style="display: inline-block"><canvas class="a" width="100" height="50" style="width: 50px; padding: 5px; box-sizing: border-box"></canvas></span></div>

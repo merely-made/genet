@@ -100,8 +100,11 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
                 };
                 reach = found;
             }
+            let is_text = matches!(css_box.origin, BoxOrigin::Text(_));
             for part in self.fragments.fragments().fragments_for_box(id) {
-                end.include(reach, part.x + part.width, part.y + part.height);
+                if !is_text || (part.width > 0.0 && part.height > 0.0) {
+                    end.include(reach, part.x + part.width, part.y + part.height);
+                }
             }
             let Some(reach) = self.passes(css_box).within(reach) else {
                 continue;
@@ -116,7 +119,9 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
 
     fn include_in_flow(&self, id: BoxId, scroller: Scroller, end: &mut End) {
         let css_box = &self.fragments.boxes()[id];
-        if !css_box.positioning.is_in_flow() {
+        let is_in_a_line = matches!(css_box.origin, BoxOrigin::Text(_))
+            || css_box.display.outside == Some(DisplayOutside::Inline);
+        if is_in_a_line || !css_box.positioning.is_in_flow() {
             return;
         }
         let used = match css_box.origin {

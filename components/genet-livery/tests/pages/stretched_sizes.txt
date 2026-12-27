@@ -1,0 +1,974 @@
+css: body { margin: 0; font: 10px/10px a } .x { background: lime } .w { width: 200px } .h { height: 100px } .i { display: inline-block } .f { float: left } .r { display: flow-root } .fl { display: flex } .co { display: flex; flex-direction: column } .g { display: grid } .a { position: absolute } .rel { position: relative; width: 200px; height: 100px }
+== a block, high
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 0 0 20 10
+<div class="p r w h"><div class=x style="height: stretch">aa</div></div>
+== a float, high
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p r w h"><div class="x f" style="height: stretch">aa</div></div>
+== an inline-block, wide
+.box p 0 0 200 20
+.box x 0 10 200 10
+.text 0 0 10 10
+.text 0 10 20 10
+<div class="p r w">b <div class="x i" style="width: stretch">aa</div></div>
+== a canvas, high
+.box p 0 0 200 100
+.box x 0 0 200 100
+<div class="p r w h"><canvas class=x width=20 height=10 style="display: block; height: stretch"></canvas></div>
+== a canvas in a line, wide
+.box p 0 0 200 102
+.box x 0 0 200 100
+<div class="p r w"><canvas class=x width=20 height=10 style="width: stretch"></canvas></div>
+== a positioned box, wide
+.box p 0 0 200 100
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p rel"><div class="x a" style="width: stretch">aa</div></div>
+== a positioned box with insets, both ways
+.box p 0 0 200 100
+.box x 40 10 140 60
+.text 40 10 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; inset: 10px 20px 30px 40px">aa</div></div>
+== a positioned box with one inset, both ways
+.box p 0 0 200 100
+.box x 0 0 180 70
+.text 0 0 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; right: 20px; bottom: 30px">aa</div></div>
+== a flex item across
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="height: stretch; align-self: start">aa</div></div>
+== a flex item across, no height
+.box p 0 0 200 50
+.box x 0 0 20 50
+.text 0 0 20 10
+.text 20 0 10 10
+<div class="p fl w"><div class=x style="height: stretch; align-self: start">aa</div><div style="height: 50px">b</div></div>
+== a flex item along
+.box p 0 0 200 10
+.box x 0 0 170 10
+.text 0 0 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch">aa</div><div style="flex: none">bbb</div></div>
+== a column item across
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p co w"><div class=x style="width: stretch; align-self: start">aa</div></div>
+== a column item along
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 0 0 20 10
+<div class="p co w h"><div class=x style="height: stretch; flex: none">aa</div></div>
+== a column item along, no height
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p co w"><div class=x style="height: stretch; flex: none">aa</div></div>
+== a grid item, both ways
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 0 0 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; place-self: start">aa</div></div>
+== a grid item in an automatic row
+.box p 0 0 200 50
+.box x 0 0 100 50
+.text 0 0 20 10
+.text 100 0 10 10
+<div class="p g w" style="grid-template-columns: 1fr 1fr"><div class=x style="height: stretch; align-self: start">aa</div><div style="height: 50px">b</div></div>
+== a table, high
+.box p 0 0 200 100
+.box x 0 0 22 100
+.text 1 45 20 10
+<div class="p r w h"><table class=x cellspacing=0 style="height: stretch"><tr><td>aa</td></tr></table></div>
+== a canvas, wide, margins
+.box p 0 0 200 112
+.box x 5 7 184 92
+<div class="p r w"><canvas class=x width=20 height=10 style="display: block; width: stretch; margin: 7px 11px 13px 5px"></canvas></div>
+== a canvas, high, margins
+.box p 0 0 200 100
+.box x 5 7 160 80
+<div class="p r w h"><canvas class=x width=20 height=10 style="display: block; height: stretch; margin: 7px 11px 13px 5px"></canvas></div>
+== a canvas in a line, wide, margins
+.box p 0 0 200 114
+.box x 5 7 184 92
+<div class="p r w"><canvas class=x width=20 height=10 style="width: stretch; margin: 7px 11px 13px 5px"></canvas></div>
+== a canvas in a line, high, margins
+.box p 0 0 200 100
+.box x 5 7 160 80
+<div class="p r w h"><canvas class=x width=20 height=10 style="height: stretch; margin: 7px 11px 13px 5px"></canvas></div>
+== a positioned box, wide, margins
+.box p 0 0 200 100
+.box x 5 7 184 10
+.text 5 7 20 10
+<div class="p rel"><div class="x a" style="width: stretch; margin: 7px 11px 13px 5px">aa</div></div>
+== a positioned box, high, margins
+.box p 0 0 200 100
+.box x 5 7 20 80
+.text 5 7 20 10
+<div class="p rel"><div class="x a" style="height: stretch; margin: 7px 11px 13px 5px">aa</div></div>
+== a flex item across, margins
+.box p 0 0 200 100
+.box x 5 7 20 80
+.text 5 7 20 10
+<div class="p fl w h"><div class=x style="height: stretch; align-self: start; margin: 7px 11px 13px 5px">aa</div></div>
+== a flex item along, margins
+.box p 0 0 200 30
+.box x 5 7 154 10
+.text 5 7 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; margin: 7px 11px 13px 5px">aa</div><div style="flex: none">bbb</div></div>
+== a column item along, margins
+.box p 0 0 200 100
+.box x 5 7 184 80
+.text 5 7 20 10
+<div class="p co w h"><div class=x style="height: stretch; flex: none; margin: 7px 11px 13px 5px">aa</div></div>
+== a grid item, both ways, margins
+.box p 0 0 200 100
+.box x 5 7 184 80
+.text 5 7 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; place-self: start; margin: 7px 11px 13px 5px">aa</div></div>
+== a grid item in an automatic row, margins
+.box p 0 0 200 50
+.box x 5 7 84 30
+.text 5 7 20 10
+.text 100 0 10 10
+<div class="p g w" style="grid-template-columns: 1fr 1fr"><div class=x style="height: stretch; align-self: start; margin: 7px 11px 13px 5px">aa</div><div style="height: 50px">b</div></div>
+== a block, high, padding and border
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 6 5 20 10
+<div class="p r w h"><div class=x style="height: stretch; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a float, wide, padding and border
+.box p 0 0 200 20
+.box x 0 0 200 20
+.text 6 5 20 10
+<div class="p r w"><div class="x f" style="width: stretch; padding: 3px 4px; border: 2px solid">aa</div></div>
+== an inline-block, wide, padding and border
+.box p 0 0 200 30
+.box x 0 10 200 20
+.text 0 0 10 10
+.text 6 15 20 10
+<div class="p r w">b <div class="x i" style="width: stretch; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a canvas, high, padding and border
+.box p 0 0 200 100
+.box x 0 0 192 100
+<div class="p r w h"><canvas class=x width=20 height=10 style="display: block; height: stretch; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a canvas in a line, wide, padding and border
+.box p 0 0 200 106
+.box x 0 0 200 104
+<div class="p r w"><canvas class=x width=20 height=10 style="width: stretch; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a positioned box, high, padding and border
+.box p 0 0 200 100
+.box x 0 0 32 100
+.text 6 5 20 10
+<div class="p rel"><div class="x a" style="height: stretch; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box with insets, both ways, padding and border
+.box p 0 0 200 100
+.box x 40 10 140 60
+.text 46 15 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; inset: 10px 20px 30px 40px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box with one inset, both ways, padding and border
+.box p 0 0 200 100
+.box x 0 0 180 70
+.text 6 5 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; right: 20px; bottom: 30px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a flex item along, padding and border
+.box p 0 0 200 20
+.box x 0 0 170 20
+.text 6 5 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; padding: 3px 4px; border: 2px solid">aa</div><div style="flex: none">bbb</div></div>
+== a column item across, padding and border
+.box p 0 0 200 20
+.box x 0 0 200 20
+.text 6 5 20 10
+<div class="p co w"><div class=x style="width: stretch; align-self: start; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a column item along, no height, padding and border
+.box p 0 0 200 20
+.box x 0 0 200 20
+.text 6 5 20 10
+<div class="p co w"><div class=x style="height: stretch; flex: none; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a grid item in an automatic row, padding and border
+.box p 0 0 200 50
+.box x 0 0 100 50
+.text 6 5 20 10
+.text 100 0 10 10
+<div class="p g w" style="grid-template-columns: 1fr 1fr"><div class=x style="height: stretch; align-self: start; padding: 3px 4px; border: 2px solid">aa</div><div style="height: 50px">b</div></div>
+== a table, high, padding and border
+.box p 0 0 200 100
+.box x 0 0 34 100
+.text 7 45 20 10
+<div class="p r w h"><table class=x cellspacing=0 style="height: stretch; padding: 3px 4px; border: 2px solid"><tr><td>aa</td></tr></table></div>
+== a block, wide, all edges
+.box p 0 7 200 20
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p w"><div class=x style="width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a block, high, all edges
+.box p 0 0 200 100
+.box x 5 7 184 80
+.text 11 12 20 10
+<div class="p r w h"><div class=x style="height: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a canvas, wide, all edges
+.box p 0 0 200 116
+.box x 5 7 184 96
+<div class="p r w"><canvas class=x width=20 height=10 style="display: block; width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a canvas, high, all edges
+.box p 0 0 200 100
+.box x 5 7 152 80
+<div class="p r w h"><canvas class=x width=20 height=10 style="display: block; height: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a canvas in a line, wide, all edges
+.box p 0 0 200 118
+.box x 5 7 184 96
+<div class="p r w"><canvas class=x width=20 height=10 style="width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a canvas in a line, high, all edges
+.box p 0 0 200 100
+.box x 5 7 152 80
+<div class="p r w h"><canvas class=x width=20 height=10 style="height: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a positioned box, wide, all edges
+.box p 0 0 200 100
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box, high, all edges
+.box p 0 0 200 100
+.box x 5 7 32 80
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="height: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box with one inset, both ways, all edges
+.box p 0 0 200 100
+.box x 5 7 164 50
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; right: 20px; bottom: 30px; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a flex item across, no height, all edges
+.box p 0 0 200 50
+.box x 5 7 32 30
+.text 11 12 20 10
+.text 48 0 10 10
+<div class="p fl w"><div class=x style="height: stretch; align-self: start; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div><div style="height: 50px">b</div></div>
+== a flex item along, all edges
+.box p 0 0 200 40
+.box x 5 7 154 20
+.text 11 12 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div><div style="flex: none">bbb</div></div>
+== a rigid flex item along, all edges
+.box p 0 0 200 40
+.box x 5 7 184 20
+.text 11 12 20 10
+.text 200 0 30 10
+<div class="p fl w"><div class=x style="flex: none; width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div><div style="flex: none">bbb</div></div>
+== a column item along, no height, all edges
+.box p 0 0 200 40
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p co w"><div class=x style="height: stretch; flex: none; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a table, wide, all edges
+.box p 0 0 200 42
+.box x 5 7 184 22
+.text 12 13 20 10
+<div class="p r w"><table class=x cellspacing=0 style="width: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"><tr><td>aa</td></tr></table></div>
+== a table, high, all edges
+.box p 0 0 200 100
+.box x 5 7 34 80
+.text 12 42 20 10
+<div class="p r w h"><table class=x cellspacing=0 style="height: stretch; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"><tr><td>aa</td></tr></table></div>
+== a float, wide, all edges, border-box
+.box p 0 0 200 40
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p r w"><div class="x f" style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a float, high, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 32 80
+.text 11 12 20 10
+<div class="p r w h"><div class="x f" style="height: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== an inline-block, wide, all edges, border-box
+.box p 0 0 200 50
+.box x 5 17 184 20
+.text 0 0 10 10
+.text 11 22 20 10
+<div class="p r w">b <div class="x i" style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== an inline-block, high, all edges, border-box
+.box p 0 0 200 100
+.box x 25 7 32 80
+.text 0 12 10 10
+.text 31 12 20 10
+<div class="p r w h">b <div class="x i" style="height: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a canvas in a line, wide, all edges, border-box
+.box p 0 0 200 118
+.box x 5 7 184 96
+<div class="p r w"><canvas class=x width=20 height=10 style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a canvas in a line, high, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 152 80
+<div class="p r w h"><canvas class=x width=20 height=10 style="height: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"></canvas></div>
+== a positioned box, wide, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box, high, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 32 80
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="height: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box with insets, both ways, all edges, border-box
+.box p 0 0 200 100
+.box x 45 17 124 40
+.text 51 22 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; inset: 10px 20px 30px 40px; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a positioned box with one inset, both ways, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 164 50
+.text 11 12 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; right: 20px; bottom: 30px; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a flex item along, all edges, border-box
+.box p 0 0 200 40
+.box x 5 7 154 20
+.text 11 12 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div><div style="flex: none">bbb</div></div>
+== a flex-basis, all edges, border-box
+.box p 0 0 200 40
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p fl w"><div class=x style="flex: 0 0 stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a column item across, all edges, border-box
+.box p 0 0 200 40
+.box x 5 7 184 20
+.text 11 12 20 10
+<div class="p co w"><div class=x style="width: stretch; align-self: start; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a grid item, both ways, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 184 80
+.text 11 12 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; place-self: start; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div></div>
+== a grid item in an automatic row, all edges, border-box
+.box p 0 0 200 50
+.box x 5 7 84 30
+.text 11 12 20 10
+.text 100 0 10 10
+<div class="p g w" style="grid-template-columns: 1fr 1fr"><div class=x style="height: stretch; align-self: start; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid">aa</div><div style="height: 50px">b</div></div>
+== a table, wide, all edges, border-box
+.box p 0 0 200 42
+.box x 5 7 184 22
+.text 12 13 20 10
+<div class="p r w"><table class=x cellspacing=0 style="width: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"><tr><td>aa</td></tr></table></div>
+== a table, high, all edges, border-box
+.box p 0 0 200 100
+.box x 5 7 34 80
+.text 12 42 20 10
+<div class="p r w h"><table class=x cellspacing=0 style="height: stretch; box-sizing: border-box; margin: 7px 11px 13px 5px; padding: 3px 4px; border: 2px solid"><tr><td>aa</td></tr></table></div>
+== a float, wide, auto margins
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p r w"><div class="x f" style="width: stretch; margin: auto">aa</div></div>
+== a float, high, auto margins
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p r w h"><div class="x f" style="height: stretch; margin: auto">aa</div></div>
+== a positioned box with insets, both ways, auto margins
+.box p 0 0 200 100
+.box x 40 10 140 60
+.text 40 10 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; inset: 10px 20px 30px 40px; margin: auto">aa</div></div>
+== a flex item across, auto margins
+.box p 0 0 200 100
+.box x 90 0 20 100
+.text 90 0 20 10
+<div class="p fl w h"><div class=x style="height: stretch; align-self: start; margin: auto">aa</div></div>
+== a flex item along, auto margins
+.box p 0 0 200 10
+.box x 0 0 170 10
+.text 0 0 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; margin: auto">aa</div><div style="flex: none">bbb</div></div>
+== a rigid flex item along, auto margins
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+.text 200 0 30 10
+<div class="p fl w"><div class=x style="flex: none; width: stretch; margin: auto">aa</div><div style="flex: none">bbb</div></div>
+== a column item across, auto margins
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p co w"><div class=x style="width: stretch; align-self: start; margin: auto">aa</div></div>
+== a grid item, both ways, auto margins
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 0 0 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; place-self: start; margin: auto">aa</div></div>
+== a grid item in an automatic row, auto margins
+.box p 0 0 200 50
+.box x 40 0 20 50
+.text 40 0 20 10
+.text 100 0 10 10
+<div class="p g w" style="grid-template-columns: 1fr 1fr"><div class=x style="height: stretch; align-self: start; margin: auto">aa</div><div style="height: 50px">b</div></div>
+== a table, wide, auto margins
+.box p 0 0 200 12
+.box x 0 0 200 12
+.text 1 1 20 10
+<div class="p r w"><table class=x cellspacing=0 style="width: stretch; margin: auto"><tr><td>aa</td></tr></table></div>
+== a table, high, auto margins
+.box p 0 0 200 100
+.box x 89 0 22 100
+.text 90 45 20 10
+<div class="p r w h"><table class=x cellspacing=0 style="height: stretch; margin: auto"><tr><td>aa</td></tr></table></div>
+== a float, wide, one auto margin
+.box p 0 0 200 10
+.box x 0 0 180 10
+.text 0 0 20 10
+<div class="p r w"><div class="x f" style="width: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== a float, high, one auto margin
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p r w h"><div class="x f" style="height: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== an inline-block, wide, one auto margin
+.box p 0 0 200 20
+.box x 0 10 180 10
+.text 0 0 10 10
+.text 0 10 20 10
+<div class="p r w">b <div class="x i" style="width: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== an inline-block, high, one auto margin
+.box p 0 0 200 100
+.box x 20 0 20 100
+.text 0 0 10 10
+.text 20 0 20 10
+<div class="p r w h">b <div class="x i" style="height: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== a canvas, wide, one auto margin
+.box p 0 0 200 90
+.box x 0 0 180 90
+<div class="p r w"><canvas class=x width=20 height=10 style="display: block; width: stretch; margin-left: auto; margin-right: 20px"></canvas></div>
+== a canvas, high, one auto margin
+.box p 0 0 200 100
+.box x 0 0 200 100
+<div class="p r w h"><canvas class=x width=20 height=10 style="display: block; height: stretch; margin-left: auto; margin-right: 20px"></canvas></div>
+== a positioned box, wide, one auto margin
+.box p 0 0 200 100
+.box x 0 0 180 10
+.text 0 0 20 10
+<div class="p rel"><div class="x a" style="width: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== a positioned box, high, one auto margin
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p rel"><div class="x a" style="height: stretch; margin-left: auto; margin-right: 20px">aa</div></div>
+== a positioned box with insets, both ways, one auto margin
+.box p 0 0 200 100
+.box x 40 10 120 60
+.text 40 10 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; inset: 10px 20px 30px 40px; margin-left: auto; margin-right: 20px">aa</div></div>
+== a positioned box with one inset, both ways, one auto margin
+.box p 0 0 200 100
+.box x 0 0 160 70
+.text 0 0 20 10
+<div class="p rel"><div class="x a" style="width: stretch; height: stretch; right: 20px; bottom: 30px; margin-left: auto; margin-right: 20px">aa</div></div>
+== a flex item along, one auto margin
+.box p 0 0 200 10
+.box x 0 0 150 10
+.text 0 0 20 10
+.text 170 0 30 10
+<div class="p fl w"><div class=x style="width: stretch; margin-left: auto; margin-right: 20px">aa</div><div style="flex: none">bbb</div></div>
+== a column item along, one auto margin
+.box p 0 0 200 100
+.box x 160 0 20 100
+.text 160 0 20 10
+<div class="p co w h"><div class=x style="height: stretch; flex: none; margin-left: auto; margin-right: 20px">aa</div></div>
+== a grid item, both ways, one auto margin
+.box p 0 0 200 100
+.box x 0 0 180 100
+.text 0 0 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; place-self: start; margin-left: auto; margin-right: 20px">aa</div></div>
+== height in a parent, plain
+.box p 0 10 200 100
+.box x 10 10 180 100
+.text 10 10 20 10
+<div class="p w h" style=""><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== height in a parent, with a border on top
+.box p 0 0 200 103
+.box x 10 13 180 90
+.text 10 13 20 10
+<div class="p w h" style="border-top: 3px solid"><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== max-height in a parent, with a border on top
+.box p 0 0 200 103
+.box x 10 13 180 90
+.text 10 13 20 10
+<div class="p w h" style="border-top: 3px solid"><div class=x style="height: 300px; max-height: stretch; margin: 10px">aa</div></div>
+== min-height in a parent, with padding below
+.box p 0 10 200 103
+.box x 10 10 180 90
+.text 10 10 20 10
+<div class="p w h" style="padding-bottom: 3px"><div class=x style="min-height: stretch; margin: 10px">aa</div></div>
+== max-height in a parent, with padding below
+.box p 0 10 200 103
+.box x 10 10 180 90
+.text 10 10 20 10
+<div class="p w h" style="padding-bottom: 3px"><div class=x style="height: 300px; max-height: stretch; margin: 10px">aa</div></div>
+== height in a parent, flow-root
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="display: flow-root"><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== min-height in a parent, flow-root
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="display: flow-root"><div class=x style="min-height: stretch; margin: 10px">aa</div></div>
+== max-height in a parent, flow-root
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="display: flow-root"><div class=x style="height: 300px; max-height: stretch; margin: 10px">aa</div></div>
+== min-height in a parent, a float
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="float: left"><div class=x style="min-height: stretch; margin: 10px">aa</div></div>
+== height in a parent, an inline-block
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="display: inline-block"><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== min-height in a parent, an inline-block
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="display: inline-block"><div class=x style="min-height: stretch; margin: 10px">aa</div></div>
+== height in a parent, positioned
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="position: absolute"><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== min-height in a parent, positioned
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p w h" style="position: absolute"><div class=x style="min-height: stretch; margin: 10px">aa</div></div>
+== max-height in a parent, a flex item
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div style="display: flex"><div class="p w h"><div class=x style="height: 300px; max-height: stretch; margin: 10px">aa</div></div></div>
+== height in a parent, a cell
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<table cellspacing=0 cellpadding=0><tr><td class=p style="width: 200px; height: 100px"><div class=x style="height: stretch; margin: 10px">aa</div></td></tr></table>
+== height after a line
+.box p 0 0 200 100
+.box x 10 20 180 100
+.text 0 0 20 10
+.text 10 20 20 10
+<div class="p w h">bb<div class=x style="height: stretch; margin: 10px">aa</div></div>
+== height between empty blocks
+.box p 0 10 200 100
+.box x 10 10 180 100
+.text 10 10 20 10
+<div class="p w h"><div></div><div class=x style="height: stretch; margin: 10px">aa</div><div></div></div>
+== height after a 20px block
+.box p 0 0 200 100
+.box x 10 30 180 100
+.text 10 30 20 10
+<div class="p w h"><div style="height: 20px"></div><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== height in a block in a block
+.box p 0 10 200 100
+.box x 10 10 180 100
+.text 10 10 20 10
+<div class="w h"><div class=p style="height: 100%"><div class=x style="height: stretch; margin: 10px">aa</div></div></div>
+== height of a flow-root beside a float
+.box p 0 10 200 100
+.box x 20 10 170 100
+.text 20 10 20 10
+<div class="p w h"><div class=f style="width: 20px; height: 30px"></div><div class="x r" style="height: stretch; margin: 10px">aa</div></div>
+== percentages in a stretched box
+.box p 0 0 200 100
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p w h"><div style="height: stretch"><div class=x style="height: 50%">aa</div></div></div>
+== height in body
+.box html 0 0 800 30
+.box body 0 10 800 10
+.box x 10 10 780 10
+.text 10 10 20 10
+<div class=x style="height: stretch; margin: 10px">aa</div>
+== height in an automatic parent
+.box p 0 10 200 10
+.box x 10 10 180 10
+.text 10 10 20 10
+<div class="p w"><div class=x style="height: stretch; margin: 10px">aa</div></div>
+== width in max-content
+.box p 0 0 60 20
+.box x 5 0 50 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="width: max-content"><div class=x style="width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== max-width in max-content
+.box p 0 0 80 20
+.box x 5 0 70 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="width: max-content"><div class=x style="width: 70px; max-width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== max-width of a float in max-content
+.box p 0 0 140 10
+.box x 5 0 70 10
+.text 5 0 20 10
+.text 80 0 30 10 | 120 0 20 10
+<div class=w><div class=p style="width: max-content"><div class="x f" style="width: 70px; max-width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== width of a float in min-content
+.box p 0 0 30 30
+.box x 5 0 20 10
+.text 5 0 20 10
+.text 0 10 30 10 | 0 20 20 10
+<div class=w><div class=p style="width: min-content"><div class="x f" style="width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== min-width in min-content
+.box p 0 0 30 30
+.box x 5 0 20 10
+.text 5 0 20 10
+.text 0 10 30 10 | 0 20 20 10
+<div class=w><div class=p style="width: min-content"><div class=x style="min-width: stretch; width: 5px; margin: 0 5px">aa</div>bbb bb</div></div>
+== min-width of a float in min-content
+.box p 0 0 30 30
+.box x 5 0 20 10
+.text 5 0 20 10
+.text 0 10 30 10 | 0 20 20 10
+<div class=w><div class=p style="width: min-content"><div class="x f" style="min-width: stretch; width: 5px; margin: 0 5px">aa</div>bbb bb</div></div>
+== min-width of a float in a float
+.box p 0 0 75 20
+.box x 5 0 65 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="float: left"><div class="x f" style="min-width: stretch; width: 5px; margin: 0 5px">aa</div>bbb bb</div></div>
+== min-width in an inline-block
+.box p 0 0 60 20
+.box x 5 0 50 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="display: inline-block"><div class=x style="min-width: stretch; width: 5px; margin: 0 5px">aa</div>bbb bb</div></div>
+== max-width of a float in an inline-block
+.box p 0 0 140 10
+.box x 5 0 70 10
+.text 5 0 20 10
+.text 80 0 30 10 | 120 0 20 10
+<div class=w><div class=p style="display: inline-block"><div class="x f" style="width: 70px; max-width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== width in fit-content
+.box p 0 0 60 20
+.box x 5 0 50 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="width: fit-content"><div class=x style="width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== max-width in fit-content
+.box p 0 0 80 20
+.box x 5 0 70 10
+.text 5 0 20 10
+.text 0 10 30 10 | 40 10 20 10
+<div class=w><div class=p style="width: fit-content"><div class=x style="width: 70px; max-width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== max-width of a float in fit-content
+.box p 0 0 140 10
+.box x 5 0 70 10
+.text 5 0 20 10
+.text 80 0 30 10 | 120 0 20 10
+<div class=w><div class=p style="width: fit-content"><div class="x f" style="width: 70px; max-width: stretch; margin: 0 5px">aa</div>bbb bb</div></div>
+== a flow-root beside a float
+.box p 0 0 200 10
+.box x 80 0 120 10
+.text 80 0 20 10
+<div class="p w"><div class=f style="width: 80px; height: 30px"></div><div class="x r" style="width: stretch">aa</div></div>
+== a flow-root beside a float, maximum
+.box p 0 0 200 10
+.box x 80 0 120 10
+.text 80 0 20 10
+<div class="p w"><div class=f style="width: 80px; height: 30px"></div><div class="x r" style="width: 1000px; max-width: stretch">aa</div></div>
+== a block beside a float
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 80 0 20 10
+<div class="p w"><div class=f style="width: 80px; height: 30px"></div><div class="x" style="width: stretch">aa</div></div>
+== a float beside a float
+.box p 0 0 200 0
+.box x 0 30 200 10
+.text 0 30 20 10
+<div class="p w"><div class=f style="width: 80px; height: 30px"></div><div class="x f" style="width: stretch">aa</div></div>
+== a table beside a float
+.differs tables are sized before their container
+.box p 0 0 200 12
+.box x 80 0 120 12
+.text 81 1 20 10
+<div class="p w"><div class=f style="width: 80px; height: 30px"></div><table class=x cellspacing=0 style="width: stretch"><tr><td>aa</td></tr></table></div>
+== a limited flex item, auto
+.box p 0 0 200 100
+.box x 0 0 20 40
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="height: stretch; max-height: 40px; align-self: auto">aa</div></div>
+== a limited grid item, auto
+.box p 0 0 200 100
+.box x 0 0 40 30
+.text 0 0 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; max-width: 40px; max-height: 30px; place-self: auto">aa</div></div>
+== a limited flex item, start
+.box p 0 0 200 100
+.box x 0 0 20 40
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="height: stretch; max-height: 40px; align-self: start">aa</div></div>
+== a minimum across, start
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="min-height: stretch; align-self: start">aa</div></div>
+== a limited flex item, center
+.box p 0 0 200 100
+.box x 0 30 20 40
+.text 0 30 20 10
+<div class="p fl w h"><div class=x style="height: stretch; max-height: 40px; align-self: center">aa</div></div>
+== a limited column item, end
+.box p 0 0 200 100
+.box x 160 0 40 10
+.text 160 0 20 10
+<div class="p co w h"><div class=x style="width: stretch; max-width: 40px; align-self: end">aa</div></div>
+== a limited grid item, end
+.box p 0 0 200 100
+.box x 160 70 40 30
+.text 160 70 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; max-width: 40px; max-height: 30px; place-self: end">aa</div></div>
+== a maximum across, end
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="height: 300px; max-height: stretch; align-self: end">aa</div></div>
+== a limited grid item, stretch
+.box p 0 0 200 100
+.box x 0 0 40 30
+.text 0 0 20 10
+<div class="p g w h"><div class=x style="width: stretch; height: stretch; max-width: 40px; max-height: 30px; place-self: stretch">aa</div></div>
+== a minimum across, stretch
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="min-height: stretch; align-self: stretch">aa</div></div>
+== a maximum across, stretch
+.box p 0 0 200 100
+.box x 0 0 20 100
+.text 0 0 20 10
+<div class="p fl w h"><div class=x style="height: 300px; max-height: stretch; align-self: stretch">aa</div></div>
+== lines of a flex box
+.box p 0 0 200 100
+.box x 0 0 150 100
+.box y 150 0 40 30
+.box z 0 100 150 100
+.text 0 0 20 10
+.text 0 100 20 10
+<div class="p fl w h" style="flex-wrap: wrap; align-content: start"><div class=x style="height: stretch; width: 150px">aa</div><div class=y style="height: 30px; width: 40px"></div><div class=z style="height: stretch; width: 150px">aa</div></div>
+== a minimum in lines
+.box p 0 0 200 100
+.box x 0 0 150 100
+.box y 150 0 40 30
+.box z 0 100 150 100
+.text 0 0 20 10
+.text 0 100 20 10
+<div class="p fl w h" style="flex-wrap: wrap; align-content: start"><div class=x style="min-height: stretch; width: 150px">aa</div><div class=y style="height: 30px; width: 40px"></div><div class=z style="min-height: stretch; width: 150px">aa</div></div>
+== a minimum along
+.box p 0 0 200 10
+.box x 0 0 200 10
+.box y 200 0 10 10
+.text 0 0 20 10
+.text 200 0 10 10
+<div class="p fl w"><div class=x style="min-width: stretch">aa</div><div class=y>b</div></div>
+== a maximum along
+.box p 0 0 200 10
+.box x 10 0 180 10
+.box y 200 0 10 10
+.text 10 0 20 10
+.text 200 0 10 10
+<div class="p fl w"><div class=x style="flex: none; width: 300px; max-width: stretch; margin: 0 10px">aa</div><div class=y>b</div></div>
+== a minimum along an automatic column
+.box p 0 0 200 50
+.box x 0 0 200 0
+.box y 0 0 200 10
+.text 0 0 20 10
+.text 0 0 10 10
+<div class="p co w" style="min-height: 50px"><div class=x style="min-height: stretch; flex-basis: 0">aa</div><div class=y>b</div></div>
+== items of a shrinking flex box
+.box p 0 0 50 10
+.box x 0 0 20 10
+.box y 20 0 30 10
+.text 0 0 20 10
+.text 20 0 30 10
+<div class=w><div class="p f fl"><div class=x style="width: stretch">aa</div><div class=y>bbb</div></div></div>
+== items of a shrinking column
+.box p 0 0 30 20
+.box x 0 0 30 10
+.box y 0 10 30 10
+.text 0 0 20 10
+.text 0 10 30 10
+<div class=w><div class="p f co"><div class=x style="width: stretch; align-self: start">aa</div><div class=y>bbb</div></div></div>
+== basis in an automatic column
+.box p 0 0 200 20
+.box x 5 5 190 10
+.text 5 5 20 10
+<div class="p co w"><div class=x style="flex: 0 0 stretch; margin: 5px">aa</div></div>
+== a canvas across a column
+.box p 0 0 200 100
+.box x 0 0 200 100
+<div class="p co w h"><canvas class=x width=20 height=10 style="width: stretch; align-self: start"></canvas></div>
+== a ratio across a flex box
+.box p 0 0 200 100
+.box x 0 0 50 100
+<div class="p fl w h"><div class=x style="height: stretch; aspect-ratio: 1/2; align-self: start"></div></div>
+== a ratio across lines
+.box p 0 0 200 100
+.box x 0 0 50 100
+.box y 50 0 10 20
+<div class="p fl w h" style="flex-wrap: wrap"><div class=x style="height: stretch; aspect-ratio: 1/2"></div><div class=y style="height: 20px; width: 10px"></div></div>
+== a ratio, high
+.box p 0 0 200 100
+.box x 10 10 40 80
+.text 10 10 20 10
+<div class="p r w h"><div class=x style="height: stretch; aspect-ratio: 1/2; margin: 10px">aa</div></div>
+== a ratio, greatest height
+.box p 0 0 200 100
+.box x 0 0 50 100
+.text 0 0 20 10
+<div class="p r w h"><div class="x" style="max-height: stretch; aspect-ratio: 1/2">aa</div></div>
+== a flex box, high
+.box p 0 0 200 100
+.box x 5 5 190 90
+.box y 5 5 20 90
+.text 5 5 20 10
+<div class="p r w h"><div class="x fl" style="height: stretch; margin: 5px"><div class=y>aa</div></div></div>
+== a grid, least height
+.box p 0 0 200 100
+.box x 5 5 190 90
+.box y 5 5 190 90
+.text 5 5 20 10
+<div class="p r w h"><div class="x g" style="min-height: stretch; margin: 5px"><div class=y>aa</div></div></div>
+== an inline flex box, both ways
+.differs display: inline-flex is missing
+.box p 0 0 200 100
+.box x 5 15 190 90
+.box y 5 15 20 90
+.text 0 0 10 10
+.text 5 15 20 10
+<div class="p r w h">b<div class="x" style="display: inline-flex; width: stretch; height: stretch; margin: 5px"><div class=y>aa</div></div></div>
+== a grid item, least and greatest
+.box p 0 0 200 100
+.box x 5 5 190 200
+.text 5 5 20 10
+<div class="p g w h"><div class=x style="width: 10px; min-width: stretch; height: 200px; max-height: stretch; place-self: start; margin: 5px">aa</div></div>
+== a grid item in an automatic column
+.box p 0 0 50 10
+.box x 0 0 20 10
+.box y 20 0 30 10
+.text 0 0 20 10
+.text 20 0 30 10
+<div class=w><div class="p g f" style="grid-template-columns: auto auto"><div class=x style="width: stretch; justify-self: start">aa</div><div class=y>bbb</div></div></div>
+== a ratio in a grid
+.box p 0 0 200 100
+.box x 0 0 50 100
+<div class="p g w h"><div class=x style="height: stretch; aspect-ratio: 1/2; place-self: start"></div></div>
+== left only, wide, ltr
+.box p 0 0 200 100
+.box x 30 0 170 10
+.text 30 0 20 10
+<div class="p rel" style="direction: ltr"><div class="x a" style="left: 30px; width: stretch">aa</div></div>
+== static, wide, rtl
+.box p 0 0 200 100
+.box x 0 0 170 10
+.text 150 0 20 10
+<div class="p rel" style="direction: rtl"><div style="width: 50px; height: 20px; margin: 0 30px"><div class="x a" style="width: stretch">aa</div></div></div>
+== right only, wide, rtl
+.box p 0 0 200 100
+.box x 0 0 170 10
+.text 150 0 20 10
+<div class="p rel" style="direction: rtl"><div class="x a" style="right: 30px; width: stretch">aa</div></div>
+== positioned, least and greatest
+.box p 0 0 200 100
+.box x 10 10 180 80
+.text 10 10 20 10
+<div class="p rel"><div class="x a" style="inset: 10px; width: 5px; min-width: stretch; height: 500px; max-height: stretch">aa</div></div>
+== positioned ratio, high
+.box p 0 0 200 100
+.box x 0 10 45 90
+<div class="p rel"><div class="x a" style="height: stretch; aspect-ratio: 1/2; top: 10px"></div></div>
+== positioned and centred
+.differs align-self does not move positioned boxes yet
+.box p 0 0 200 100
+.box x 10 45 180 10
+.text 10 45 20 10
+<div class="p rel"><div class="x a" style="width: stretch; inset: 10px; justify-self: center; align-self: center">aa</div></div>
+== a vertical child, wide
+.box p 0 0 200 100
+.box x 10 5 180 20
+.text 180 5 10 10 | 180 15 10 10
+<div class="p r w h"><div class=x style="writing-mode: vertical-rl; width: stretch; margin: 5px 10px">aa</div></div>
+== a horizontal child of a vertical block, wide
+.box p 0 0 200 100
+.box x 0 5 200 10
+.text 0 5 20 10
+<div style="writing-mode: vertical-rl"><div class="p w h"><div class=x style="writing-mode: horizontal-tb; width: stretch; margin: 5px 10px">aa</div></div></div>
+== least width of a table
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p w"><table class=x cellspacing=0 cellpadding=0 style="min-width: stretch"><tr><td>aa</td></tr></table></div>
+== a cell, high
+.box p 0 0 200 50
+.box x 0 0 20 50
+.box y 20 0 20 50
+.text 0 20 20 10
+.text 20 20 20 10
+<div class="p w"><table cellspacing=0 cellpadding=0 style="height: 50px"><tr><td class=x style="height: stretch">aa</td><td class=y>bb</td></tr></table></div>
+== height -webkit-fill-available
+.box p 0 0 200 100
+.box x 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="p r w h"><div class=x style="height: -webkit-fill-available">aa bb</div></div>
+== height -webkit-fit-content
+.box p 0 0 200 100
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="p r w h"><div class=x style="height: -webkit-fit-content">aa bb</div></div>
+== height -webkit-max-content
+.box p 0 0 200 100
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="p r w h"><div class=x style="height: -webkit-max-content">aa bb</div></div>
+== width -webkit-min-content
+.box p 0 0 200 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="p w"><div class=x style="width: -webkit-min-content">aa bb</div></div>
+== height intrinsic
+.box p 0 0 200 100
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="p r w h"><div class=x style="height: intrinsic">aa bb</div></div>
+== width min-intrinsic
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="p w"><div class=x style="width: min-intrinsic">aa bb</div></div>
+== stretch as a function
+.box p 0 0 200 10
+.box x 10 0 180 10
+.text 10 0 20 10 | 40 0 20 10
+<div class="p w"><div class=x style="width: stretch(100px); margin: 0 10px">aa bb</div></div>
+== contain
+.box p 0 0 200 20
+.box x 10 0 20 20
+.text 10 0 20 10 | 10 10 20 10
+<div class="p w"><div class=x style="width: 20px; width: contain; margin: 0 10px">aa bb</div></div>
+== a button
+.box p 0 0 200 100
+.box x 5 5 190 90
+.text 90 45 20 10
+<div class="p r w h"><button class=x style="width: stretch; height: stretch; margin: 5px; font: 10px/10px a">aa</button></div>

@@ -34,7 +34,10 @@ pub(in crate::layout) fn static_anchor<Id: Copy + Eq + Hash>(
     parent: Option<FragmentId>,
     computed: buckram::AlgorithmLayout,
     output: &mut FragmentOutput<'_>,
-) -> LogicalRect {
+) {
+    if output.fragments.static_position_for_box(box_id).is_some() {
+        return;
+    }
     let containing = if boxes[box_id].positioning.is_in_flow() {
         cursor.containing
     } else {
@@ -54,17 +57,14 @@ pub(in crate::layout) fn static_anchor<Id: Copy + Eq + Hash>(
             height: containing.height,
         },
     );
-    if output.fragments.static_position_for_box(box_id).is_none() {
-        record_static_position(
-            boxes,
-            box_id,
-            parent,
-            rect,
-            tree.grid_positioned_area(node),
-            output,
-        );
-    }
-    rect
+    record_static_position(
+        boxes,
+        box_id,
+        parent,
+        rect,
+        tree.grid_positioned_area(node),
+        output,
+    );
 }
 
 #[expect(
@@ -134,6 +134,7 @@ pub(in crate::layout) fn visit_parallel<Id: Copy + Eq + Hash>(
             column: Some(ColumnVisit {
                 start,
                 end: start + extent(cell),
+                full: start + extent(cell),
                 source_size: PhysicalSize {
                     width: cell.width,
                     height: cell.height,
@@ -209,7 +210,9 @@ pub(in crate::layout) fn visit_parallel<Id: Copy + Eq + Hash>(
     if column.overlaps(source) {
         return None;
     }
-    if source.block_start + source.block_size <= column.start && tree.block_columns(node).is_none()
+    if source.block_start + source.block_size <= column.start
+        && tree.block_columns(node).is_none()
+        && tree.context(node).is_none()
     {
         let cursor = FragmentCursor {
             origin: Point {

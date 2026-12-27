@@ -1,0 +1,675 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .g { position: relative; width: 100px }
+== block, grid 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, grid 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, grid 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, grid 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, grid 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, grid auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, grid auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, grid auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, grid auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, grid auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, row 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, row 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, row 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, row 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, row 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, row 10 stretch, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, row 10 stretch, most
+.box g 0 0 100 10
+.box x 0 0 30 10
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, row 10 stretch, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, row 10 stretch, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, row 10 stretch, least over height 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, row auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, row auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, row auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, row auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, row auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, column auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, column auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, column auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, column auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, column auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== block, block 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:30px;min-height:min-content">xx xx xx</div></div>
+== block, block 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:30px;max-height:min-content">xx xx xx</div></div>
+== block, block 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== block, block 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== block, block 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, grid 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, grid 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, grid 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, grid 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, grid 10, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, grid auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, grid auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, grid auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, grid auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, grid auto, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 5
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, row 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, row 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, row 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, row 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, row 10, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, row 10 stretch, least
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 10
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, row 10 stretch, most
+.box g 0 0 100 10
+.box x 0 0 30 10
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, row 10 stretch, least over 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, row 10 stretch, least over 50%
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, row 10 stretch, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, row auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, row auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, row auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, row auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, row auto, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 5
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, column auto, least
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, column auto, most
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, column auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, column auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, column auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== flexbox, block 10, least
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="display:flex;width:30px;min-height:min-content">xx xx xx</div></div>
+== flexbox, block 10, most
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="display:flex;width:30px;max-height:min-content">xx xx xx</div></div>
+== flexbox, block 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== flexbox, block 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 30 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="display:flex;width:30px;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== flexbox, block 10, least over height 5
+.differs CSS: the content of a row counts whole, in browsers a set height counts as its content
+.box g 0 0 100 10
+.box x 0 0 30 5
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="display:flex;width:30px;min-height:max-content;height:5px">xx xx xx</div></div>
+== canvas, grid 10, least
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, grid 10, most
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, grid 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, grid 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, grid 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, grid auto, least
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, grid auto, most
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, grid auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, grid auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, grid auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, row 10, least
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, row 10, most
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px;align-items:start"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, row 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, row 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, row 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px;align-items:start"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, row 10 stretch, least
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, row 10 stretch, most
+.box g 0 0 100 10
+.box x 0 0 13.328 9.984
+<div class=g style="display:flex;height:10px"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, row 10 stretch, least over 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, row 10 stretch, least over 50%
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, row 10 stretch, least over height 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="display:flex;height:10px"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, row auto, least
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, row auto, most
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;align-items:start"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, row auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, row auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, row auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;align-items:start"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, column auto, least
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;flex-direction:column;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, column auto, most
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;flex-direction:column;align-items:start"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, column auto, least over 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;flex-direction:column;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, column auto, least over 50%
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;flex-direction:column;align-items:start"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, column auto, least over height 5
+.box g 0 0 100 30
+.box x 0 0 40 30
+<div class=g style="display:flex;flex-direction:column;align-items:start"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== canvas, block 10, least
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="height:10px"><canvas class=x width=40 height=30 style="min-height:min-content"></canvas></div>
+== canvas, block 10, most
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="height:10px"><canvas class=x width=40 height=30 style="max-height:min-content"></canvas></div>
+== canvas, block 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="height:10px"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:5px"></canvas></div>
+== canvas, block 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="height:10px"><canvas class=x width=40 height=30 style="min-height:min-content;max-height:50%"></canvas></div>
+== canvas, block 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 40 30
+<div class=g style="height:10px"><canvas class=x width=40 height=30 style="min-height:max-content;height:5px"></canvas></div>
+== ratio, grid 10, least
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, grid 10, most
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, grid 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, grid 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, grid 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:10px / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, grid auto, least
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, grid auto, most
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, grid auto, least over 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, grid auto, least over 50%
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, grid auto, least over height 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:grid;grid:auto / 100px;place-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, row 10, least
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, row 10, most
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, row 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, row 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, row 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, row 10 stretch, least
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, row 10 stretch, most
+.box g 0 0 100 10
+.box x 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, row 10 stretch, least over 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, row 10 stretch, least over 50%
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, row 10 stretch, least over height 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, row auto, least
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, row auto, most
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, row auto, least over 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, row auto, least over 50%
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, row auto, least over height 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, column auto, least
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, column auto, most
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, column auto, least over 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, column auto, least over 50%
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, column auto, least over height 5
+.box g 0 0 100 20
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="display:flex;flex-direction:column;align-items:start"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>
+== ratio, block 10, least
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content">xx xx xx</div></div>
+== ratio, block 10, most
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:20px;aspect-ratio:1;max-height:min-content">xx xx xx</div></div>
+== ratio, block 10, least over 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:5px">xx xx xx</div></div>
+== ratio, block 10, least over 50%
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:min-content;max-height:50%">xx xx xx</div></div>
+== ratio, block 10, least over height 5
+.box g 0 0 100 10
+.box x 0 0 20 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class=g style="height:10px"><div class=x style="width:20px;aspect-ratio:1;min-height:max-content;height:5px">xx xx xx</div></div>

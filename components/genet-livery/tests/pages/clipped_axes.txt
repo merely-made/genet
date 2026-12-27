@@ -1,0 +1,88 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; } .f { float: left; width: 30px; height: 40px } .c { width: 100px; height: 100px } .x { overflow-x: hidden; overflow-y: clip } .y { overflow-x: clip; overflow-y: hidden }
+== a float in a clipping box
+.box b 0 0 800 0
+.box f 0 0 30 40
+<div class=b style="overflow: clip"><div class=f></div></div>
+== a float in a box that clips and scrolls
+.box b 0 0 800 40
+.box f 0 0 30 40
+<div class=b style="overflow: auto clip"><div class=f></div></div>
+== a float in a box that scrolls and clips
+.box b 0 0 800 40
+.box f 0 0 30 40
+<div class=b style="overflow: clip hidden"><div class=f></div></div>
+== a clipping box beside a float
+.box f 0 0 30 40
+.box b 0 0 800 10
+.text 30 0 20 10
+<div class=f></div><div class=b style="overflow: clip">xx</div>
+== a clipping box beside a float in one axis
+.box f 0 0 30 40
+.box b 0 0 800 10
+.text 30 0 20 10
+<div class=f></div><div class=b style="overflow: clip visible">xx</div>
+== a scrolling and clipping box beside a float
+.box f 0 0 30 40
+.box b 30 0 770 10
+.text 30 0 20 10
+<div class=f></div><div class=b style="overflow: hidden clip">xx</div>
+== margins through a clipping box
+.box b 0 10 800 5
+.box i 0 10 800 5
+.box a 0 25 800 10
+.text 0 25 20 10
+<div class=b style="overflow: clip"><div class=i style="margin: 10px 0; height: 5px"></div></div><div class=a>xx</div>
+== margins at a scrolling and clipping box
+.box b 0 0 800 25
+.box i 0 10 800 5
+.box a 0 25 800 10
+.text 0 25 20 10
+<div class=b style="overflow: hidden clip"><div class=i style="margin: 10px 0; height: 5px"></div></div><div class=a>xx</div>
+== items in a row of a flexbox
+.box a 0 0 0 100
+.box b 0 0 100 100
+<div style="display: flex; align-items: flex-start; width: 0"><div class="a x"><div class=c></div></div><div class="b y"><div class=c></div></div></div>
+== items in a column of a flexbox
+.box a 0 0 100 0
+.box b 0 0 100 100
+<div style="display: flex; align-items: flex-start; flex-direction: column; height: 0"><div class="a y"><div class=c></div></div><div class="b x"><div class=c></div></div></div>
+== items in columns of a grid
+.box a 0 0 0 100
+.box b 0 0 100 100
+<div style="display: grid; grid-template-columns: auto auto; grid-template-rows: 100px; width: 0"><div class="a x"><div class=c></div></div><div class="b y"><div class=c></div></div></div>
+== items in rows of a grid
+.box a 0 0 100 0
+.box b 0 0 100 100
+<div style="display: grid; grid-auto-flow: column; grid-template-columns: 100px; grid-template-rows: auto auto; height: 0"><div class="a y"><div class=c></div></div><div class="b x"><div class=c></div></div></div>
+== a ratio with a set height that scrolls across
+.box a 0 0 50 50
+<div class="a x" style="aspect-ratio: 1; display: inline-block; height: 50px"><div class=c></div></div>
+== a ratio with a set height that scrolls down
+.box a 0 0 100 50
+<div class="a y" style="aspect-ratio: 1; display: inline-block; height: 50px"><div class=c></div></div>
+== a ratio with a set width that scrolls down
+.box a 0 0 50 50
+<div class="a y" style="aspect-ratio: 1; width: 50px"><div class=c></div></div>
+== a ratio with a set width that scrolls across
+.box a 0 0 50 100
+<div class="a x" style="aspect-ratio: 1; width: 50px"><div class=c></div></div>
+== the baseline of a clipping inline-block
+.box a 20 0 10 20
+.box b 30 10 10 10
+.text 0 10 20 10
+.text 20 0 10 10
+.text 20 10 10 10
+.text 30 10 10 10
+<div>xx<div class=a style="display: inline-block; overflow: clip">x<br>x</div><div class=b style="display: inline-block">x</div></div>
+== the baseline of an inline-block that clips and scrolls
+.box a 20 0 10 20
+.box b 30 12 10 10
+.text 0 12 20 10
+.text 20 0 10 10
+.text 20 10 10 10
+.text 30 12 10 10
+<div>xx<div class=a style="display: inline-block; overflow: clip hidden">x<br>x</div><div class=b style="display: inline-block">x</div></div>
+== a clipping box in columns
+.box a 0 0 100 20
+.box b 100 0 100 20
+<div style="columns: 2; column-gap: 0; width: 200px"><div class=a style="overflow: clip; height: 20px"></div><div class=b style="height: 20px"></div></div>

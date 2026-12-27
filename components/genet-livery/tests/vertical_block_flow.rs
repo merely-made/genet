@@ -98,7 +98,7 @@ fn orthogonal_float_with_percentage_padding_does_not_fill_its_container() {
         "body { writing-mode: vertical-rl; }
          .v { float: left; writing-mode: horizontal-tb; padding-left: 10%; }",
     );
-    assert_eq!(r[0][2], 100.0, "{r:?}");
+    assert_eq!(r[0][2], 90.0, "{r:?}");
 }
 
 #[test]

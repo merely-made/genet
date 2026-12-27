@@ -1,0 +1,551 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 300px; } .i { display: inline-block; } .f { float: left; width: 10px; height: 10px } i { font-style: normal } td { padding: 1px } tbody { vertical-align: baseline } .t { display: table } .c { display: table-cell }
+== mixed text and b
+.box x 0 0 300 10
+.box a 0 0 80 10
+.box b 30 0 20 10
+.text 0 0 20 10
+.text 30 0 20 10
+.text 60 0 20 10
+<div class=x><span class='i a'>ab <b class=b>cd</b> ef</span></div>
+== nested
+.box x 0 0 300 10
+.box a 0 0 80 10
+.box b 30 0 20 10
+.text 0 0 20 10
+.text 30 0 20 10
+.text 60 0 20 10
+<div class=x><span class='i a'>ab <span class='i b'>cd</span> ef</span></div>
+== nested with padding
+.box x 0 0 300 26
+.box a 10 0 96 26
+.box b 45 5 26 16
+.text 0 8 10 10
+.text 15 8 20 10
+.text 48 8 20 10
+.text 81 8 20 10
+.text 106 8 10 10
+<div class=x>q<span class='i a' style='padding:5px'>ab <span class='i b' style='padding:3px'>cd</span> ef</span>q</div>
+== percent child
+.box x 0 0 300 10
+.box a 0 0 150 10
+.box b 0 0 75 10
+.text 0 0 10 10
+<div class=x><span class='i a' style='width:50%'><span class='i b' style='width:50%'>c</span></span></div>
+== wrap in narrow
+.box x 0 0 60 20
+.box a 0 0 60 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 20 10 | 30 10 20 10
+<div class=x style='width:60px'><span class='i a'>ab cd ef gh</span></div>
+== wrap in narrow mixed
+.box x 0 0 60 20
+.box a 0 0 60 20
+.box b 0 0 50 20
+.text 0 0 20 10
+.text 30 0 20 10 | 0 10 20 10
+.text 30 10 20 10
+<div class=x style='width:60px'><span class='i a'>ab <b class=b>cd ef</b> gh</span></div>
+== block in ib
+.box x 0 0 300 30
+.box a 0 0 20 30
+.box b 0 10 20 10
+.text 0 0 20 10
+.text 0 10 20 10
+.text 0 20 20 10
+<div class=x><span class='i a'>ab<div class=b>cd</div>ef</span></div>
+== img in ib
+.box x 0 0 300 22
+.box a 0 0 60 22
+.box b 20 0 20 20
+.text 0 12 20 10
+.text 40 12 20 10
+<div class=x><span class='i a'>ab<canvas class=b width=20 height=20></canvas>ef</span></div>
+== ib in b
+.box x 0 0 300 10
+.box a 10 0 40 10
+.box b 20 0 20 10
+.text 0 0 10 10
+.text 10 0 10 10
+.text 20 0 20 10
+.text 40 0 10 10
+.text 50 0 10 10
+<div class=x>a<b class=a>b<span class='i b'>cd</span>e</b>f</div>
+== abs in ib
+.box x 0 0 300 32
+.box a 10 0 50 30
+.box b 50 20 10 10
+.text 0 22 10 10
+<div class=x>a<span class='i a' style='position:relative;width:50px;height:30px'><i class=b style='position:absolute;right:0;bottom:0;width:10px;height:10px'></i></span></div>
+== abs deep in ib
+.box x 0 0 300 32
+.box a 10 0 50 30
+.box b 35 20 25 10
+.text 0 22 10 10
+<div class=x>a<span class='i a' style='position:relative;width:50px;height:30px'><div><i class=b style='position:absolute;right:0;bottom:0;width:50%;height:10px'></i></div></span></div>
+== float in ib
+.box x 0 0 300 10
+.box a 10 0 30 10
+.box b 10 0 10 10
+.text 0 0 10 10
+.text 20 0 20 10
+<div class=x>a<span class='i a'><i class=b style='float:left;width:10px;height:10px'></i>cd</span></div>
+== two lines, ib baseline
+.box x 0 0 300 20
+.box a 10 0 10 20
+.text 0 10 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+.text 20 10 10 10
+<div class=x>a<span class='i a'>c<br>d</span>e</div>
+== ib in flex item
+.box x 0 0 300 10
+.box a 0 0 60 10
+.box b 10 0 50 10
+.text 0 0 10 10
+.text 10 0 20 10 | 40 0 20 10
+<div class=x style='display:flex'><div class=a>q<span class='i b'>cd ef</span></div></div>
+== ib in abs
+.box x 0 0 60 10
+.box a 10 0 50 10
+.box b 40 0 20 10
+.text 0 0 10 10
+.text 10 0 20 10
+.text 40 0 20 10
+<div class=x style='position:absolute'>q<span class='i a'>cd <i class=b>ef</i></span></div>
+== space between ibs
+.box x 0 0 300 10
+.box a 0 0 10 10
+.box b 20 0 10 10
+.text 0 0 10 10
+.text
+.text 20 0 10 10
+.text 40 0 10 10
+<div class=x><span class='i a'>q</span> <span class='i b'>r</span> s</div>
+== nested, again
+.box x 0 0 300 10
+.box a 0 0 80 10
+.box b 30 0 20 10
+.text 0 0 20 10
+.text 30 0 20 10
+.text 60 0 20 10
+<div class=x><span class='i a'>ab <span class='i b'>cd</span> ef</span></div>
+== ib ends in b
+.box x 0 0 300 10
+.box a 0 0 10 10
+.text 0 0 10 10
+.text 20 0 10 10
+<div class=x><b><span class='i a'>q</span></b> s</div>
+== wrap at the space
+.box x 0 0 30 20
+.box a 0 0 20 10
+.box b 0 10 20 10
+.text 0 0 20 10
+.text
+.text 0 10 20 10
+<div class=x style='width:30px'><span class='i a'>qq</span> <span class='i b'>rr</span></div>
+== float in ib, again
+.box x 0 0 300 10
+.box a 10 0 30 10
+.box b 10 0 10 10
+.text 0 0 10 10
+.text 20 0 20 10
+<div class=x>a<span class='i a'><i class='b f'></i>cd</span></div>
+== float in float
+.box x 0 0 300 0
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x><div class=a style='float:left'><i class='b f'></i>cd</div></div>
+== float in abs
+.box x 0 0 300 0
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x><div class=a style='position:absolute'><i class='b f'></i>cd</div></div>
+== float in cell
+.box x 0 0 30 10
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<table class=x cellspacing=0 cellpadding=0><td class=a style='padding:0'><i class='b f'></i>cd</td></table>
+== float in flex item
+.box x 0 0 300 10
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x style='display:flex'><div class=a><i class='b f'></i>cd</div></div>
+== two floats in ib
+.box x 0 0 300 10
+.box a 10 0 40 10
+.box b 10 0 10 10
+.box c 20 0 10 10
+.text 0 0 10 10
+.text 30 0 20 10
+<div class=x>a<span class='i a'><i class='b f'></i><i class='c f'></i>cd</span></div>
+== two floats in float
+.box x 0 0 300 0
+.box a 0 0 40 10
+.box b 0 0 10 10
+.box c 10 0 10 10
+.text 20 0 20 10
+<div class=x><div class=a style='float:left'><i class='b f'></i><i class='c f'></i>cd</div></div>
+== float in block in ib
+.box x 0 0 300 10
+.box a 10 0 30 10
+.box b 10 0 10 10
+.text 0 0 10 10
+.text 20 0 20 10
+<div class=x>a<span class='i a'><div><i class='b f'></i>cd</div></span></div>
+== float in block in float
+.box x 0 0 300 0
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x><div class=a style='float:left'><div><i class='b f'></i>cd</div></div></div>
+== img with max-width
+.box a 0 0 50 25
+<div class=x><canvas class=a width=100 height=50 style='max-width:50px'></canvas></div>
+== block img with max-width
+.box a 0 0 50 25
+<div class=x><canvas class=a width=100 height=50 style='display:block;max-width:50px'></canvas></div>
+== block img width 50%
+.box a 0 0 150 75
+<div class=x><canvas class=a width=100 height=50 style='display:block;width:50%'></canvas></div>
+== inline img width 50%
+.box a 0 0 150 75
+<div class=x><canvas class=a width=100 height=50 style='width:50%'></canvas></div>
+== flex img with max-width
+.box a 0 0 50 25
+<div class=x style='display:flex;align-items:start'><canvas class=a width=100 height=50 style='max-width:50px'></canvas></div>
+== float img with max-width
+.box a 0 0 50 25
+<div class=x><canvas class=a width=100 height=50 style='float:left;max-width:50px'></canvas></div>
+== abs img with max-width
+.box a 0 0 50 25
+<div class=x><canvas class=a width=100 height=50 style='position:absolute;max-width:50px'></canvas></div>
+== floated img in b
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 300 10
+.box a 0 0 20 20
+.box b 30 0 20 10
+.text 20 0 10 10
+.text 30 0 10 10
+.text 40 0 10 10
+<div class=x>q<b class=b>r<canvas class=a width=20 height=20 style='float:left'></canvas>s</b></div>
+== iframe
+.box a 0 0 304 154
+<div class=x><iframe class=a></iframe></div>
+== iframe block
+.box a 0 0 300 150
+<div class=x><iframe class=a style='display:block;border:0'></iframe></div>
+== iframe abs
+.box a 0 0 300 150
+<div class=x><iframe class=a style='position:absolute;border:0'></iframe></div>
+== iframe 50% x 40
+.box a 0 0 150 40
+<div class=x><iframe class=a style='border:0;width:50%;height:40px'></iframe></div>
+== iframe in flex
+.box a 0 0 300 200
+<div class=x style='display:flex;height:200px'><iframe class=a style='border:0'></iframe></div>
+== flex baseline
+.box x 0 0 300 30
+.box a 0 16 10 10
+.box b 10 0 30 30
+.text 0 16 10 10
+.text 10 0 30 30
+<div class=x style='display:flex;align-items:baseline'><div class=a>q</div><div class=b style='font-size:30px'>r</div></div>
+== grid baseline
+.box x 0 0 300 30
+.box a 0 16 50 10
+.box b 50 0 50 30
+.text 0 16 10 10
+.text 50 0 30 30
+<div class=x style='display:grid;grid-template-columns:50px 50px;align-items:baseline'><div class=a>q</div><div class=b style='font-size:30px'>r</div></div>
+== calc on img
+.box a 0 0 35 17.5
+<div class=x><canvas class=a width=100 height=50 style='width:calc(10% + 5px)'></canvas></div>
+== table in line
+.box x 0 0 300 10
+.box a 10 0 50 10
+.box b 10 0 50 10
+.text 0 0 10 10
+.text 10 0 20 10 | 40 0 20 10
+.text 60 0 10 10
+<div class=x>q<table class=a style='display:inline-table' cellspacing=0 cellpadding=0><tr><td class=b style='padding:0'>ab cd</td></tr></table>r</div>
+== cells without table
+.box x 7 7 286 30
+.box b 7 17 50 10
+.text 7 7 10 10
+.text 7 17 20 10 | 37 17 20 10
+.text 7 27 10 10
+<div class=x style='margin:7px'>q<span class=b style='display:table-cell'>ab cd</span>r</div>
+== inline-flex-like grid
+.box x 0 0 300 10
+.box a 10 0 50 10
+.box b 10 0 20 10
+.box c 30 0 30 10
+.text 0 0 10 10
+.text 10 0 10 10
+.text 30 0 10 10
+.text 60 0 10 10
+<div class=x>q<span class=a style='display:inline-grid;grid-template-columns:20px 30px'><i class=b>a</i><i class=c>b</i></span>r</div>
+== columns
+.box x 0 0 200 20
+.box a 10 10 50 10
+.box b 10 10 20 10
+.text 0 0 20 10
+.text 0 10 10 10
+.text 10 10 20 10
+.text 40 10 20 10
+.text 110 0 20 10
+<div class=x style='columns:2;column-gap:20px;width:200px'><div>ab</div>q<span class='i a'><i class=b>cd</i> ef</span><div>gh</div></div>
+== columns direct
+.box x 0 0 200 20
+.box a 10 10 50 10
+.box b 10 10 20 10
+.text 0 0 20 10
+.text 0 10 10 10
+.text 10 10 20 10
+.text 40 10 20 10
+.text 110 0 20 10
+.text 110 10 20 10
+<div class=x style='columns:2;column-gap:20px;width:200px'>ab<br>q<span class='i a'><i class=b>cd</i> ef</span><br>gh<br>ij</div>
+== column width of ib
+.box x 0 0 200 10
+.box a 0 0 45 10
+.text 0 0 10 10
+<div class=x style='columns:2;column-gap:20px;width:200px'><span class='i a' style='width:50%'>c</span></div>
+== percent height
+.box x 0 0 300 80
+.box a 0 0 10 40
+.text 0 0 10 10
+<div class=x style='height:80px'><span class='i a' style='height:50%'>c</span></div>
+== percent margin
+.box x 0 0 300 10
+.box a 40 0 10 10
+.text 0 0 10 10
+.text 40 0 10 10
+<div class=x>q<span class='i a' style='margin-left:10%'>c</span></div>
+== percent margin in float
+.box x 0 0 300 0
+.box a 2 10 10 10
+.box b 0 0 20 20
+.text 0 0 10 10
+.text 2 10 10 10
+<div class=x><div class=b style='float:left'>q<span class='i a' style='margin-left:10%'>c</span></div></div>
+== vertical
+.box x 0 0 10 100
+.box a 0 10 10 50
+.box b 0 40 10 20
+.text 0 0 10 10
+.text 0 10 10 10 | 0 20 10 10
+.text 0 40 10 10 | 0 50 10 10
+<div class=x style='writing-mode:vertical-rl;height:100px'>q<span class='i a'>ab <b class=b>cd</b></span></div>
+== overflow hidden ib
+.box x 0 0 300 22
+.box a 10 0 20 20
+.text 0 12 10 10
+.text 10 0 20 10
+.text 10 10 20 10
+<div class=x>q<span class='i a' style='overflow:hidden'>ab<br>cd</span></div>
+== wpt text and float
+.box x 0 0 160 20
+.text 50 0 30 10 | 90 0 70 10
+<div class='x a' style='float:left'><i class='f' style='width:50px;height:20px'></i>xxx xxxxxxx</div>
+== wpt float with text
+.box x 0 0 140 10
+.box b 0 0 110 10
+.text 0 0 20 10 | 30 0 80 10
+.text 110 0 30 10
+<div class='x' style='float:left'><i class='b' style='float:left;width:auto'>xx xxxxxxxx</i>xxx</div>
+== wpt left and right
+.box x 0 0 120 20
+.text 50 0 40 10
+<div class='x' style='float:left'><i class='f' style='width:50px;height:20px'></i><i class='f' style='float:right;width:30px;height:20px'></i>xxxx</div>
+== wpt only floats
+.box x 0 0 80 20
+<div class='x' style='float:left'><i class='f' style='width:50px;height:20px'></i><i class='f' style='float:right;width:30px;height:20px'></i></div>
+== wpt next to the first float
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 90 40
+.text 50 0 40 10
+<div class='x' style='float:left'><i class='f' style='width:50px;height:20px'></i><i class='f' style='clear:left;width:30px;height:20px'></i>xxxx</div>
+== wpt orthogonal float
+.box x 0 0 46 14
+.box b 4 1 40 10
+.text 4 1 10 10
+<div class='x' style='float:left'><i class='b' style='float:left;writing-mode:vertical-lr;width:40px;margin:1px 2px 3px 4px'>x</i></div>
+== float beside nested blocks
+.box x 0 0 50 30
+.text 5 20 40 10
+<div class='x' style='float:left'><i class='f' style='width:50px;height:20px'></i><div style='padding:0 5px'><p style='margin:0'>xxxx</p></div></div>
+== float beside a flow root
+.box x 0 0 97 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class='x' style='float:left'><i class='f' style='width:50px;height:20px'></i><div class=b style='overflow:hidden;margin:0 7px'>xxxx</div></div>
+== float, second line longer
+.box x 0 0 60 20
+.text 20 0 20 10
+.text 0 10 60 10
+<div class='x' style='float:left'><i class='f' style='width:20px'></i>ab<br>abcdef</div>
+== float, fractional
+.box x 0 0 61.406 20
+.text 20.297 -1 41.141 14
+<div class='x' style='float:left'><i class='f' style='width:20.3px;height:20px'></i><span style='font-size:13.7px'>abc</span></div>
+== float in fit-content flex item
+.box x 0 0 300 10
+.box a 0 0 30 10
+.box b 0 0 10 10
+.box c 30 0 10 10
+.text 10 0 20 10
+.text 30 0 10 10
+<div class=x style='display:flex'><div class=a><i class='b f'></i>cd</div><div class=c>e</div></div>
+== float in grid item
+.box x 0 0 300 10
+.box a 0 0 30 10
+.box b 0 0 10 10
+.box c 30 0 10 10
+.text 10 0 20 10
+.text 30 0 10 10
+<div class=x style='display:grid;grid-template-columns:auto auto;justify-content:start'><div class=a><i class='b f'></i>cd</div><div class=c>e</div></div>
+== float in min-content
+.box x 0 0 20 20
+.box b 0 0 10 10
+.text 0 10 20 10
+<div class=x style='width:min-content'><i class='b f'></i>cd</div>
+== float in max-content
+.box x 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x style='width:max-content'><i class='b f'></i>cd</div>
+== float in fit-content
+.box x 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x style='width:fit-content'><i class='b f'></i>cd</div>
+== relative ib
+.box x 0 0 300 10
+.box a 15 3 40 10
+.box b 45 3 10 10
+.text 0 0 10 10
+.text 15 3 20 10
+.text 45 3 10 10
+<div class=x>q<span class='i a' style='position:relative;left:5px;top:3px'>ab <b class=b>c</b></span></div>
+== ib3 div table in a block
+.box x 0 0 300 26
+.box b 0 0 26 26
+.box d 0 0 26 26
+.text 8 8 10 10
+<div class=x><div class='t b'><div class='c d' style='padding:8px'>x</div></div></div>
+== ib3 table in a block
+.box x 0 0 300 30
+.box b 0 0 30 30
+.box d 2 2 26 26
+.text 10 10 10 10
+<div class=x><table class='b'><tr><td class='d' style='padding:8px'>x</td></tr></table></div>
+== ib3 table in a float
+.box x 0 0 300 0
+.box a 0 0 30 30
+.box b 0 0 30 30
+.box d 2 2 26 26
+.text 10 10 10 10
+<div class=x><div class=a style='float:left'><table class='b'><tr><td class='d' style='padding:8px'>x</td></tr></table></div></div>
+== ib3 floated table
+.box x 0 0 300 0
+.box b 0 0 30 30
+.box d 2 2 26 26
+.text 10 10 10 10
+<div class=x><table class='b' style='float:left'><tr><td class='d' style='padding:8px'>x</td></tr></table></div>
+== ib3 row group
+.box x 0 0 300 0
+.box a 0 0 26 26
+.box b 0 0 26 26
+.box d 0 0 26 26
+.text 8 8 10 10
+<div class=x><div class=a style='float:left'><div class='t b'><div style='display:table-row-group'><div style='display:table-row'><div class='c d' style='padding:8px'>x</div></div></div></div></div></div>
+== ib3 table only
+.box x 0 0 300 28
+.box a 10 0 26 26
+.box b 10 0 26 26
+.box d 10 0 26 26
+.text 0 18 10 10
+.text 18 8 10 10
+.text 46 18 10 10
+<div class=x>q<span class='i a'><span class='t b'><span class='c d' style='padding:8px'>x</span></span></span> x</div>
+== ib4 pad 0
+.box x 0 0 300 10
+.box b 0 0 10 10
+.box d 0 0 10 10
+.text 0 0 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:0'>x</td></tr></table></div>
+== ib4 pad 1
+.box x 0 0 300 12
+.box b 0 0 12 12
+.box d 0 0 12 12
+.text 1 1 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:1px'>x</td></tr></table></div>
+== ib4 pad 2
+.box x 0 0 300 14
+.box b 0 0 14 14
+.box d 0 0 14 14
+.text 2 2 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:2px'>x</td></tr></table></div>
+== ib4 pad 8
+.box x 0 0 300 26
+.box b 0 0 26 26
+.box d 0 0 26 26
+.text 8 8 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:8px'>x</td></tr></table></div>
+== ib4 pad 8 xx
+.box x 0 0 300 26
+.box b 0 0 36 26
+.box d 0 0 36 26
+.text 8 8 20 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:8px'>xx</td></tr></table></div>
+== ib4 pad 8 xxxx
+.box x 0 0 300 26
+.box b 0 0 56 26
+.box d 0 0 56 26
+.text 8 8 40 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:8px'>xxxx</td></tr></table></div>
+== ib4 pad 8 in div
+.box x 0 0 300 26
+.box b 0 0 56 26
+.box d 0 0 56 26
+.text 8 8 40 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:8px'><div>xxxx</div></td></tr></table></div>
+== ib4 pad left
+.box x 0 0 300 10
+.box b 0 0 18 10
+.box d 0 0 18 10
+.text 8 0 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:0 0 0 8px'>x</td></tr></table></div>
+== ib4 pad top
+.box x 0 0 300 18
+.box b 0 0 10 18
+.box d 0 0 10 18
+.text 0 8 10 10
+<div class=x><table class='b' cellspacing=0><tr><td class='d' style='padding:8px 0 0 0'>x</td></tr></table></div>
+== space between ibs, again
+.box x 0 0 300 10
+.box a 0 0 10 10
+.box b 20 0 10 10
+.text 0 0 10 10
+.text
+.text 20 0 10 10
+.text 40 0 10 10
+<div class=x><span class='i a'>q</span> <span class='i b'>r</span> s</div>
+== nested, again, again
+.box x 0 0 300 10
+.box a 0 0 80 10
+.box b 30 0 20 10
+.text 0 0 20 10
+.text 30 0 20 10
+.text 60 0 20 10
+<div class=x><span class='i a'>ab <span class='i b'>cd</span> ef</span></div>
+== float in float, again
+.box x 0 0 300 0
+.box a 0 0 30 10
+.box b 0 0 10 10
+.text 10 0 20 10
+<div class=x><div class=a style='float:left'><i class='b f'></i>cd</div></div>

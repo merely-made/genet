@@ -275,6 +275,7 @@ pub(crate) fn format_block_runs(
         LineColumns {
             tracks,
             block_size: block_limit.unwrap_or(height),
+            filled_block_size: height,
             columns,
         },
         next,
@@ -381,6 +382,7 @@ pub struct LineColumn {
 pub struct LineColumns {
     pub tracks: ColumnTracks,
     pub block_size: f32,
+    pub filled_block_size: f32,
     pub columns: Vec<LineColumn>,
 }
 
@@ -417,6 +419,7 @@ impl LineColumns {
             return Self {
                 tracks,
                 block_size: block_limit.unwrap_or_default(),
+                filled_block_size: block_limit.unwrap_or_default(),
                 columns: Vec::new(),
             };
         }
@@ -461,8 +464,18 @@ impl LineColumns {
         Self {
             tracks,
             block_size: block_limit.unwrap_or(height),
+            filled_block_size: height,
             columns,
         }
+    }
+
+    pub fn tallest(&self, end: impl Fn(usize) -> f32) -> f32 {
+        let starts = self.columns.iter().map(|column| column.source_block_start);
+        self.columns
+            .iter()
+            .zip(starts.skip(1).chain([f32::INFINITY]))
+            .map(|(column, next)| end(column.lines.end - 1).min(next) - column.source_block_start)
+            .fold(0.0, f32::max)
     }
 
     pub fn column_at_block_offset(&self, source_block: f32) -> usize {

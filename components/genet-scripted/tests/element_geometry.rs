@@ -267,6 +267,31 @@ fn inline_boxes_follow_their_text_across_lines<E: ScriptEngine>() {
 
 both_engines!(inline_boxes_follow_their_text_across_lines);
 
+fn a_range_answers_from_the_page_as_it_is_now<E: ScriptEngine>() {
+    let mut runtime = Runtime::<E>::new().expect("runtime");
+    runtime.load_dom(&StaticDocument::parse(
+        "<!DOCTYPE html><html><body><div id=c>abc</div></body></html>",
+    ));
+    let _cssom = LiveryCssom::install(
+        &mut runtime,
+        &["body{margin:0}"],
+        Device::screen(300.0, 300.0),
+    );
+    let out = run(
+        &mut runtime,
+        "var c = document.getElementById('c'), range = document.createRange(); \
+         range.selectNodeContents(c); \
+         var first = range.getBoundingClientRect(); \
+         console.log([first.x === 0, first.width > 0].join()); \
+         c.style.marginLeft = '40px'; \
+         var moved = range.getBoundingClientRect(); \
+         console.log([moved.x, moved.width === first.width].join());",
+    );
+    assert_eq!(out, ["true,true", "40,true"]);
+}
+
+both_engines!(a_range_answers_from_the_page_as_it_is_now);
+
 fn an_image_keeps_its_place_when_its_container_is_moved<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime.load_dom(&StaticDocument::parse(

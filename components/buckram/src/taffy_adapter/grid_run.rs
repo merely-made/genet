@@ -34,6 +34,7 @@ impl AlgorithmCore {
 impl<Context, Source> AlgorithmTree<Context, Source> {
     pub fn set_grid_container(&mut self, id: AlgorithmNodeId, input: crate::GridContainerInput) {
         self.nodes[id.index()].grid_container = Some(Box::new(input));
+        self.note_basis_use(id);
     }
 
     pub fn set_grid_item(&mut self, id: AlgorithmNodeId, input: GridItemInput) {
@@ -66,7 +67,7 @@ impl AlgorithmRun<'_> {
             .grid_container
             .take()
             .unwrap_or_default();
-        let output = self.inside_grid(|run| run.grid_with_input(node_id, &container, inputs));
+        let output = self.isolated(|run| run.grid_with_input(node_id, &container, inputs));
         self.tree.nodes[index].grid_container = Some(container);
         output
     }
@@ -81,7 +82,7 @@ impl AlgorithmRun<'_> {
         let node = &self.tree.nodes[index];
         let flow = node.block_style.flow;
         let frame = ContainerFrame {
-            boxed: item_box(&node.block_style, &node.style, flow),
+            boxed: item_box(node, flow),
             padding_basis: if node.block_style.containing_flow.is_horizontal() {
                 inputs.parent_size.width
             } else {
@@ -99,6 +100,7 @@ impl AlgorithmRun<'_> {
                 available(inputs.available_space.height),
             ),
             use_preferred_size: inputs.sizing_mode == SizingMode::InherentSize,
+            limits: node.limits,
             scrollbar: scrollbar_gutters(&node.style, flow),
             size_containment: logical(
                 flow,
@@ -130,7 +132,7 @@ impl AlgorithmRun<'_> {
                 let node = &self.tree.nodes[child.index()];
                 GridChild {
                     input,
-                    boxed: item_box(&node.block_style, &node.style, flow),
+                    boxed: item_box(node, flow),
                 }
             })
             .collect();
@@ -386,7 +388,7 @@ impl AlgorithmRun<'_> {
                         y: area.y,
                     },
                 });
-            let mut result = self.inside_grid(|run| {
+            let mut result = self.isolated(|run| {
                 compute_oof_layout_for_area(
                     run,
                     node_id,

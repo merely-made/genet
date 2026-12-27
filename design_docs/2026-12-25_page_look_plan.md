@@ -106,8 +106,9 @@ label, and has the size its content needs.
 - `:state()` needs `ElementInternals`. `:has-slotted` and the states of media aren't there.
 - `selectorText` returns the rule's own text. Cadency has no serializer.
 - A session has no way to say that the pointer left the page. A move outside the view does it.
-- A button or drop-down with `display: block` and no width fills its container instead of ending
-  with its label. That needs `fit-content` in block layout.
+- A text field takes half an em for each character of its `size`. HTML wants the font's average
+  character width, which Genet doesn't read yet.
+- A check box with `appearance: none` keeps its size. Browsers give it none.
 
 ## Findings
 
@@ -119,7 +120,8 @@ because neither the test nor its reference drew a line. The properties are built
 findings of 2026-12-26.
 
 `CSS2/selectors/first-line-pseudo-014` and `-015` passed because `:first-line` made their whole rule
-invalid. The rule counts now, and shows that an inline element's background is painted too tall.
+invalid. The rule counts now. It showed that an inline element's background was painted too tall,
+which is fixed since 2026-12-26: the box of an inline element is as high as its own font.
 
 ### 2026-12-25 an inline block with only generated text had no room
 
@@ -147,11 +149,31 @@ nothing. Buttons made this way are common. Fixed in `layout/build_block.rs`.
 An inline element with nothing on any line (`<span></span>`, a span around a `<br>` or around
 another empty element) was given the area of the whole paragraph. A link before it on the same
 line couldn't be clicked, and `getBoundingClientRect` returned the paragraph's rectangle. Such an
-element now has its place in the text and no width (`layout/empty_inlines.rs`). With only empty
-elements inside, it is as high as the line instead of its own font.
+element has its place in the text and no width, and is as high as its own font
+(`text/placement.rs`).
+
+### 2026-12-26 how controls are sized
+
+Compared with Chromium on 251 small pages, 130 of them kept in `tests/pages/controls.txt`:
+
+- A block-level button (also flex, grid, table or list item) without a width is as wide as its
+  label, and `justify-self` and auto margins place it. Its label stands in the middle of its
+  height whatever `align-content` says.
+- Controls between two set edges fill the space between them, as WPT's
+  `css-position/position-absolute-semi-replaced-stretch-*` ask. Meters, progress bars and colour
+  wells keep the size that the sheet gives them, and fill it when a page sets `auto`.
+- An `input` with `display: flex` or `grid` keeps the box of its label.
+- A drop-down or list with `max-content`, `min-content` or `fit-content` as a size or a limit has
+  its natural size: the longest option and the room of the arrow, and its rows in height. The room
+  of the arrow is 14px here and 20px in Chromium.
+- An empty button keeps the least size of one line that Mark ruled for controls without content
+  (commit bca9866c66c, 2026-09-25). Chromium gives it none. The 12 pages that differ for that
+  reason say so.
 
 ## Progress
 
 - 2026-12-25: Phases 1 to 6
   ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-25_page_look_plan_receipts.md)).
 - 2026-12-26: `text-decoration-skip-ink`, `text-underline-position` and `text-decoration-inset`.
+- 2026-12-26: sizes of buttons and other controls, with the new block layout
+  ([Buckram remaining work](2026-12-07_buckram_remaining_plan.md) B2).

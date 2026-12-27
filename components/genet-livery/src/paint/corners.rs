@@ -156,6 +156,8 @@ impl PaintBuilder<'_> {
         content: LayoutRect,
         draw: impl FnOnce(&mut Self),
     ) {
+        let fragment = &self.pixels().snapped(fragment);
+        let content = self.pixels().rect(content);
         let radius = radius_inside(border_radius(style, fragment), bounds(fragment), content);
         if radius.is_zero() {
             return draw(self);

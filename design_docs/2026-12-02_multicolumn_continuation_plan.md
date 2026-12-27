@@ -49,6 +49,17 @@ Buckram compares each candidate line's extent relative to the start of its colum
 
 Both short-content `-000` reftests match on BoLE and Vano. Buckram and Genet Livery passed 808 native checks after integrating the retained text-paint update. The shared multicolumn census rose from 120 to 141 local matches with 21 gains and zero losses across 923 entries.
 
+## What stays whole, 2026-12-26
+
+A box is kept in one column when it scrolls, has size containment, is inline-level, a button or an inner part of a table, or when it has a formatting context of its own and floats or holds floats (`BlockStyle.monolithic`, `taffy_adapter/run/columns.rs`). Flow roots, `contain: layout` or `paint` and blocks with `align-content` break between their lines and children like any block; before, every formatting context stayed whole. A block that is split isn't aligned. 30 pages with Chromium's numbers are in `genet-livery/tests/pages/split_columns.txt`; six differ because `orphans` and `widows` count only in a container's own lines, and one because the height of balanced columns isn't known when a block with a set height is aligned.
+
+## Where a box is cut, 2026-12-26
+
+- A box breaks only where there is a gap: between two lines or blocks, or between its last content and its own end (class C of css-break-3). Its padding stays with the content beside it.
+- A box that goes on fills the column to its end, in balanced columns only down to the balanced height (`LineColumns.filled_block_size`).
+- Fragments in columns keep their exact sizes, and the painter puts them on whole pixels. Rounded ones placed a block after a spanner in two columns.
+- Left: an empty block exactly at the edge of two columns belongs to the end of the first, but the plan knows columns only by their place; nested columns are balanced once. `genet-livery/tests/pages/balanced_columns.txt` has 51 pages, nine of them marked for these reasons.
+
 ## Verification
 
 - Buckram and Genet Livery passed 797 checks. The continuation contracts cover structural box identity, resumed line placement, paint, hit testing, preserved empty boxes, nested context ownership, and both vertical writing directions. Six existing checks remain ignored, including two table fragmentation contracts.

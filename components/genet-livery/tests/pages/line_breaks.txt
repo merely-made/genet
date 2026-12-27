@@ -1,0 +1,560 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 60px } b { font-weight: normal } .P { padding: 0 5px } .i { display: inline-block; width: 20px; height: 10px } .n { white-space: nowrap } .w { white-space: pre-wrap } .s { white-space: break-spaces }
+== empty padded span that does not fit after a space
+.box b 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 35px">xxx <b class="b P"></b> xxx</div>
+== empty padded span that does not fit, no space after
+.box b 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 35px">xxx <b class="b P"></b>xxx</div>
+== empty padded span before a space
+.box b 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 45px">xxx<b class="b P"></b> xxx</div>
+== empty padded span before a space, narrow
+.box b 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 35px">xxx<b class="b P"></b> xxx</div>
+== two empty padded spans after a space
+.box b 30 0 10 10
+.box c 40 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 45px">xxx <b class="b P"></b><b class="c P"></b> xxx</div>
+== empty padded span inside a padded span
+.box b 0 10 50 10
+.box c 5 10 10 10
+.text 0 0 30 10
+.text 15 10 30 10
+<div style="width: 60px">xxx <b class="b P"><b class="c P"></b>xxx</b></div>
+== close then empty then open
+.box b 0 0 40 10
+.box c 40 0 10 10
+.box d 0 10 40 10
+.text 5 0 30 10
+.text 5 10 30 10
+<div style="width: 55px"><b class="b P">xxx </b><b class="c P"></b><b class="d P">xxx</b></div>
+== forced break then close then text
+.box b 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div><b class="b P">xxx<br></b>yyy</div>
+== forced break then close then open then text
+.box b 0 0 40 10
+.box c 0 10 40 10
+.text 5 0 30 10
+.text 5 10 30 10
+<div><b class="b P">xxx<br></b><b class="c P">yyy</b></div>
+== forced break then empty then text
+.box b 0 10 10 10
+.text 0 0 30 10
+.text 10 10 30 10
+<div>xxx<br><b class="b P"></b>yyy</div>
+== preserved newline then close
+.box b 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div style="white-space: pre"><b class="b P">xxx
+</b>yyy</div>
+== preserved newline at the end inside a span
+.box b 0 0 40 10
+.text 5 0 30 10
+<div style="white-space: pre"><b class="b P">xxx
+</b></div>
+== atomic then space, no room for the space
+.box i 0 0 20 10
+.box j 0 12 20 10
+<div style="width: 20px"><span class="i"></span> <span class="i j"></span></div>
+== atomic then break-spaces space
+.box i 0 0 20 10
+.text 0 22 20 10
+<div class="s" style="width: 20px"><span class="i"></span> xx</div>
+== atomic then two break-spaces spaces
+.box i 0 0 20 10
+.text 10 12 20 10
+<div class="s" style="width: 30px"><span class="i"></span>  xx</div>
+== atomic then pre-wrap spaces
+.box i 0 0 20 10
+.text 0 12 20 10
+<div class="w" style="width: 20px"><span class="i"></span>  xx</div>
+== atomic then no-break space
+.box i 0 0 20 10
+.text 10 12 20 10
+<div style="width: 30px"><span class="i"></span>&nbsp;xx</div>
+== atomic then word joiner
+.differs a word joiner holds beside a box, Chromium breaks
+.box i 0 0 20 10
+.text 0 12 20 10
+<div style="width: 30px"><span class="i"></span>&#8288;xx</div>
+== atomic then comma
+.box i 0 0 20 10
+.text 0 12 30 10
+<div style="width: 20px"><span class="i"></span>,xx</div>
+== opening bracket then atomic
+.box i 0 10 20 10
+.text 0 0 30 10
+<div style="width: 20px">xx(<span class="i"></span></div>
+== atomic between words
+.box i 20 0 20 10
+.text 0 2 20 10
+.text 0 12 20 10
+<div style="width: 40px">xx<span class="i"></span>xx</div>
+== two atomics
+.box i 0 0 20 10
+.box j 0 12 20 10
+<div style="width: 30px"><span class="i"></span><span class="i j"></span></div>
+== atomics in nowrap
+.box i 0 0 20 10
+.box j 20 0 20 10
+<div style="width: 30px"><span class="n"><span class="i"></span><span class="i j"></span></span></div>
+== atomics in two nowrap spans
+.box i 0 0 20 10
+.box j 0 12 20 10
+<div style="width: 30px"><span class="n"><span class="i"></span></span><span class="n"><span class="i j"></span></span></div>
+== nowrap span then text without space
+.box b 0 0 30 10
+.text 0 0 30 10
+.text 0 10 20 10
+<div style="width: 30px"><b class="b n">xx-</b>xx</div>
+== nowrap span with its space inside
+.box b 0 0 30 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 30px"><b class="b n">xx </b>xx</div>
+== text then nowrap span with its space first
+.box b 20 0 30 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div style="width: 30px">xx<b class="b n"> xx</b></div>
+== wrap span in nowrap block
+.differs the common ancestor decides about a break, Chromium asks the span
+.box b 0 0 50 20
+.text 0 0 20 10
+.text 30 0 20 10 | 0 10 20 10
+.text 0 20 20 10
+<div class="n" style="width: 30px">xx <b class="b" style="white-space: normal">xx xx</b> xx</div>
+== emergency break in a long word
+.text 0 0 30 10 | 0 10 30 10 | 0 20 20 10
+<div style="width: 30px; overflow-wrap: break-word">xxxxxxxx</div>
+== emergency only when needed
+.text 0 0 20 10 | 0 10 40 10 | 0 20 20 10
+<div style="width: 40px; overflow-wrap: break-word">xx xxxxxx</div>
+== emergency break beside a padded span
+.box b 0 0 35 20
+.text 0 0 20 10
+.text 25 0 10 10 | 0 10 30 10
+.text 0 20 20 10
+<div style="width: 40px; overflow-wrap: break-word">xx<b class="b P">xxxx</b>xx</div>
+== emergency break, first letter too wide
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10
+<div style="width: 5px; overflow-wrap: break-word">xxx</div>
+== break-word and break-spaces
+.text 0 0 30 10 | 0 20 20 10
+<div class="s" style="width: 30px; overflow-wrap: break-word">xxx  xx</div>
+== break-spaces without emergency breaks
+.text 0 0 30 10 | 10 10 20 10
+<div class="s" style="width: 30px">xxx  xx</div>
+== break-spaces only spaces
+.text 20 10 10 10
+<div class="s" style="width: 30px">     x</div>
+== line-break anywhere and pre-wrap
+.text 0 0 30 10 | 0 10 30 10 | 0 20 10 10
+<div class="w" style="width: 30px; line-break: anywhere">xxx  xxxx</div>
+== line-break anywhere and break-spaces
+.text 0 0 30 10 | 20 10 10 10 | 0 20 30 10
+<div class="s" style="width: 30px; line-break: anywhere">xxx  xxxx</div>
+== line-break anywhere with collapsing spaces
+.text 0 0 30 10 | 0 10 30 10 | 0 20 10 10
+<div style="width: 30px; line-break: anywhere">xxx xxxx</div>
+== tab at the end of a pre-wrap line
+.text 0 0 30 10 | 0 10 30 10
+<div class="w" style="width: 40px; tab-size: 2">xxx&#9;xxx</div>
+== two tabs at the end of a pre-wrap line
+.text 0 0 30 10 | 0 10 30 10
+<div class="w" style="width: 40px; tab-size: 2">xxx&#9;&#9;xxx</div>
+== hyphen
+.text 0 0 40 10 | 0 10 30 10
+<div style="width: 40px">xxx-xxx</div>
+== slash
+.differs a break after a slash, by UAX 14
+.text 0 0 70 10
+<div style="width: 40px">xxx/xxx</div>
+== soft hyphen
+.differs soft hyphens are not drawn yet
+.text 0 0 40 10 | 10 10 20 10
+<div style="width: 45px">xxx&shy;xxx</div>
+== soft hyphen that fits only without its hyphen
+.differs soft hyphens are not drawn yet
+.text 0 0 30 10 | 10 10 10 10 | 10 20 20 10
+<div style="width: 35px">xx&shy;x&shy;xxx</div>
+== zero width space
+.text 0 0 30 10 | 0 10 30 10
+<div style="width: 40px">xxx&#8203;xxx</div>
+== wbr
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 40px">xxx<wbr>xxx</div>
+== wbr in nowrap
+.text 0 0 30 10
+.text 0 10 30 10
+<div class="n" style="width: 40px">xxx<wbr>xxx</div>
+== collapsible space after a preserved one
+.differs a collapsible space after a preserved one hangs, Chromium counts it
+.box b 5 0 40 10
+.text 5 0 30 10
+.text 15 10 30 10
+<div style="width: 45px; text-align: right"><b class="b w">xxx </b> xxx</div>
+== preserved space after a collapsible one
+.box b 15 0 50 20
+.text 15 0 30 10
+.text 15 10 30 10
+<div style="width: 45px; text-align: right">xxx <b class="b w"> xxx</b></div>
+== negative margin at the end of a span
+.box b 0 0 50 10
+.text 0 0 50 10
+.text 30 0 20 10 | 0 10 20 10
+<div style="width: 45px"><b class="b" style="margin-right: -20px">xxxxx</b>xx xx</div>
+== negative margin before an opportunity
+.differs a negative margin makes room, Chromium breaks before it
+.box b 0 10 30 10
+.text 0 0 20 10
+.text 0 10 30 10
+.text 20 10 20 10
+<div style="width: 45px">xx <b class="b" style="margin-right: -20px">xxx</b> xx</div>
+== right pre-wrap, trailing spaces before a soft break
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 30 0 30 10 | 30 10 30 10
+<div class="w r" style="width: 60px">xxx  xxx</div>
+== right pre-wrap, trailing spaces that overflow
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 30 10 | 10 10 30 10
+<div class="w r" style="width: 40px">xxx  xxx</div>
+== right pre-wrap, trailing spaces before a forced break
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 30 10 | 30 10 30 10
+<div class="w r" style="width: 60px">xxx  
+xxx</div>
+== right pre-wrap, trailing spaces that overflow before a forced break
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 10 10 30 10
+<div class="w r" style="width: 40px">xxx  
+xxx</div>
+== right pre-wrap, trailing spaces at the end
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 30 10
+<div class="w r" style="width: 60px">xxx  </div>
+== right pre-wrap, trailing spaces inside a span
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box b 30 0 50 10
+.text 30 0 30 10
+.text 30 10 30 10
+<div class="w r" style="width: 60px"><b class="b">xxx  </b>xxx</div>
+== center pre-wrap, trailing space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 15 0 30 10 | 10 10 40 10
+<div class="w c" style="width: 60px">xxx xxxx</div>
+== right pre, trailing spaces
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 30 10 | 30 10 30 10
+<div class="r" style="white-space: pre; width: 60px">xxx  
+xxx</div>
+== right break-spaces, trailing space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 20 0 30 10 | 30 10 30 10
+<div class="s r" style="width: 60px">xxx xxx</div>
+== right ideographic space at the end
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 30 0 30 10 | 30 10 30 10
+<div class="r" style="width: 60px">xxx&#x3000;xxx</div>
+== right ideographic space that overflows
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 5 0 30 10 | 5 10 30 10
+<div class="r" style="width: 35px">xxx&#x3000;xxx</div>
+== two ideographic spaces that overflow
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 5 0 30 10 | 5 10 30 10
+<div class="r" style="width: 35px">xxx&#x3000;&#x3000;xxx</div>
+== right en space at the end
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.text 25 0 30 10 | 30 10 30 10
+<div class="r" style="width: 60px">xxx&#x2002;xxx</div>
+== en space that overflows
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 0 10 30 10
+<div style="width: 35px">xxx&#x2002;xxx</div>
+== pre-wrap ideographic space that overflows
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 5 0 30 10 | 5 10 30 10
+<div class="w r" style="width: 35px">xxx&#x3000;xxx</div>
+== break-spaces ideographic space that overflows
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 0 10 30 10
+<div class="s" style="width: 35px">xxx&#x3000;xxx</div>
+== no-break space at the end
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 20 0 30 10 | 30 10 30 10
+<div class="r" style="width: 60px">xxx&nbsp; xxx</div>
+== float around ideographic space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs CSS Text 3 lets these spaces hang, Chromium counts them
+.box f 0 0 40 10
+.text 0 0 30 10
+<div style="width: 200px"><div class="f">xxx&#x3000;</div></div>
+== justify
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 30 10
+<div class="j" style="width: 60px">x x xx xxx</div>
+== justify last line
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 30 10
+<div class="j" style="width: 60px; text-align-last: justify">x x xx xxx</div>
+== justify all with a forced break
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs Chromium does not know justify-all
+.text 0 0 10 10 | 20 0 10 10
+.text 0 10 20 10 | 30 10 20 10
+<div class="J" style="width: 60px">x x<br>xx xx</div>
+== justify all nowrap
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs Chromium does not know justify-all
+.text 0 0 10 10 | 20 0 10 10 | 40 0 10 10
+<div class="J n" style="width: 60px">x x x</div>
+== justify all nowrap overflow
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 10 10
+<div class="J n" style="width: 40px">x x x</div>
+== justify last center
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 15 10 30 10
+<div class="j" style="width: 60px; text-align-last: center">x x xx xxx</div>
+== justify pre-wrap
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 50 0 10 10 | 0 10 30 10
+<div class="j w" style="width: 60px">x  x xxx</div>
+== justify pre-wrap spaces before the break
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 30 10
+<div class="j w" style="width: 60px">x x xx  xxx</div>
+== justify with a no-break space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 20 10
+<div class="j" style="width: 60px">x&nbsp;x xx xx</div>
+== justify with ideographic space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 20 10
+<div class="j" style="width: 60px">x&#x3000;x xx xx</div>
+== justify with en space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 15 0 10 10 | 40 0 20 10 | 0 10 20 10
+<div class="j" style="width: 60px">x&#x2002;x xx xx</div>
+== justify with padded span
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box b 20 0 20 10
+.text 0 0 10 10
+.text 25 0 10 10
+.text 50 0 10 10 | 0 10 30 10
+<div class="j" style="width: 60px">x <b class="b P">x</b> x xxx</div>
+== justify with a trailing space in a padded span
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box b 40 0 20 10
+.text 0 0 10 10
+.text 45 0 10 10
+.text 0 10 30 10
+<div class="j" style="width: 60px">x <b class="b P">x </b>xxx</div>
+== justify with atomic
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box i 0 0 20 10
+.text 30 2 10 10 | 50 2 10 10 | 0 12 30 10
+<div class="j" style="width: 60px"><span class="i"></span> x x xxx</div>
+== justify with adjacent atomics
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box i 0 0 20 10
+.box j 0 0 60 22
+.text 0 12 30 10
+<div class="j" style="width: 60px"><span class="i"></span><span class="i j"></span> xxx</div>
+== justify rtl
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 30 10 30 10
+<div class="j" dir="rtl" style="width: 60px">x x xx xxx</div>
+== justify indent
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 10 10 | 50 0 10 10 | 0 10 20 10 | 30 10 30 10
+<div class="j" style="width: 60px; text-indent: 10px">x x xx xxx</div>
+== justify beside a float
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box f 0 0 10 10
+.text 10 0 10 10 | 30 0 10 10 | 50 0 10 10 | 0 10 30 10 | 0 20 30 10
+<div class="j" style="width: 60px"><div class="f" style="width: 10px; height: 10px"></div>x x x xxx xxx</div>
+== justify tab
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs only what follows the last tab expands, Chromium expands tabs
+.text 0 0 10 10 | 25 0 10 10 | 50 0 10 10 | 0 10 30 10
+<div class="j w" style="width: 60px; tab-size: 2">x&#9;x x xxx</div>
+== justify none
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 30 10
+<div class="j" style="width: 60px; text-justify: none">x x xx xxx</div>
+== justify word-spacing
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 10 10 | 50 0 10 10 | 0 10 20 10 | 0 20 30 10
+<div class="j" style="width: 60px; word-spacing: 5px">x x xx xxx</div>
+== right overflow
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10
+<div class="r" style="width: 20px">xxx</div>
+== center overflow
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10
+<div class="c" style="width: 20px">xxx</div>
+== right overflow rtl
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text -10 0 30 10
+<div class="r" dir="rtl" style="width: 20px">xxx</div>
+== left rtl
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10
+<div style="text-align: left; width: 60px" dir="rtl">xxx</div>
+== left overflow rtl
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text -10 0 30 10
+<div style="text-align: left; width: 20px" dir="rtl">xxx</div>
+== rtl pre-wrap trailing spaces
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 30 0 30 10 | 30 10 30 10
+<div class="w" dir="rtl" style="width: 60px">xxx  xxx</div>
+== rtl left pre-wrap trailing spaces
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 0 10 30 10
+<div class="w" dir="rtl" style="width: 60px; text-align: left">xxx  xxx</div>
+== rtl indent
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 20 0 30 10 | 30 10 30 10
+<div dir="rtl" style="width: 60px; text-indent: 10px">xxx xxx</div>
+== rtl center indent
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 10 0 30 10 | 15 10 30 10
+<div dir="rtl" style="width: 60px; text-indent: 10px; text-align: center">xxx xxx</div>
+== center indent
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 20 0 30 10 | 15 10 30 10
+<div style="width: 60px; text-indent: 10px; text-align: center">xxx xxx</div>
+== nowrap right with trailing space
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 30 0 30 10
+<div class="n r" style="width: 60px">xxx </div>
+== nowrap center
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 40 0 40 10
+<div class="n c" style="width: 60px">xxx xxxx</div>
+== text after an atomic at the right
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.box i 0 0 20 10
+.text 30 2 30 10
+<div class="r" style="width: 60px"><span class="i"></span> xxx</div>
+== iteration mark, auto
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 20 10 | 0 10 30 10 | 0 20 10 10
+<div style="width: 30px">字字字々字字</div>
+== iteration mark, loose
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 30 10 | 0 10 30 10
+<div style="width: 30px; line-break: loose">字字字々字字</div>
+== hyphen before a digit
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 20 10 | 0 10 30 10 | 0 20 10 10
+<div style="width: 40px">xx -11 x</div>
+== number with a comma
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 90 10
+<div style="width: 30px">1,234,567</div>
+== brackets
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 110 10
+<div style="width: 40px">xxx(xxx)xxx</div>
+== question mark
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 40 10 | 0 10 30 10
+<div style="width: 40px">xxx?xxx</div>
+== en dash
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 40 10 | 0 10 30 10
+<div style="width: 40px">xxx–xxx</div>
+== em dash
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 40 10 | 0 10 30 10
+<div style="width: 40px">xxx—xxx</div>
+== ellipsis
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 40 10 | 0 10 30 10
+<div style="width: 40px">xxx…xxx</div>
+== dollar
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 70 10
+<div style="width: 40px">xxx$xxx</div>
+== percent
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 70 10
+<div style="width: 40px">xxx%xxx</div>
+== plus
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 70 10
+<div style="width: 40px">xxx+xxx</div>
+== ampersand
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.text 0 0 70 10
+<div style="width: 40px">xxx&amp;xxx</div>
+== pipe
+.css .r { text-align: right } .c { text-align: center } .j { text-align: justify } .J { text-align: justify-all } .f { float: left }
+.differs a break after a bar, by UAX 14
+.text 0 0 70 10
+<div style="width: 40px">xxx|xxx</div>
+== nowrap span with a box
+.box x 0 0 60 30
+.box s 0 10 90 10
+.box b 30 10 30 10
+.text 0 0 20 10
+.text 0 10 20 10
+.text 30 10 30 10
+.text 70 10 20 10
+.text 0 20 20 10
+<div class="x" style="width: 60px">aa <span class="s" style="white-space: nowrap">cc <span class="b" style="display: inline-block">bbb</span> dd</span> ee</div>
+== nowrap span with a box in a wide line
+.box x 0 0 110 30
+.box s 0 10 90 10
+.box b 30 10 30 10
+.text 0 0 20 10
+.text 0 10 20 10
+.text 30 10 30 10
+.text 70 10 20 10
+.text 0 20 20 10
+<div class="x" style="width: 110px">aa <span class="s" style="white-space: nowrap">cc <span class="b" style="display: inline-block">bbb</span> dd</span> ee</div>
+== spacing around a zero-width space
+.box x 0 0 40 20
+.text 0 0 26 10 | 0 10 26 10
+<div class="x" style="letter-spacing: 3px; width: 40px">aa&#8203;bb</div>
+== spacing around a wbr
+.box x 0 0 40 20
+.text 0 0 26 10
+.text 0 10 26 10
+<div class="x" style="letter-spacing: 3px; width: 40px">aa<wbr>bb</div>
+== preserved spaces that wrap
+.differs Chromium does not know preserve-spaces
+.box x 0 0 50 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 20 10
+<div class="x" style="white-space-collapse: preserve-spaces; width: 50px">aa  bb
+cc</div>
+== preserved breaks
+.box x 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 20 10
+<div class="x" style="white-space-collapse: preserve-breaks; width: 80px">aa  bb
+cc</div>
+== preserved breaks that do not wrap
+.box x 0 0 30 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 20 10
+<div class="x" style="white-space: preserve-breaks nowrap; width: 30px">aa  bb
+cc</div>

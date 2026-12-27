@@ -1,10 +1,11 @@
-use super::*;
+use std::sync::Arc;
+
+use super::{line_boxes::AtomicBoxes, *};
 
 pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
     pub(in crate::layout) dom: &'a D,
     pub(in crate::layout) styles: &'a StylePlane<D::NodeId>,
     pub(in crate::layout) boxes: &'a GeneratedBoxTree<D::NodeId>,
-    pub(in crate::layout) atomic: &'a AtomicLayoutPlane,
     pub(in crate::layout) tree: AlgorithmTree<InlineMeasure, Vec<BoxId>>,
     pub(in crate::layout) text_batch: text_batch::TextBatch,
     pub(in crate::layout) image_sources: &'a dyn crate::ImageSourceLookup,
@@ -16,11 +17,36 @@ pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
     pub(in crate::layout) built_from: HashMap<BoxId, BuiltFrom>,
 }
 
-impl<D> InlineBuildState<'_, D>
+impl<'a, D> InlineBuildState<'a, D>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    pub(in crate::layout) fn new(
+        dom: &'a D,
+        styles: &'a StylePlane<D::NodeId>,
+        boxes: &'a GeneratedBoxTree<D::NodeId>,
+        text: &TextSystem,
+        image_sources: &'a dyn crate::ImageSourceLookup,
+        reuse: Option<&'a Reuse<'a>>,
+    ) -> Self {
+        let mut tree = AlgorithmTree::with_lines();
+        tree.set_calc_resolver(resolve_taffy_calc);
+        Self {
+            dom,
+            styles,
+            boxes,
+            tree,
+            text_batch: text_batch::TextBatch::new(text.shaping_options().record_timings),
+            image_sources,
+            table_shadow: TableShadowLedger::default(),
+            pending_tables: Vec::new(),
+            pending_table_handoff: None,
+            reuse,
+            built_from: HashMap::new(),
+        }
+    }
+
     pub(in crate::layout) fn build_box(
         &mut self,
         box_id: BoxId,
@@ -48,11 +74,18 @@ where
         self.built_from.insert(box_id, built_from);
         match self.boxes[box_id].origin {
             BoxOrigin::Element(node) => {
-                let computed = self
+                let mut computed = self
                     .styles
                     .get(node)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
+                let justify_self = alignment::justify_in_block(
+                    self.dom,
+                    self.styles,
+                    self.boxes,
+                    box_id,
+                    &mut computed,
+                );
                 let (mut computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
@@ -101,61 +134,46 @@ where
                     )?
                 };
                 let table_handoff = self.pending_table_handoff.take();
-                let mut taffy_style = to_taffy_style(&computed, font_size);
-                controls::center_button_content(&mut taffy_style, self.dom, node, &computed);
+                let mut taffy_style = to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
+                let mut block_style =
+                    to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
+                block_style.justify_self = justify_self;
+                controls::center_button_content(
+                    &mut block_style,
+                    self.dom,
+                    node,
+                    &self.boxes[box_id],
+                );
                 let replaced_size = apply_replaced_intrinsic_style(
-                    &mut taffy_style,
+                    &mut block_style,
                     self.dom,
                     node,
                     &computed,
                     self.image_sources,
-                    font_size,
-                    matches!(
-                        self.boxes[box_id].display.outside,
-                        Some(buckram::DisplayOutside::Block)
-                    ) && !stretched_by_ancestor_context(self.boxes, box_id),
-                    containing_size.0.unwrap_or(0.0),
                 )
                 .or(control_size);
                 let childless = children.is_empty() && stand_in.is_none();
                 let replaced_size = replaced_size.filter(|_| childless);
                 taffy_style.item_is_compressible_replaced = replaced_size.is_some();
                 taffy_style.item_is_replaced = replaced_size.is_some() && control_size.is_none();
-                let block_style =
-                    to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
                 let kind = algorithm_kind(&self.boxes[box_id], childless);
                 let dom_node = node;
-                let node =
-                    if let Some((width, height)) = replaced_size {
-                        self.tree.new_leaf_with_context_and_block_style(
-                            block_style,
-                            taffy_style,
-                            InlineMeasure {
-                                owner: Some(box_id),
-                                formatting_owner: box_id,
-                                roots: vec![box_id],
-                                style: Box::new(computed.clone()),
-                                width,
-                                height,
-                                replaced_size: Some((width, height)),
-                                measured_column_tracks: None,
-                                layouts: Vec::new(),
-                                placement_constraints: None,
-                                prepared: None,
-                                shape_error: None,
-                                marker_line: None,
-                            },
-                            vec![box_id],
-                        )
-                    } else {
-                        self.tree.new_with_children_and_block_style(
-                            kind,
-                            block_style,
-                            taffy_style,
-                            &children,
-                            vec![box_id],
-                        )
-                    };
+                let node = if let Some(size) = replaced_size {
+                    self.tree.new_leaf_with_context_and_block_style(
+                        block_style,
+                        taffy_style,
+                        InlineMeasure::replaced(box_id, computed.clone(), size),
+                        vec![box_id],
+                    )
+                } else {
+                    self.tree.new_with_children_and_block_style(
+                        kind,
+                        block_style,
+                        taffy_style,
+                        &children,
+                        vec![box_id],
+                    )
+                };
                 if let Some((replay, rounding)) = stand_in {
                     self.tree.stand_in(node, replay, rounding);
                 }
@@ -176,7 +194,8 @@ where
                 {
                     self.tree.set_column_span_all(node);
                 }
-                if kind == AlgorithmKind::Block
+                if (kind == AlgorithmKind::Block
+                    || (children.is_empty() && !self.boxes[box_id].replaced))
                     && matches!(
                         self.boxes[box_id].display.inside,
                         Some(DisplayInside::Flow | DisplayInside::FlowRoot)
@@ -211,51 +230,46 @@ where
                         block: None,
                     });
                 }
-                if supports_nested_float_state(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_nested_float_state(node);
-                }
-                if block_style.float != FloatSide::None
-                    && self.boxes[box_id].float_context == FloatContextProvenance::Inline
-                {
-                    self.tree.mark_inline_context_float(node);
-                }
-                if supports_float_avoidance(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_float_avoidance(node);
-                }
-                if supports_intrinsic_shrink_to_fit(
-                    &self.tree,
-                    node,
-                    self.boxes,
-                    box_id,
-                    &computed,
-                    block_style,
-                    kind,
-                ) {
-                    self.tree.enable_intrinsic_shrink_to_fit(node);
-                }
                 Ok(Some(node))
             },
             BoxOrigin::Text(_) => {
                 let style = inherited
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
-                self.build_inline_group(Some(box_id), box_id, &[box_id], &style, parent_font_size)
+                self.build_inline_group(box_id, &[box_id], &style, containing_size)
                     .map(Some)
             },
+            BoxOrigin::Pseudo { .. }
+                if generated_image::is_generated_image(&self.boxes[box_id]) =>
+            {
+                let image = generated_image::generated_image(
+                    self.boxes,
+                    self.styles,
+                    self.image_sources,
+                    box_id,
+                    parent_font_size,
+                );
+                Ok(image.map(|image| {
+                    self.tree.new_leaf_with_context_and_block_style(
+                        image.block_style,
+                        image.style,
+                        InlineMeasure::replaced(box_id, image.computed, image.size),
+                        vec![box_id],
+                    )
+                }))
+            },
             BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => {
-                if let Some(grid) = (self.boxes[box_id].display.internal_table
-                    == Some(InternalTableRole::Wrapper))
-                .then(|| wrapped_table_grid(self.boxes, box_id))
-                .flatten()
+                if let Some(grid) = wrapped_table_grid(self.boxes, box_id)
+                    && let Some(mut table) =
+                        wrapped_table_style(self.boxes, self.styles, box_id, inherited)
                 {
-                    let table = match legacy_origin_node(self.boxes, grid) {
-                        Some(element) => self
-                            .styles
-                            .get(element)
-                            .cloned()
-                            .unwrap_or_else(|| self.styles.initial_style()),
-                        None => anonymous_table_style(inherited, || self.styles.initial_style()),
-                    };
+                    let justify_self = alignment::justify_in_block(
+                        self.dom,
+                        self.styles,
+                        self.boxes,
+                        box_id,
+                        &mut table,
+                    );
                     let computed = wrapper_style(&table);
                     let font_size = font_size_px(&computed.font_size, parent_font_size);
                     let mut caption_nodes = Vec::new();
@@ -290,21 +304,21 @@ where
                         }
                         children.push(child_node);
                     }
-                    let mut taffy_style = to_taffy_style(&computed, font_size);
+                    let mut taffy_style =
+                        to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
                     let logical_wrapper =
                         wrapper_uses_logical_block_axis(&mut taffy_style, self.boxes[box_id].flow);
-                    if wrapper_needs_float_fallback(self.boxes, box_id, &taffy_style) {
-                        taffy_style.float = TaffyFloat::Left;
-                    }
                     let wrapper_grid_width = wrapper_width_from_grid(&to_taffy_style(
                         &grid_style(&table, containing_size),
+                        self.boxes[box_id].flow,
                         font_size,
                     ));
                     if let Some(width) = wrapper_grid_width {
                         taffy_style.size.width = width;
                     }
-                    let block_style =
+                    let mut block_style =
                         to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
+                    block_style.justify_self = justify_self;
                     let kind = if logical_wrapper {
                         AlgorithmKind::Flex
                     } else {
@@ -381,82 +395,27 @@ where
                     box_id,
                     node,
                 );
-                if supports_nested_float_state(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_nested_float_state(node);
-                }
                 Ok(Some(node))
             },
         }
+    }
+
+    pub(in crate::layout) fn set_viewport(&mut self, (width, height): (f32, f32)) {
+        self.tree
+            .set_initial_containing_block(PhysicalSize { width, height });
     }
 
     pub(in crate::layout) fn measure_cell_intrinsics(
         &mut self,
         text: &mut TextSystem,
         cell_node: AlgorithmNodeId,
-        nested_tables: &HashMap<AlgorithmNodeId, IntrinsicTableWrapper>,
-    ) -> Option<IntrinsicSizes> {
-        let nested_tables = nested_table_wrappers_in_cell(&self.tree, cell_node, nested_tables);
-        let (dom, styles, boxes, atomic) = (self.dom, self.styles, self.boxes, self.atomic);
-        let style = self.tree.style_mut(cell_node);
-        let saved = (style.size.width, style.min_size.width, style.max_size.width);
-        style.size.width = Dimension::auto();
-        style.min_size.width = LengthPercentageAuto::auto();
-        style.max_size.width = LengthPercentageAuto::auto();
-        let mut measure = |available| {
-            for table in &nested_tables {
-                let width = match available {
-                    AlgorithmAvailableSpace::MinContent => table.sizes.min_content,
-                    AlgorithmAvailableSpace::MaxContent => table.sizes.max_content,
-                    AlgorithmAvailableSpace::Definite(_) => table.used,
-                };
-                set_query_table_wrapper_width(&mut self.tree, table.node, width);
-            }
-            self.tree
-                .compute_layout_with_measure_excluding_out_of_flow_children(
-                    cell_node,
-                    AlgorithmSize::new(available, AlgorithmAvailableSpace::MaxContent),
-                    |known, available, _, context, _| {
-                        let Some(context) = context else {
-                            return AlgorithmSize::new(0.0, 0.0);
-                        };
-                        let (width, intrinsic_kind) = match available.width {
-                            AlgorithmAvailableSpace::Definite(width) => (width, None),
-                            AlgorithmAvailableSpace::MinContent => {
-                                (0.01, Some(IntrinsicSizeKind::MinContent))
-                            },
-                            AlgorithmAvailableSpace::MaxContent => {
-                                (f32::INFINITY, Some(IntrinsicSizeKind::MaxContent))
-                            },
-                        };
-                        let (measured_width, measured_height) = measure_inline_context(
-                            text,
-                            dom,
-                            styles,
-                            boxes,
-                            atomic,
-                            context,
-                            InlineMeasureGeometry {
-                                width: known.width.unwrap_or(width),
-                                intrinsic_kind,
-                                line_constraints: None,
-                            },
-                        );
-                        AlgorithmSize::new(
-                            known.width.unwrap_or(measured_width),
-                            known.height.unwrap_or(measured_height),
-                        )
-                    },
-                );
-            cell_content_width(&self.tree, cell_node)
-        };
-        let min = measure(AlgorithmAvailableSpace::MinContent);
-        let max = measure(AlgorithmAvailableSpace::MaxContent);
-        for table in &nested_tables {
-            set_query_table_wrapper_width(&mut self.tree, table.node, table.used);
-        }
-        let style = self.tree.style_mut(cell_node);
-        (style.size.width, style.min_size.width, style.max_size.width) = saved;
-        IntrinsicSizes::new(min, max.max(min))
+    ) -> IntrinsicSizes {
+        let (dom, styles, boxes) = (self.dom, self.styles, self.boxes);
+        let flow = self.tree.block_style(cell_node).containing_flow;
+        self.tree
+            .content_inline_sizes(cell_node, flow, |_, available, _, context, lines| {
+                measure_inline_algorithm_node(text, dom, styles, boxes, available, context, lines)
+            })
     }
 
     pub(in crate::layout) fn measure_caption_min(
@@ -464,49 +423,18 @@ where
         text: &mut TextSystem,
         captions: &[(AlgorithmNodeId, f32)],
     ) -> Option<f32> {
-        let (dom, styles, boxes, atomic) = (self.dom, self.styles, self.boxes, self.atomic);
+        let (dom, styles, boxes) = (self.dom, self.styles, self.boxes);
         captions
             .iter()
             .map(|(caption, margins)| {
-                self.tree.compute_layout_with_measure(
-                    *caption,
-                    AlgorithmSize::new(
-                        AlgorithmAvailableSpace::MinContent,
-                        AlgorithmAvailableSpace::MaxContent,
-                    ),
-                    |known, available, _, context, _| {
-                        let Some(context) = context else {
-                            return AlgorithmSize::new(0.0, 0.0);
-                        };
-                        let (width, intrinsic_kind) = match available.width {
-                            AlgorithmAvailableSpace::Definite(width) => (width, None),
-                            AlgorithmAvailableSpace::MinContent => {
-                                (0.01, Some(IntrinsicSizeKind::MinContent))
-                            },
-                            AlgorithmAvailableSpace::MaxContent => {
-                                (f32::INFINITY, Some(IntrinsicSizeKind::MaxContent))
-                            },
-                        };
-                        let (measured_width, measured_height) = measure_inline_context(
-                            text,
-                            dom,
-                            styles,
-                            boxes,
-                            atomic,
-                            context,
-                            InlineMeasureGeometry {
-                                width: known.width.unwrap_or(width),
-                                intrinsic_kind,
-                                line_constraints: None,
-                            },
-                        );
-                        AlgorithmSize::new(
-                            known.width.unwrap_or(measured_width),
-                            known.height.unwrap_or(measured_height),
-                        )
-                    },
-                );
-                self.tree.layout(*caption).width + margins
+                let sizes =
+                    self.tree
+                        .inline_contribution(*caption, |_, available, _, context, lines| {
+                            measure_inline_algorithm_node(
+                                text, dom, styles, boxes, available, context, lines,
+                            )
+                        });
+                sizes.min_content + margins
             })
             .reduce(f32::max)
             .filter(|minimum| minimum.is_finite() && *minimum >= 0.0)
@@ -520,7 +448,6 @@ where
             return Ok(());
         }
         let mut pendings = std::mem::take(&mut self.pending_tables);
-        let mut wrappers = HashMap::new();
         for pending in &mut pendings {
             let mut ledger = TableShadowLedger::default();
             let (boxes, styles) = (self.boxes, self.styles);
@@ -529,57 +456,68 @@ where
                 .cell_nodes
                 .iter()
                 .map(|node| {
-                    node.and_then(|node| self.measure_cell_intrinsics(text, node, &wrappers))
-                        .unwrap_or(IntrinsicSizes::ZERO)
+                    node.map_or(IntrinsicSizes::ZERO, |node| {
+                        self.measure_cell_intrinsics(text, node)
+                    })
                 })
                 .collect::<Vec<_>>();
-            text_batch::check_errors(&self.tree)?;
             let caption_min = self
                 .measure_caption_min(text, &pending.captions)
                 .unwrap_or(0.0);
-            text_batch::check_errors(&self.tree)?;
-            wrappers.extend(
-                size_columns(
-                    &mut self.tree,
-                    styles,
-                    pending,
-                    &contents,
-                    caption_min,
-                    &mut ledger,
-                )
-                .map(|wrapper| (wrapper.node, wrapper)),
-            );
-            let (dom, atomic) = (self.dom, self.atomic);
-            lay_out_rows(
-                &mut self.tree,
-                boxes,
-                styles,
-                pending,
-                &mut ledger,
-                |tree, node, request, edge| {
-                    format_table_cell(
-                        tree,
-                        node,
-                        request,
-                        edge,
-                        |context, geometry| {
-                            measure_inline_context(
-                                text, dom, styles, boxes, atomic, context, geometry,
-                            )
-                        },
-                        |context, width| {
-                            context
-                                .layout_for_width(width)
-                                .and_then(|layout| layout.baselines())
-                        },
-                    )
-                },
-            );
-            text_batch::check_errors(&self.tree)?;
+            size_columns(&mut self.tree, pending, &contents, caption_min, &mut ledger);
+            self.format_rows(text, pending, &mut ledger);
             self.table_shadow.record_table(pending.table, ledger);
         }
         self.pending_tables = pendings;
-        Ok(())
+        text_batch::check_errors(&self.tree)
+    }
+
+    fn format_rows(
+        &mut self,
+        text: &mut TextSystem,
+        pending: &mut PendingTable<D::NodeId>,
+        ledger: &mut TableShadowLedger,
+    ) {
+        let (dom, boxes, styles) = (self.dom, self.boxes, self.styles);
+        lay_out_rows(
+            &mut self.tree,
+            boxes,
+            styles,
+            pending,
+            ledger,
+            |tree, node, request, edge| {
+                format_table_cell(
+                    tree,
+                    node,
+                    request,
+                    edge,
+                    |_, available, _, context, lines| {
+                        measure_inline_algorithm_node(
+                            text, dom, styles, boxes, available, context, lines,
+                        )
+                    },
+                    buckram::InlineContent::baselines,
+                )
+            },
+        );
+    }
+
+    pub(in crate::layout) fn format_rows_around(
+        &mut self,
+        text: &mut TextSystem,
+        nodes: &[AlgorithmNodeId],
+    ) -> Result<(), LayoutError> {
+        let tables = tables_around(&self.tree, nodes);
+        let mut pendings = std::mem::take(&mut self.pending_tables);
+        for pending in &mut pendings {
+            if tables.contains(&pending.table_node) {
+                let mut ledger = self.table_shadow.take_table(pending.table);
+                self.format_rows(text, pending, &mut ledger);
+                self.table_shadow.record_table(pending.table, ledger);
+            }
+        }
+        self.pending_tables = pendings;
+        text_batch::check_errors(&self.tree)
     }
 
     pub(in crate::layout) fn table_paint_plane(&self) -> TablePaintPlane {
@@ -622,7 +560,7 @@ where
             resolved_child_containing_size(&computed, font_size, containing_size);
         let children = self.build_children(box_id, &computed, font_size, child_containing_size)?;
         let table_handoff = self.pending_table_handoff.take();
-        let taffy_style = to_taffy_style(&computed, font_size);
+        let taffy_style = to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
         let block_style = to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
         let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
         let node = self.tree.new_with_children_and_block_style(
@@ -655,7 +593,7 @@ where
                 containing_width: containing_size.0,
                 containing_height: containing_size.1,
                 styles: Default::default(),
-                        columns: None,
+                columns: None,
                 block: None,
             });
         }
@@ -711,7 +649,6 @@ where
         parent_font_size: f32,
         containing_size: (Option<f32>, Option<f32>),
     ) -> Result<Vec<AlgorithmNodeId>, LayoutError> {
-        let intrinsic_owner = intrinsic_owner_for_flow_children(self.boxes, parent, &child_ids);
         let mut children = Vec::new();
         let mut inline_group = Vec::new();
         for child in child_ids {
@@ -736,11 +673,10 @@ where
             }
             if !self.inline_group_is_blank(&inline_group, parent_style) {
                 children.push(self.build_inline_group(
-                    intrinsic_owner,
                     parent,
                     &inline_group,
                     parent_style,
-                    parent_font_size,
+                    containing_size,
                 )?);
                 self.build_positioned_inline_descendants(
                     &mut children,
@@ -758,11 +694,10 @@ where
         }
         if !self.inline_group_is_blank(&inline_group, parent_style) {
             children.push(self.build_inline_group(
-                intrinsic_owner,
                 parent,
                 &inline_group,
                 parent_style,
-                parent_font_size,
+                containing_size,
             )?);
             self.build_positioned_inline_descendants(
                 &mut children,
@@ -844,64 +779,67 @@ where
 
     pub(in crate::layout) fn build_inline_group(
         &mut self,
-        owner: Option<BoxId>,
         formatting_owner: BoxId,
         roots: &[BoxId],
         parent_style: &ComputedValues,
-        _parent_font_size: f32,
+        containing_size: (Option<f32>, Option<f32>),
     ) -> Result<AlgorithmNodeId, LayoutError> {
-        let width = roots
-            .iter()
-            .filter_map(|box_id| self.atomic.get(*box_id))
-            .map(|fragment| fragment.width)
-            .sum();
-        let height = roots
-            .iter()
-            .filter_map(|box_id| self.atomic.get(*box_id))
-            .map(|fragment| fragment.height)
-            .fold(0.0_f32, f32::max);
-        let flow = roots
-            .first()
-            .map_or(FlowAxes::HORIZONTAL_LTR, |root| self.boxes[*root].flow);
-        let containing_flow = roots
-            .first()
-            .map_or(flow, |root| self.boxes.containing_flow(*root));
         let prepared =
             self.text_batch
                 .collect(self.dom, self.styles, self.boxes, roots, parent_style);
-        let vertical_text = prepared.template.supports_vertical_text();
-        let node = self.tree.new_leaf_with_context_and_block_style(
-            BlockStyle::anonymous(flow, containing_flow),
+        let line_boxes = prepared
+            .atomics()
+            .map(|(source, _)| self.build_line_box(source, parent_style, containing_size))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut measure = InlineMeasure::lines(
+            formatting_owner,
+            roots.to_vec(),
+            parent_style.clone(),
+            AtomicBoxes::new(self.dom, self.boxes, prepared.atomics()),
+            Some(Arc::clone(&prepared)),
+        );
+        measure.fills_columns =
+            multicol::fills_columns(self.boxes, parent_style, formatting_owner, roots);
+        if self.is_lone_outside_marker(roots) {
+            measure.hold_marker_line();
+        }
+        let flow = self.boxes[formatting_owner].flow;
+        let node = self.tree.new_leaf_with_line_boxes(
+            BlockStyle::anonymous(flow, flow),
             Style {
                 display: Display::Block,
                 ..Style::default()
             },
-            InlineMeasure {
-                owner,
-                formatting_owner,
-                roots: roots.to_vec(),
-                style: Box::new(parent_style.clone()),
-                width,
-                height,
-                replaced_size: None,
-                measured_column_tracks: None,
-                layouts: Vec::new(),
-                placement_constraints: None,
-                prepared: None,
-                shape_error: None,
-                marker_line: self.is_lone_outside_marker(roots).then_some(0.0),
-            },
+            measure,
+            &line_boxes,
             roots
                 .iter()
                 .copied()
                 .filter(|root| self.boxes[*root].positioning.is_in_flow())
                 .collect(),
         );
-        self.text_batch.push(node, prepared);
-        if vertical_text {
+        if prepared.supports_vertical_text() {
             self.tree.enable_vertical_leaf_intrinsics(node);
         }
-        self.tree.enable_float_line_constraints(node);
         Ok(node)
+    }
+
+    fn build_line_box(
+        &mut self,
+        source: BoxId,
+        line_style: &ComputedValues,
+        containing_size: (Option<f32>, Option<f32>),
+    ) -> Result<AlgorithmNodeId, LayoutError> {
+        let (boxes, styles) = (self.boxes, self.styles);
+        let inherited = std::iter::successors(boxes[source].parent(), |id| boxes[*id].parent())
+            .find_map(|id| styles.get(boxes.origin_node(id)?))
+            .unwrap_or(line_style);
+        self.build_box(
+            source,
+            Some(inherited),
+            inherited_font_size(boxes, styles, source),
+            containing_size,
+        )?
+        .ok_or_else(|| LayoutError::retained_state(format!("a line lost its box {source:?}")))
     }
 }

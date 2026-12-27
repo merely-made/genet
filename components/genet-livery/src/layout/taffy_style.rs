@@ -1,9 +1,11 @@
-use super::alignment::{block_content, block_items, block_self};
 use super::flex_axes::{FlexAxes, map_flex_child_self_alignment};
 use super::*;
-use crate::box_tree::flow_axes;
 
-pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f32) -> Style {
+pub(in crate::layout) fn to_taffy_style(
+    computed: &ComputedValues,
+    flow: FlowAxes,
+    font_size: f32,
+) -> Style {
     let display = match computed.display {
         CssDisplay::None => Display::None,
         CssDisplay::Flex => Display::Flex,
@@ -11,34 +13,25 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         CssDisplay::Table | CssDisplay::InlineTable | CssDisplay::TableRow => Display::Block,
         _ => Display::Block,
     };
-    let flex = FlexAxes::of(computed);
+    let flex = FlexAxes::of(computed, flow);
     let is_flex = computed.display == CssDisplay::Flex;
     let direction = if is_flex {
         flex.horizontal_direction()
     } else {
         TaffyDirection::Ltr
     };
-    let (align_items, align_content, justify_content) = if is_flex {
-        (
-            flex.align_items(computed.align_items.0),
-            flex.align_content(computed.align_content.0),
-            flex.justify_content(computed.justify_content.0),
-        )
+    let aligned = if is_flex {
+        Style {
+            align_items: flex.align_items(computed.align_items.0),
+            align_content: flex.align_content(computed.align_content.0),
+            justify_content: flex.justify_content(computed.justify_content.0),
+            ..Style::default()
+        }
     } else {
-        (
-            block_items(computed.align_items.0),
-            block_content(computed.align_content.0),
-            block_content(computed.justify_content.0),
-        )
-    };
-    let float = match computed.float {
-        CssFloat::None => TaffyFloat::None,
-        CssFloat::Left => TaffyFloat::Left,
-        CssFloat::Right => TaffyFloat::Right,
+        Style::default()
     };
     Style {
         display,
-        float,
         box_sizing: match computed.box_sizing {
             CssBoxSizing::ContentBox => BoxSizing::ContentBox,
             CssBoxSizing::BorderBox => BoxSizing::BorderBox,
@@ -60,25 +53,6 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         max_size: Size {
             width: size_limit(computed.max_width, font_size),
             height: size_limit(computed.max_height, font_size),
-        },
-        aspect_ratio: computed.aspect_ratio.preferred_ratio(),
-        size_containment: match computed.container_type {
-            ContainerType::Normal => Size {
-                width: false,
-                height: false,
-            },
-            ContainerType::InlineSize if computed.writing_mode.is_vertical() => Size {
-                width: false,
-                height: true,
-            },
-            ContainerType::InlineSize => Size {
-                width: true,
-                height: false,
-            },
-            ContainerType::Size => Size {
-                width: true,
-                height: true,
-            },
         },
         flex_direction: flex.direction(),
         direction,
@@ -121,14 +95,8 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
                 font_size,
             ),
         },
-        gap: physical_flex_gap(computed, font_size, flow_axes(computed)),
-        align_items,
-        align_self: block_self(computed.align_self.0, computed.height),
-        justify_items: block_items(computed.justify_items.alignment()),
-        justify_self: block_self(computed.justify_self.0, computed.width),
-        align_content,
-        justify_content,
-        ..Style::default()
+        gap: physical_flex_gap(computed, font_size, flow),
+        ..aligned
     }
 }
 
@@ -183,9 +151,8 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
             {
                 map_flex_child_self_alignment(
                     tree.style_mut(child),
-                    parent,
-                    css_box.flow,
-                    child_computed,
+                    (parent, boxes[container].flow),
+                    (child_computed, css_box.flow),
                 );
             }
         }
@@ -296,18 +263,23 @@ pub(in crate::layout) fn dimension(size: CssSize, em: f32) -> Dimension {
             Lowered::Share(share) => Dimension::percent(share),
             Lowered::Calc(slot) => Dimension::calc(slot),
         },
-        _ => Dimension::auto(),
+        CssSize::MinContent => Dimension::min_content(),
+        CssSize::MaxContent => Dimension::max_content(),
+        CssSize::FitContent => Dimension::fit_content(),
+        CssSize::Stretch => Dimension::stretch(),
+        CssSize::FitContentWithin(limit) => match lowered(limit, em) {
+            Lowered::Length(px) => Dimension::fit_content_px(px),
+            Lowered::Share(share) => Dimension::fit_content_percent(share),
+            Lowered::Calc(slot) => Dimension::fit_content_calc(slot),
+        },
+        CssSize::Auto | CssSize::None => Dimension::auto(),
     }
 }
 
 pub(in crate::layout) fn flex_basis(basis: CssFlexBasis, em: f32) -> TaffyFlexBasis {
     match basis {
-        CssFlexBasis::Value(value) => dimension(CssSize::Value(value), em).into(),
-        CssFlexBasis::Auto => TaffyFlexBasis::auto(),
         CssFlexBasis::Content => TaffyFlexBasis::content(),
-        CssFlexBasis::MinContent | CssFlexBasis::MaxContent | CssFlexBasis::FitContent => {
-            TaffyFlexBasis::auto()
-        },
+        CssFlexBasis::Width(size) => dimension(size, em).into(),
     }
 }
 
@@ -356,18 +328,13 @@ pub(in crate::layout) fn resolved_child_containing_size(
     em: f32,
     containing_size: (Option<f32>, Option<f32>),
 ) -> (Option<f32>, Option<f32>) {
-    let fills_available_width = !matches!(
-        computed.display,
-        CssDisplay::None | CssDisplay::Inline | CssDisplay::InlineBlock | CssDisplay::InlineGrid
-    );
+    let fits_available_width = !matches!(computed.display, CssDisplay::None | CssDisplay::Inline);
     (
-        resolved_explicit_size(computed.width, em, containing_size.0).or(
-            if fills_available_width {
-                containing_size.0
-            } else {
-                None
-            },
-        ),
+        resolved_explicit_size(computed.width, em, containing_size.0).or(if fits_available_width {
+            containing_size.0
+        } else {
+            None
+        }),
         resolved_explicit_size(computed.height, em, containing_size.1),
     )
 }

@@ -1,4 +1,4 @@
-use super::{transaction::lay_out_settled, *};
+use super::{containment::takes_size_containment, transaction::lay_out_settled, *};
 use crate::style::{ContainerSizes, resolve_styles_in};
 
 const MAX_ROUNDS: usize = 8;
@@ -156,7 +156,7 @@ fn container_sizes<Id: Copy + Eq + Hash>(
         .filter_map(|(id, style)| {
             let principal = boxes.principal_box(id)?;
             let fragment = fragments.principal_fragment(id)?;
-            takes_size_containment(&boxes[principal].display)
+            takes_size_containment(&boxes[principal])
                 .then(|| (id, contained_size(style, content_box_size(style, fragment))))
         })
         .collect()
@@ -176,15 +176,4 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             .container_sizes_in_use()
             .is_none_or(|sizes| *sizes == container_sizes(styles, self))
     }
-}
-
-fn takes_size_containment(display: &DisplayRole) -> bool {
-    display.generation == BoxGeneration::Normal
-        && display.inside != Some(DisplayInside::Table)
-        && matches!(
-            display.internal_table,
-            None | Some(InternalTableRole::Caption)
-        )
-        && (display.outside, display.inside)
-            != (Some(DisplayOutside::Inline), Some(DisplayInside::Flow))
 }

@@ -97,12 +97,38 @@ pub(super) fn emit_background(
     fragment: &Fragment,
     letters: Option<&PathData>,
 ) {
+    let own = (style, fragment);
+    emit_layers(list, own, own, |clip| clip, letters);
+}
+
+pub(super) type Styled<'a> = (&'a ComputedValues, &'a Fragment);
+
+pub(super) fn emit_track_background(
+    list: &mut PaintBuilder<'_>,
+    track: Styled<'_>,
+    cell: Styled<'_>,
+    letters: Option<&PathData>,
+) {
+    let whole_cell = |clip| match clip {
+        BackgroundClip::Box(_) => BackgroundClip::BORDER_BOX,
+        clip => clip,
+    };
+    emit_layers(list, track, cell, whole_cell, letters);
+}
+
+fn emit_layers(
+    list: &mut PaintBuilder<'_>,
+    (style, fragment): Styled<'_>,
+    shown_in: Styled<'_>,
+    used_clip: impl Fn(BackgroundClip) -> BackgroundClip,
+    letters: Option<&PathData>,
+) {
     if !has_background(style) {
         return;
     }
     let color = resolve_color(&style.background_color);
     let layers = style.background_image.items().len();
-    let clip_of = |index: usize| *style.background_clip.cycled(index);
+    let clip_of = |index: usize| used_clip(*style.background_clip.cycled(index));
     let mut above = layers;
     while above > 0 {
         let clip = clip_of(above - 1);
@@ -116,7 +142,7 @@ pub(super) fn emit_background(
             .iter()
             .all(Image::is_none);
         if shows_color || shows_image {
-            clipped(list, style, fragment, clip, letters, |list, area| {
+            clipped(list, shown_in, clip, letters, |list, area| {
                 if shows_color {
                     list.commands.edit().push(PaintCmd::DrawRect(RectItem {
                         placement: CommonPlacement::new(area),
@@ -134,8 +160,7 @@ pub(super) fn emit_background(
 
 fn clipped(
     list: &mut PaintBuilder<'_>,
-    style: &ComputedValues,
-    fragment: &Fragment,
+    (style, fragment): Styled<'_>,
     clip: BackgroundClip,
     letters: Option<&PathData>,
     paint: impl FnOnce(&mut PaintBuilder<'_>, LayoutRect),

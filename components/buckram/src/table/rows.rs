@@ -1,3 +1,5 @@
+use css_flow::LogicalAxis;
+
 use crate::PerAxis;
 
 use super::{
@@ -19,7 +21,7 @@ struct Row {
     constrained: bool,
     starts_span: bool,
     above_baseline: Option<f32>,
-    below_baseline: f32,
+    below_baseline: Option<f32>,
     end_edge: Option<f32>,
 }
 
@@ -69,7 +71,7 @@ pub(super) fn size_table_rows(
     let table = &styles.table.block;
     let edge = table.edge(containing.inline.unwrap_or(0.0));
     let edges = edge.start + edge.end;
-    let limit = |value| table.border_box(value, containing.block, edges);
+    let limit = |value| styles.border_box(LogicalAxis::Block, value, containing, edges);
     let wanted = limit(table.preferred)
         .map_or(0.0, |size| {
             size.min(limit(table.maximum).unwrap_or(f32::INFINITY))
@@ -156,7 +158,8 @@ fn measure_rows(
             let above = edge.start + baseline;
             row.above_baseline = Some(row.above_baseline.map_or(above, |row| row.max(above)));
             if cell.row_span == 1 {
-                row.below_baseline = row.below_baseline.max(content - above);
+                let below = content - above;
+                row.below_baseline = Some(row.below_baseline.map_or(below, |row| row.max(below)));
             }
         }
         if cell.row_span > 1 {
@@ -177,7 +180,7 @@ fn measure_rows(
     }
     for row in &mut rows {
         if let Some(above) = row.above_baseline {
-            row.size = row.size.max(above + row.below_baseline);
+            row.size = row.size.max(above + row.below_baseline.unwrap_or(0.0));
         }
     }
     spanning.sort_by_key(|cell| (cell.span, cell.start));

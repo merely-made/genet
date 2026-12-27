@@ -1,0 +1,395 @@
+css: html { scrollbar-width: none; font: 10px/1 a; max-width: 780px } .pager { column-fill: auto; column-width: 15em; height: 5em; border: solid 2px gray; margin: 0.5em 0 } .test { height: 19em; border-inline: solid black 1em; text-align: center } .large { height: 2.5em; break-inside: avoid; padding: 2px } .nobr { break-inside: avoid }
+== align-content: normal
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: normal">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: center
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: center">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: end
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: end">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: baseline
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: baseline">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: last baseline
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: last baseline">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: unsafe center
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: unsafe center">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: unsafe end
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: unsafe end">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== align-content: start
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="align-content: start">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== display: flow-root
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="display: flow-root">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== contain: layout
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="contain: layout">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== contain: paint
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 456.25 39 40 10 | 506.25 39 10 10
+.text 648.75 10 40 10 | 698.75 10 10 10
+.text 648.75 20 40 10 | 698.75 20 10 10
+<div class="pager"><div class="test x" style="contain: paint">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== overflow: hidden
+.text
+.text 71.25 10 60 10
+.text 71.25 20 40 10 | 121.25 20 10 10
+.text 71.25 30 40 10 | 121.25 30 10 10
+.text
+.text
+.text 71.25 98 40 10 | 121.25 98 10 10
+.text 71.25 108 40 10 | 121.25 108 10 10
+.text 71.25 118 40 10 | 121.25 118 10 10
+<div class="pager"><div class="test x" style="overflow: hidden">
+      <span class="label">CENTER</span><br>LINE 2<br>LINE 3
+      <div class="large a"></div>
+      <div class="large b"></div>
+      <div>
+        LINE 4
+        <div class="nobr">LINE 5<br>LINE 6</div>
+      </div>
+    </div>
+  </div>
+== fits, align-content: normal
+.differs Chromium keeps two lines together, orphans and widows
+.text 10 10 20 10
+.text 10 20 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+<div class="pager"><div style="height: 4em; align-content: normal">AB<br>CD</div><div style="height: 4em; align-content: normal">EF<br>GH</div></div>
+== fits, align-content: center
+.differs Chromium keeps two lines together, orphans and widows
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 20 20 10
+.text 202.5 30 20 10
+<div class="pager"><div style="height: 4em; align-content: center">AB<br>CD</div><div style="height: 4em; align-content: center">EF<br>GH</div></div>
+== fits, align-content: end
+.differs Chromium keeps two lines together, orphans and widows
+.text 10 30 20 10
+.text 10 40 20 10
+.text 202.5 30 20 10
+.text 202.5 40 20 10
+<div class="pager"><div style="height: 4em; align-content: end">AB<br>CD</div><div style="height: 4em; align-content: end">EF<br>GH</div></div>
+== crosses, align-content: normal
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 10 40 20 10
+.text 10 50 20 10
+.text 202.5 30 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; align-content: normal">GH<br>IJ</div><div>KL</div></div>
+== crosses, align-content: center
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 10 40 20 10
+.text 10 50 20 10
+.text 202.5 30 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; align-content: center">GH<br>IJ</div><div>KL</div></div>
+== crosses, align-content: end
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 10 40 20 10
+.text 10 50 20 10
+.text 202.5 30 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; align-content: end">GH<br>IJ</div><div>KL</div></div>
+== crosses, display: flow-root
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 10 40 20 10
+.text 10 50 20 10
+.text 202.5 30 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; display: flow-root">GH<br>IJ</div><div>KL</div></div>
+== crosses, overflow: hidden
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 202.5 50 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; overflow: hidden">GH<br>IJ</div><div>KL</div></div>
+== avoids, align-content: center
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 20 20 10
+.text 202.5 30 20 10
+.text 202.5 50 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; break-inside: avoid; align-content: center">GH<br>IJ</div><div>KL</div></div>
+== avoids, align-content: end
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 30 20 10
+.text 202.5 40 20 10
+.text 202.5 50 20 10
+<div class="pager"><div>AB<br>CD<br>EF</div><div style="height: 4em; break-inside: avoid; align-content: end">GH<br>IJ</div><div>KL</div></div>
+== balanced, align-content: normal
+.text 10 10 20 10
+.text 10 20 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 395 10 20 10
+.text 395 20 20 10
+.text 587.5 10 20 10
+.text 587.5 20 20 10
+<div class="pager" style="height: auto; column-fill: balance"><div style="align-content: normal">AB<br>CD<br>EF<br>GH<br>IJ<br>KL<br>MN<br>OP</div></div>
+== balanced, align-content: center
+.text 10 10 20 10
+.text 10 20 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 395 10 20 10
+.text 395 20 20 10
+.text 587.5 10 20 10
+.text 587.5 20 20 10
+<div class="pager" style="height: auto; column-fill: balance"><div style="align-content: center">AB<br>CD<br>EF<br>GH<br>IJ<br>KL<br>MN<br>OP</div></div>
+== balanced, align-content: center; height: 12em
+.differs the height of balanced columns is not known when the block is aligned
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 202.5 30 20 10
+.text 395 10 20 10
+.text 395 20 20 10
+<div class="pager" style="height: auto; column-fill: balance"><div style="align-content: center; height: 12em">AB<br>CD<br>EF<br>GH<br>IJ<br>KL<br>MN<br>OP</div></div>
+== balanced, display: flow-root
+.text 10 10 20 10
+.text 10 20 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 395 10 20 10
+.text 395 20 20 10
+.text 587.5 10 20 10
+.text 587.5 20 20 10
+<div class="pager" style="height: auto; column-fill: balance"><div style="display: flow-root">AB<br>CD<br>EF<br>GH<br>IJ<br>KL<br>MN<br>OP</div></div>
+== balanced, display: flow-root; height: 12em
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 202.5 30 20 10
+.text 395 10 20 10
+.text 395 20 20 10
+<div class="pager" style="height: auto; column-fill: balance"><div style="display: flow-root; height: 12em">AB<br>CD<br>EF<br>GH<br>IJ<br>KL<br>MN<br>OP</div></div>
+== flow root with a float
+.differs Chromium keeps two lines together, orphans and widows
+.text 40 10 20 10
+.text 40 20 20 10
+.text 40 30 20 10
+.text 40 40 20 10
+.text 232.5 10 20 10
+.text 232.5 20 20 10
+<div class="pager"><div style="display: flow-root; height: 9em"><div style="float: left; width: 3em; height: 7em"></div>AB<br>CD<br>EF<br>GH<br>IJ<br>KL</div></div>
+== nested flow roots
+.differs Chromium keeps two lines together, orphans and widows
+.text 10 10 20 10
+.text 10 20 20 10
+.text 10 30 20 10
+.text 10 40 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+.text 202.5 30 20 10
+<div class="pager"><div style="display: flow-root">AB<br>CD<div style="display: flow-root">EF<br>GH<br>IJ<br>KL</div>MN</div></div>
+== margins at the edges
+.differs Chromium keeps two lines together, orphans and widows
+.text 10 20 20 10
+.text 10 30 20 10
+.text 202.5 10 20 10
+.text 202.5 20 20 10
+<div class="pager"><div style="display: flow-root"><p style="margin: 1em 0">AB<br>CD</p><p style="margin: 1em 0">EF<br>GH</p></div></div>

@@ -71,7 +71,7 @@ pub(super) fn measure_columns(
         })
         .collect::<Vec<_>>();
     if fixed {
-        add_first_row(&mut columns, grid, styles);
+        add_first_row(&mut columns, grid, styles, contents);
     } else {
         add_cells(&mut columns, grid, styles, contents);
         cap_percentages(columns.iter_mut().map(|column| &mut column.percentage));
@@ -172,8 +172,13 @@ fn spread_percentage(columns: &mut [Column], percentage: f32) {
     }
 }
 
-fn add_first_row(columns: &mut [Column], grid: &TableGrid, styles: &TableStyles) {
-    for (cell, style) in grid.cells.iter().zip(&styles.cells) {
+fn add_first_row(
+    columns: &mut [Column],
+    grid: &TableGrid,
+    styles: &TableStyles,
+    contents: &[IntrinsicSizes],
+) {
+    for ((cell, style), content) in grid.cells.iter().zip(&styles.cells).zip(contents) {
         if cell.row != 0 {
             continue;
         }
@@ -184,6 +189,8 @@ fn add_first_row(columns: &mut [Column], grid: &TableGrid, styles: &TableStyles)
         let size = specified
             .size
             .map(|size| (size.min(specified.maximum) - between).max(0.0) / span);
+        let widest = specified.column(*content).max;
+        let widest = (widest - between).max(0.0) / span;
         for column in &mut columns[cell.column..cell.column + cell.column_span] {
             if column.constrained {
                 continue;
@@ -191,6 +198,8 @@ fn add_first_row(columns: &mut [Column], grid: &TableGrid, styles: &TableStyles)
             if let Some(size) = size {
                 column.max = size.max(column.min);
                 column.constrained = true;
+            } else {
+                column.max = column.max.max(widest);
             }
             if is_single || column.percentage == 0.0 {
                 column.percentage = column.percentage.max(specified.percentage / span);

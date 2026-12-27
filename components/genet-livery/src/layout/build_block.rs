@@ -59,142 +59,38 @@ pub(in crate::layout) fn lower_sequential_multicol_if_allowed(
     }
 }
 
-pub(in crate::layout) struct PendingTextMeasure {
-    node: AlgorithmNodeId,
-    source: BoxId,
-    style: ComputedValues,
-    prepared: std::sync::Arc<crate::text::prepared::PreparedInlineGroup>,
-}
-
 pub(in crate::layout) struct BuildState<'a, D: LayoutDom> {
     pub(in crate::layout) dom: &'a D,
     pub(in crate::layout) styles: &'a StylePlane<D::NodeId>,
     pub(in crate::layout) boxes: &'a GeneratedBoxTree<D::NodeId>,
     pub(in crate::layout) tree: AlgorithmTree<TextMeasure, Option<BoxId>>,
     pub(in crate::layout) image_sources: &'a dyn crate::ImageSourceLookup,
-    pub(in crate::layout) text: Option<&'a mut TextSystem>,
     pub(in crate::layout) table_shadow: TableShadowLedger,
     pub(in crate::layout) pending_tables: Vec<PendingTable<D::NodeId>>,
-    pub(in crate::layout) contribution_root: Option<D::NodeId>,
-    pub(in crate::layout) width_override: Option<(D::NodeId, f32)>,
-    pub(in crate::layout) measuring_root: Option<D::NodeId>,
-    pub(in crate::layout) pending_text: Vec<PendingTextMeasure>,
 }
 
-impl<D> BuildState<'_, D>
+impl<'a, D> BuildState<'a, D>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    pub(in crate::layout) fn prepare_text_measures(&mut self) -> Result<(), LayoutError> {
-        if self.pending_text.is_empty() {
-            return Ok(());
+    pub(in crate::layout) fn new(
+        dom: &'a D,
+        styles: &'a StylePlane<D::NodeId>,
+        boxes: &'a GeneratedBoxTree<D::NodeId>,
+        image_sources: &'a dyn crate::ImageSourceLookup,
+    ) -> Self {
+        let mut tree = AlgorithmTree::new();
+        tree.set_calc_resolver(resolve_taffy_calc);
+        Self {
+            dom,
+            styles,
+            boxes,
+            tree,
+            image_sources,
+            table_shadow: TableShadowLedger::default(),
+            pending_tables: Vec::new(),
         }
-        let Some(text) = self.text.as_deref_mut() else {
-            return Err(LayoutError::retained_state(
-                "pending text measures have no text system",
-            ));
-        };
-        static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let generation = NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let fragments = AtomicLayoutPlane::default();
-        #[cfg(test)]
-        let requests_before_batch = text.shaping_stats().format_requests;
-        let mut jobs = Vec::new();
-        for (index, pending) in self.pending_text.iter().enumerate() {
-            for (width, intrinsic) in [
-                (0.01, IntrinsicSizeKind::MinContent),
-                (f32::INFINITY, IntrinsicSizeKind::MaxContent),
-            ] {
-                jobs.push(crate::text::ShapeJob {
-                    group: crate::text::InlineGroupId(index),
-                    generation,
-                    key: text.prepared_shape_key::<D::NodeId, _>(
-                        &pending.prepared,
-                        &fragments,
-                        width,
-                        Some(intrinsic),
-                        &pending.style,
-                    ),
-                });
-            }
-        }
-        let results = text.shape_batch(&jobs, generation).map_err(|error| {
-            LayoutError::retained_state(format!("text batch rejected: {error:?}"))
-        })?;
-        #[cfg(test)]
-        assert_eq!(
-            text.shaping_stats().format_requests,
-            requests_before_batch,
-            "the ready batch must flush before intrinsic placement"
-        );
-        let mut replacements = HashMap::new();
-        for (index, pending) in self.pending_text.iter().enumerate() {
-            let mut measure = self
-                .tree
-                .context(pending.node)
-                .expect("pending text context")
-                .clone();
-            let roots = [pending.source];
-            let request = |width, intrinsic| InlineRequest {
-                roots: &roots,
-                parent_style: &pending.style,
-                width,
-                intrinsic_kind: Some(intrinsic),
-                line_constraints: None,
-            };
-            if let Some(layout) = text
-                .format_prepared_inline_group::<D::NodeId, _>(
-                    &pending.prepared,
-                    &fragments,
-                    self.dom.quirks_mode(),
-                    request(0.01, IntrinsicSizeKind::MinContent),
-                    crate::text::Candidates::AtomicNoLate {
-                        results: &results[index * 2..index * 2 + 2],
-                        generation,
-                        group: crate::text::InlineGroupId(index),
-                    },
-                )
-                .expect("atomic formatting cannot fail")
-            {
-                measure.min_width = layout.size().0;
-            }
-            if let Some(layout) = text
-                .format_prepared_inline_group::<D::NodeId, _>(
-                    &pending.prepared,
-                    &fragments,
-                    self.dom.quirks_mode(),
-                    request(f32::INFINITY, IntrinsicSizeKind::MaxContent),
-                    crate::text::Candidates::AtomicNoLate {
-                        results: &results[index * 2..index * 2 + 2],
-                        generation,
-                        group: crate::text::InlineGroupId(index),
-                    },
-                )
-                .expect("atomic formatting cannot fail")
-            {
-                measure.max_width = layout.size().0.max(measure.min_width);
-                measure.height = layout.size().1;
-                measure.baselines = layout.baselines();
-                measure.wrap = Some(Box::new(TextWrap {
-                    source: pending.source,
-                    parent_style: pending.style.clone(),
-                    formatted: Vec::new(),
-                    prepared: pending.prepared.clone(),
-                    generation,
-                    group: crate::text::InlineGroupId(index),
-                    results: vec![results[index * 2].clone(), results[index * 2 + 1].clone()],
-                }));
-            }
-            replacements.insert(pending.node, measure);
-        }
-        self.tree.update_contexts(|node, context| {
-            if let Some(replacement) = replacements.remove(&node) {
-                *context = replacement;
-            }
-        });
-        self.pending_text.clear();
-        Ok(())
     }
 
     fn has_multicol_ancestor(&self, box_id: BoxId) -> bool {
@@ -213,49 +109,15 @@ where
         false
     }
 
-    pub(in crate::layout) fn measure_intrinsic_width(
-        &mut self,
-        node: AlgorithmNodeId,
-        available: AlgorithmAvailableSpace,
-    ) -> f32 {
-        self.tree
-            .compute_layout_with_measure_excluding_out_of_flow_children(
-                node,
-                AlgorithmSize::new(available, AlgorithmAvailableSpace::MaxContent),
-                |known, available, _, context, _| {
-                    measure_text_algorithm_node(known, available, context)
-                },
-            );
-        self.tree.layout(node).width
-    }
-
     pub(in crate::layout) fn measure_cell_intrinsics(
         &mut self,
         cell_node: AlgorithmNodeId,
-        nested_tables: &HashMap<AlgorithmNodeId, IntrinsicTableWrapper>,
-    ) -> Option<IntrinsicSizes> {
-        let nested_tables = nested_table_wrappers_in_cell(&self.tree, cell_node, nested_tables);
-        let style = self.tree.style_mut(cell_node);
-        let saved = (style.size.width, style.min_size.width, style.max_size.width);
-        style.size.width = Dimension::auto();
-        style.min_size.width = LengthPercentageAuto::auto();
-        style.max_size.width = LengthPercentageAuto::auto();
-        for table in &nested_tables {
-            set_query_table_wrapper_width(&mut self.tree, table.node, table.sizes.min_content);
-        }
-        self.measure_intrinsic_width(cell_node, AlgorithmAvailableSpace::MinContent);
-        let min = cell_content_width(&self.tree, cell_node);
-        for table in &nested_tables {
-            set_query_table_wrapper_width(&mut self.tree, table.node, table.sizes.max_content);
-        }
-        self.measure_intrinsic_width(cell_node, AlgorithmAvailableSpace::MaxContent);
-        let max = cell_content_width(&self.tree, cell_node);
-        for table in &nested_tables {
-            set_query_table_wrapper_width(&mut self.tree, table.node, table.used);
-        }
-        let style = self.tree.style_mut(cell_node);
-        (style.size.width, style.min_size.width, style.max_size.width) = saved;
-        IntrinsicSizes::new(min, max.max(min))
+    ) -> IntrinsicSizes {
+        let flow = self.tree.block_style(cell_node).containing_flow;
+        self.tree
+            .content_inline_sizes(cell_node, flow, |known, available, _, context, _| {
+                measure_text_algorithm_node(known, available, context)
+            })
     }
 
     pub(in crate::layout) fn measure_caption_min(
@@ -265,8 +127,12 @@ where
         captions
             .iter()
             .map(|(caption, margins)| {
-                self.measure_intrinsic_width(*caption, AlgorithmAvailableSpace::MinContent)
-                    + margins
+                let sizes =
+                    self.tree
+                        .inline_contribution(*caption, |known, available, _, context, _| {
+                            measure_text_algorithm_node(known, available, context)
+                        });
+                sizes.min_content + margins
             })
             .reduce(f32::max)
             .filter(|minimum| minimum.is_finite() && *minimum >= 0.0)
@@ -302,7 +168,7 @@ where
                 children.push(node);
             }
         }
-        let taffy_style = to_taffy_style(&computed, font_size);
+        let taffy_style = to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
         let block_style = to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
         let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
         let node = self.tree.new_with_children_and_block_style(
@@ -345,7 +211,6 @@ where
             return;
         }
         let mut pendings = std::mem::take(&mut self.pending_tables);
-        let mut wrappers = HashMap::new();
         for pending in &mut pendings {
             let mut ledger = TableShadowLedger::default();
             let (boxes, styles) = (self.boxes, self.styles);
@@ -354,49 +219,54 @@ where
                 .cell_nodes
                 .iter()
                 .map(|node| {
-                    node.and_then(|node| self.measure_cell_intrinsics(node, &wrappers))
-                        .unwrap_or(IntrinsicSizes::ZERO)
+                    node.map_or(IntrinsicSizes::ZERO, |node| {
+                        self.measure_cell_intrinsics(node)
+                    })
                 })
                 .collect::<Vec<_>>();
             let caption_min = self.measure_caption_min(&pending.captions).unwrap_or(0.0);
-            wrappers.extend(
-                size_columns(
-                    &mut self.tree,
-                    styles,
-                    pending,
-                    &contents,
-                    caption_min,
-                    &mut ledger,
-                )
-                .map(|wrapper| (wrapper.node, wrapper)),
-            );
-            lay_out_rows(
-                &mut self.tree,
-                boxes,
-                styles,
-                pending,
-                &mut ledger,
-                |tree, node, request, edge| {
-                    format_table_cell(
-                        tree,
-                        node,
-                        request,
-                        edge,
-                        |context: &mut TextMeasure, geometry| {
-                            if context.vertical {
-                                (context.height, context.max_width)
-                            } else {
-                                (
-                                    context.max_width.min(geometry.width.max(0.0)),
-                                    context.height,
-                                )
-                            }
-                        },
-                        text_baselines,
-                    )
-                },
-            );
+            size_columns(&mut self.tree, pending, &contents, caption_min, &mut ledger);
+            self.format_rows(pending, &mut ledger);
             self.table_shadow.record_table(pending.table, ledger);
+        }
+        self.pending_tables = pendings;
+    }
+
+    fn format_rows(
+        &mut self,
+        pending: &mut PendingTable<D::NodeId>,
+        ledger: &mut TableShadowLedger,
+    ) {
+        lay_out_rows(
+            &mut self.tree,
+            self.boxes,
+            self.styles,
+            pending,
+            ledger,
+            |tree, node, request, edge| {
+                format_table_cell(
+                    tree,
+                    node,
+                    request,
+                    edge,
+                    |known, available, _, context, _| {
+                        measure_text_algorithm_node(known, available, context)
+                    },
+                    |_, _| Baselines::default(),
+                )
+            },
+        );
+    }
+
+    pub(in crate::layout) fn format_rows_around(&mut self, nodes: &[AlgorithmNodeId]) {
+        let tables = tables_around(&self.tree, nodes);
+        let mut pendings = std::mem::take(&mut self.pending_tables);
+        for pending in &mut pendings {
+            if tables.contains(&pending.table_node) {
+                let mut ledger = self.table_shadow.take_table(pending.table);
+                self.format_rows(pending, &mut ledger);
+                self.table_shadow.record_table(pending.table, ledger);
+            }
         }
         self.pending_tables = pendings;
     }
@@ -432,48 +302,6 @@ where
         })
     }
 
-    fn measured_shrink_to_fit_width(
-        &self,
-        box_id: BoxId,
-        node: D::NodeId,
-        inherited: Option<&ComputedValues>,
-        parent_font_size: f32,
-        containing_size: (Option<f32>, Option<f32>),
-    ) -> Result<Option<f32>, LayoutError> {
-        let Some(basis_width) = containing_size.0 else {
-            return Ok(None);
-        };
-        let mut scratch = BuildState {
-            dom: self.dom,
-            styles: self.styles,
-            boxes: self.boxes,
-            tree: {
-                let mut tree = AlgorithmTree::new();
-                tree.set_calc_resolver(resolve_taffy_calc);
-                tree
-            },
-            image_sources: self.image_sources,
-            text: None,
-            table_shadow: TableShadowLedger::default(),
-            pending_tables: Vec::new(),
-            contribution_root: None,
-            width_override: None,
-            measuring_root: Some(node),
-            pending_text: Vec::new(),
-        };
-        let Some(root) = scratch.build_box(box_id, inherited, parent_font_size, containing_size)?
-        else {
-            return Ok(None);
-        };
-        scratch.prepare_text_measures()?;
-        Ok(fallback_shrink_to_fit_width(
-            &mut scratch,
-            root,
-            node,
-            basis_width,
-        ))
-    }
-
     fn build_box_on_this_stack(
         &mut self,
         box_id: BoxId,
@@ -488,38 +316,13 @@ where
                     .get(node)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
-                if self.contribution_root == Some(node) {
-                    contribution_style(&mut computed);
-                }
-                let width = match self.width_override {
-                    Some((target, width)) if target == node => Some(width),
-                    _ if self.text.is_none()
-                        && computed.width == CssSize::Auto
-                        && computed.display != CssDisplay::InlineTable
-                        && self.measuring_root != Some(node)
-                        && self.boxes.principal_box(node) == Some(box_id)
-                        && self.boxes[box_id].display.outside == Some(DisplayOutside::Inline)
-                        && is_atomic_inline_box(self.dom, self.styles, node)
-                        && !is_replaced_element(self.dom, node)
-                        && !has_atomic_inline_ancestor(self.dom, self.styles, self.boxes, node) =>
-                    {
-                        self.measured_shrink_to_fit_width(
-                            box_id,
-                            node,
-                            inherited,
-                            parent_font_size,
-                            containing_size,
-                        )?
-                    },
-                    _ => None,
-                };
-                if let Some(width) = width {
-                    computed.width = CssSize::Value(CssLengthPercentage::Length(Length {
-                        value: width,
-                        unit: livery::values::LengthUnit::Px,
-                    }));
-                    computed.box_sizing = CssBoxSizing::BorderBox;
-                }
+                let justify_self = alignment::justify_in_block(
+                    self.dom,
+                    self.styles,
+                    self.boxes,
+                    box_id,
+                    &mut computed,
+                );
                 let (mut computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
@@ -590,7 +393,7 @@ where
                         })
                         .collect::<Result<Vec<_>, _>>()?
                 };
-                let mut taffy_style = to_taffy_style(&computed, font_size);
+                let mut taffy_style = to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
                 taffy_style.size.width =
                     dimension_with_basis(computed.width, font_size, containing_size.0);
                 taffy_style.size.height =
@@ -603,27 +406,27 @@ where
                     size_limit_with_basis(computed.max_width, font_size, containing_size.0);
                 taffy_style.max_size.height =
                     size_limit_with_basis(computed.max_height, font_size, containing_size.1);
-                controls::center_button_content(&mut taffy_style, self.dom, node, &computed);
+                let mut block_style =
+                    to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
+                block_style.justify_self = justify_self;
+                controls::center_button_content(
+                    &mut block_style,
+                    self.dom,
+                    node,
+                    &self.boxes[box_id],
+                );
                 let replaced_size = apply_replaced_intrinsic_style(
-                    &mut taffy_style,
+                    &mut block_style,
                     self.dom,
                     node,
                     &computed,
                     self.image_sources,
-                    font_size,
-                    matches!(
-                        self.boxes[box_id].display.outside,
-                        Some(buckram::DisplayOutside::Block)
-                    ) && !stretched_by_ancestor_context(self.boxes, box_id),
-                    containing_size.0.unwrap_or(0.0),
                 )
                 .or(control_size);
                 taffy_style.item_is_compressible_replaced =
                     replaced_size.is_some() && children.is_empty();
                 taffy_style.item_is_replaced =
                     taffy_style.item_is_compressible_replaced && control_size.is_none();
-                let block_style =
-                    to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
                 let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
                 let dom_node = node;
                 let node =
@@ -635,9 +438,6 @@ where
                                 min_width: width,
                                 max_width: width,
                                 height,
-                                baselines: None,
-                                wrap: None,
-                                vertical: false,
                             },
                             Some(box_id),
                         )
@@ -684,28 +484,6 @@ where
                         block: None,
                     });
                 }
-                if supports_nested_float_state(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_nested_float_state(node);
-                }
-                if block_style.float != FloatSide::None
-                    && self.boxes[box_id].float_context == FloatContextProvenance::Inline
-                {
-                    self.tree.mark_inline_context_float(node);
-                }
-                if supports_float_avoidance(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_float_avoidance(node);
-                }
-                if supports_intrinsic_shrink_to_fit(
-                    &self.tree,
-                    node,
-                    self.boxes,
-                    box_id,
-                    &computed,
-                    block_style,
-                    kind,
-                ) {
-                    self.tree.enable_intrinsic_shrink_to_fit(node);
-                }
                 Ok(Some(node))
             },
             BoxOrigin::Text(node) => {
@@ -749,18 +527,34 @@ where
                         min_width,
                         max_width: max_width.max(min_width),
                         height: line_height,
-                        baselines: None,
-                        wrap: None,
-                        vertical: false,
                     },
                     Some(box_id),
                 );
                 Ok(Some(node))
             },
-            BoxOrigin::Pseudo { owner, pseudo }
+            BoxOrigin::Pseudo { .. }
                 if generated_image::is_generated_image(&self.boxes[box_id]) =>
             {
-                self.build_generated_image(box_id, owner, pseudo, parent_font_size, containing_size)
+                let image = generated_image::generated_image(
+                    self.boxes,
+                    self.styles,
+                    self.image_sources,
+                    box_id,
+                    parent_font_size,
+                );
+                Ok(image.map(|image| {
+                    let (width, height) = image.size;
+                    self.tree.new_leaf_with_context_and_block_style(
+                        image.block_style,
+                        image.style,
+                        TextMeasure {
+                            min_width: width,
+                            max_width: width,
+                            height,
+                        },
+                        Some(box_id),
+                    )
+                }))
             },
             BoxOrigin::Pseudo { owner, pseudo }
                 if self.boxes[box_id].children().is_empty()
@@ -774,19 +568,10 @@ where
                 self.build_text(box_id, text, style, font_size)
             },
             BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => {
-                if let Some(grid) = (self.boxes[box_id].display.internal_table
-                    == Some(InternalTableRole::Wrapper))
-                .then(|| wrapped_table_grid(self.boxes, box_id))
-                .flatten()
+                if let Some(grid) = wrapped_table_grid(self.boxes, box_id)
+                    && let Some(table) =
+                        wrapped_table_style(self.boxes, self.styles, box_id, inherited)
                 {
-                    let table = match legacy_origin_node(self.boxes, grid) {
-                        Some(element) => self
-                            .styles
-                            .get(element)
-                            .cloned()
-                            .unwrap_or_else(|| self.styles.initial_style()),
-                        None => anonymous_table_style(inherited, || self.styles.initial_style()),
-                    };
                     let computed = wrapper_style(&table);
                     let font_size = font_size_px(&computed.font_size, parent_font_size);
                     let mut caption_nodes = Vec::new();
@@ -821,14 +606,13 @@ where
                         }
                         children.push(child_node);
                     }
-                    let mut taffy_style = to_taffy_style(&computed, font_size);
+                    let mut taffy_style =
+                        to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
                     let logical_wrapper =
                         wrapper_uses_logical_block_axis(&mut taffy_style, self.boxes[box_id].flow);
-                    if wrapper_needs_float_fallback(self.boxes, box_id, &taffy_style) {
-                        taffy_style.float = TaffyFloat::Left;
-                    }
                     let wrapper_grid_width = wrapper_width_from_grid(&to_taffy_style(
                         &grid_style(&table, containing_size),
+                        self.boxes[box_id].flow,
                         font_size,
                     ));
                     if let Some(width) = wrapper_grid_width {
@@ -911,9 +695,6 @@ where
                     box_id,
                     node,
                 );
-                if supports_nested_float_state(&self.boxes[box_id], block_style, kind) {
-                    self.tree.enable_nested_float_state(node);
-                }
                 Ok(Some(node))
             },
         }
@@ -959,27 +740,6 @@ where
             1
         };
         let height = line_count as f32 * line_height;
-        let baselines = None;
-        let wrap = None;
-        let prepared = self
-            .text
-            .as_deref_mut()
-            .zip(inherited)
-            .map(|(text, style)| {
-                (
-                    style.clone(),
-                    std::sync::Arc::new(text.prepare_inline_group(
-                        self.dom,
-                        self.styles,
-                        self.boxes,
-                        &[box_id],
-                        style,
-                    )),
-                )
-            });
-        let vertical = prepared
-            .as_ref()
-            .is_some_and(|(_, prepared)| prepared.supports_vertical_text());
         let node = self.tree.new_leaf_with_context_and_block_style(
             anonymous_block_style(self.boxes, box_id),
             Style {
@@ -990,23 +750,9 @@ where
                 min_width,
                 max_width,
                 height,
-                baselines,
-                wrap,
-                vertical,
             },
             Some(box_id),
         );
-        if vertical {
-            self.tree.enable_vertical_leaf_intrinsics(node);
-        }
-        if let Some((style, prepared)) = prepared {
-            self.pending_text.push(PendingTextMeasure {
-                node,
-                source: box_id,
-                style,
-                prepared,
-            });
-        }
         Ok(Some(node))
     }
 }

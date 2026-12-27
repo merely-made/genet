@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-23):** rulings R1 to R5 taken; W1 and W2 in progress as one lane. What the branch
+**Status (2026-12-26):** rulings R1 to R5 taken; W1 and W2 in progress as one lane. What the branch
 `writing-modes` held is on `main`, merged through the grid branch.
 
 The 2026-12-07 upstream run (WPT 4683b81f, Vano on the M4) put
@@ -551,3 +551,18 @@ stripped from the review copy).
   containing flow is horizontal. A box in a turned flow is laid out again on every change, with all that is
   in it. `genet-livery/src/layout/replay_tests/grids.rs` checks that the result equals a full layout. Open:
   record a turned box's answers in Buckram's `NodeReplay`, so it can stand in for its subtree too.
+- 2026-12-26. Turned boxes go through [one block algorithm](2026-12-07_buckram_remaining_plan.md) with all
+  others, and Livery breaks their lines itself. `css/css-writing-modes` on the M4: 717 to 830 points of 1,158
+  tests against `main` of the day before.
+  - The room of a turned box is the least of what its container's own size or limits leave, the nearest scroll
+    box and the window (Writing Modes 4, section 7.3.1; `run/orthogonal.rs`). Items of a grid and table cells
+    leave their container out, because their area has no size yet.
+  - A cell with another writing mode is laid out in its own flow, keeps its paddings and is aligned along its own
+    block axis.
+  - Around a central baseline a run is as high as its rounded ascent and descent together, and the lower half is
+    rounded down (`text/metrics.rs`), as in Chromium. Lines of vertical text with an odd height were one pixel
+    too wide.
+  - Controls with vertical text have their length along the line (`layout/controls.rs`).
+  - Open: an inline-block in a vertical line sits by its middle instead of its last line (`available-size-003`,
+    `-005`, `-013` and `-014`, one pixel off); vertical tables and captions
+    ([Buckram B5](2026-12-07_buckram_remaining_plan.md), item 2).

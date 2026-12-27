@@ -39,5 +39,12 @@ pub trait ItemMeasure {
 
     fn layout(&mut self, item: usize, query: SizeQuery) -> ItemOutput;
 
+    fn keyword_limits(
+        &mut self,
+        item: usize,
+        axis: LogicalAxis,
+        query: SizeQuery,
+    ) -> [Option<f32>; 2];
+
     fn calc(&self, slot: CalcSlot, basis: f32) -> f32;
 }

@@ -1,0 +1,69 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } i { font-style: normal; display: block } .f { float: left; display: flex } .c { flex-direction: column }
+== float flex item padding
+.box x 0 0 20 10
+.box y 0 0 22 10
+.text 2 0 20 10
+<div class="f x"><i class=y style="padding-left:10%">xx</i></div>
+== float flex item margin
+.box x 0 0 20 10
+.box y 2 0 20 10
+.text 2 0 20 10
+<div class="f x"><i class=y style="margin-left:10%">xx</i></div>
+== float flex two items padding
+.box x 0 0 50 10
+.box y 0 0 25 10
+.box z 25 0 30 10
+.text 5 0 20 10
+.text 25 0 30 10
+<div class="f x"><i class=y style="padding-left:10%">xx</i><i class=z>xxx</i></div>
+== float flex column item padding
+.box x 0 0 20 10
+.box y 0 0 20 10
+.text 2 0 20 10
+<div class="f c x"><i class=y style="padding-left:10%">xx</i></div>
+== float flex item padding vertical body
+.css body { writing-mode: vertical-lr; height: 200px }
+.box x 0 0 10 20
+.box y 0 0 10 22
+.text 0 2 10 10 | 0 12 10 10
+<div class="f x"><i class=y style="padding-top:10%">xx</i></div>
+== orthogonal flex item padding
+.css body { writing-mode: vertical-lr; height: 200px }
+.box x 0 0 20 10
+.box y 0 0 22 10
+.text 2 0 20 10
+<div class="x" style="writing-mode: horizontal-tb; display: flex"><i class=y style="padding-left:10%">xx</i></div>
+== orthogonal flex column item padding
+.css body { writing-mode: vertical-lr; height: 200px }
+.box x 0 0 20 10
+.box y 0 0 20 10
+.text 2 0 20 10
+<div class="x c" style="writing-mode: horizontal-tb; display: flex"><i class=y style="padding-left:10%">xx</i></div>
+== orthogonal vertical flex item padding
+.box x 0 0 10 20
+.box y 0 0 10 22
+.text 0 2 10 10 | 0 12 10 10
+<div class="x" style="writing-mode: vertical-lr; display: flex"><i class=y style="padding-top:10%">xx</i></div>
+== orthogonal block item padding
+.css body { writing-mode: vertical-lr; height: 200px }
+.box x 0 0 20 10
+.box y 0 0 20 10
+.text 2 0 20 10
+<div class="x" style="writing-mode: horizontal-tb"><i class=y style="padding-left:10%">xx</i></div>
+== float grid item padding
+.box x 0 0 20 10
+.box y 0 0 20 10
+.text 2 0 20 10
+<div class="x" style="float: left; display: grid"><i class=y style="padding-left:10%">xx</i></div>
+== float flex item percentage min width
+.box x 0 0 20 10
+.box y 0 0 30 10
+.text 0 0 20 10
+<div class="f x"><i class=y style="min-width: 150%">xx</i></div>
+== float flex item percentage width
+.box x 0 0 60 10
+.box y 0 0 20 10
+.box z 20 0 40 10
+.text 0 0 20 10
+.text 20 0 40 10
+<div class="f x"><i class=y style="width: 50%">xx</i><i class=z>xxxx</i></div>

@@ -37,20 +37,12 @@ path = "components/buckram/src/fragmentation.rs"
 reason = "Retained fragmentation inputs and the experimental block resume kernel. Existing source-size debt; a responsibility split must preserve FragmentationContextId, FragmentainerId, FragmentainerKind and existing module visibility."
 
 [[exception]]
-path = "components/buckram/src/positioning.rs"
-reason = "CSS positioned-layout used geometry. Existing source-size debt; a responsibility split must preserve PositionedBoxInput, ReplacedSize, PositionedBoxGeometry and existing module visibility."
-
-[[exception]]
 path = "components/buckram/src/table/borders.rs"
 reason = "K4g1: every border that can meet at every atomic table grid edge. Existing source-size debt; a responsibility split must preserve TableBorderOrigin, GridEdgeOrientation, TableGridEdge and existing module visibility."
 
 [[exception]]
 path = "components/buckram/src/taffy_adapter.rs"
 reason = "Caller-owned scratch tree for Taffy's low-level layout algorithms. Existing source-size debt; a responsibility split must preserve AlgorithmKind, BlockAlgorithm, FragmentationDispatch and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/taffy_adapter/run.rs"
-reason = "One run of the layout algorithms over an [AlgorithmTree]. Existing source-size debt; a responsibility split must preserve MeasureFn, AlgorithmRun, BlockChildInput and existing module visibility."
 
 [[exception]]
 path = "components/buckram/src/taffy_adapter/tests.rs"

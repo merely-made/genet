@@ -1,0 +1,145 @@
+css: html, body { margin: 0 } * { font: 10px/10px a } span { vertical-align: baseline }
+== in a flex item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== in a flex item, nowrap
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0; width: max-content; white-space: nowrap">xxxx xx xxx xxxxx xxx</span></span></div>
+== in a flex item, block display
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: flex"><div class=r style="position: relative">xxxx<div class=p style="position: absolute; top: 100%; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</div></div></div>
+== in a flex item, an inline-block before it
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: flex"><span class=r style="position: relative"><span style="display: inline-block">xxxx</span><span class=p style="position: absolute; top: 100%; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== in a block
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m><span class=r style="position: relative; display: inline-block">xxxx<span class=p style="position: absolute; top: 100%; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== min-content in a flex item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 50 50
+.text 0 0 40 10
+.text 0 10 40 10 | 0 20 20 10 | 0 30 30 10 | 0 40 50 10 | 0 50 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0; width: min-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== fit-content in a flex item
+.box m 0 0 800 10
+.box r 0 0 100 10
+.box p 0 10 100 30
+.text 0 0 100 10
+.text 0 10 40 10 | 50 10 20 10 | 0 20 30 10 | 40 20 50 10 | 0 30 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxxxxxxxx<span class=p style="position: absolute; top: 100%; left: 0; width: fit-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== min-width max-content in a flex item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0; min-width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== auto width in a flex item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 50 50
+.text 0 0 40 10
+.text 0 10 40 10 | 0 20 20 10 | 0 30 30 10 | 0 40 50 10 | 0 50 30 10
+<div class=m style="display: flex"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0">xxxx xx xxx xxxxx xxx</span></span></div>
+== in a grid item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 10 210 10
+.text 0 0 40 10
+.text 0 10 40 10 | 50 10 20 10 | 80 10 30 10 | 120 10 50 10 | 180 10 30 10
+<div class=m style="display: grid; justify-items: start"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== fixed in a flex item
+.box m 0 0 800 10
+.box r 0 0 40 10
+.box p 0 50 210 10
+.text 0 0 40 10
+.text 0 50 40 10 | 50 50 20 10 | 80 50 30 10 | 120 50 50 10 | 180 50 30 10
+<div class=m style="display: flex"><span class=r>xxxx<span class=p style="position: fixed; top: 50px; left: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== right edge in a flex item
+.box m 0 0 800 10
+.box r 760 0 40 10
+.box p 590 10 210 10
+.text 760 0 40 10
+.text 590 10 40 10 | 640 10 20 10 | 670 10 30 10 | 710 10 50 10 | 770 10 30 10
+<div class=m style="display: flex; justify-content: flex-end"><span class=r style="position: relative">xxxx<span class=p style="position: absolute; top: 100%; right: 0; width: max-content">xxxx xx xxx xxxxx xxx</span></span></div>
+== max-content, border-box, padding
+.box r 0 0 100 50
+.box p 0 0 130 10
+.text 10 0 40 10 | 60 0 20 10 | 90 0 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: max-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx</div></div>
+== min-content, border-box, padding
+.box r 0 0 100 50
+.box p 0 0 60 30
+.text 10 0 40 10 | 10 10 20 10 | 10 20 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: min-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx</div></div>
+== fit-content, border-box, padding
+.box r 0 0 100 50
+.box p 0 0 100 20
+.text 10 0 40 10 | 60 0 20 10 | 10 10 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: fit-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx</div></div>
+== fit-content(60px), border-box, padding
+.box r 0 0 100 50
+.box p 0 0 100 20
+.text 10 0 40 10 | 60 0 20 10 | 10 10 30 10 | 50 10 40 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: -webkit-fit-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx xxxx</div></div>
+== min-width min-content over a width
+.box r 0 0 100 50
+.box p 0 0 60 30
+.text 10 0 40 10 | 10 10 20 10 | 10 20 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: 10px; min-width: min-content; padding: 0 10px">xxxx xx xxx</div></div>
+== min-width min-content over a width, border-box
+.box r 0 0 100 50
+.box p 0 0 60 30
+.text 10 0 40 10 | 10 10 20 10 | 10 20 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: 10px; min-width: min-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx</div></div>
+== max-width min-content under a width
+.box r 0 0 100 50
+.box p 0 0 60 30
+.text 10 0 40 10 | 10 10 20 10 | 10 20 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: 90px; max-width: min-content; padding: 0 10px">xxxx xx xxx</div></div>
+== max-width max-content under a width
+.box r 0 0 100 50
+.box p 0 0 130 10
+.text 10 0 40 10 | 60 0 20 10 | 90 0 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; width: 190px; max-width: max-content; padding: 0 10px; box-sizing: border-box">xxxx xx xxx</div></div>
+== max-width fit-content between insets
+.box r 0 0 100 50
+.box p 0 0 60 10
+.text 10 0 40 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; right: 0; max-width: fit-content; padding: 0 10px">xxxx</div></div>
+== min-width fit-content
+.box r 0 0 100 50
+.box p 20 0 80 20
+.text 30 0 40 10 | 30 10 20 10 | 60 10 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 20px; width: 0; min-width: fit-content; padding: 0 10px">xxxx xx xxx</div></div>
+== min-width max-content between insets
+.box r 0 0 100 50
+.box p 0 0 130 10
+.text 10 0 40 10 | 60 0 20 10 | 90 0 30 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; right: 0; min-width: max-content; padding: 0 10px">xxxx xx xxx</div></div>
+== min-width max-content, vertical
+.box r 0 0 100 50
+.box p 0 0 30 110
+.text 10 0 10 10 | 10 10 10 10 | 10 20 10 10 | 10 30 10 10 | 10 50 10 10 | 10 60 10 10 | 10 80 10 10 | 10 90 10 10 | 10 100 10 10
+<div class=r style="position: relative; width: 100px; height: 50px"><div class=p style="position: absolute; top: 0; left: 0; writing-mode: vertical-rl; min-height: max-content; padding: 0 10px">xxxx xx xxx</div></div>

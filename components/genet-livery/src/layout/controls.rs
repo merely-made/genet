@@ -1,6 +1,6 @@
+use buckram::{ContentAlignment, ContentPosition, OverflowAlignment};
 use layout_dom_api::FormControl;
-use livery::values::{Appearance, ContentPosition};
-use taffy::{AlignContent, AlignContentKeyword, AlignmentSafety, Display};
+use livery::values::Appearance;
 
 use super::*;
 
@@ -100,9 +100,18 @@ where
         CssBoxSizing::BorderBox => edges,
         CssBoxSizing::ContentBox => (0.0, 0.0),
     };
+    let turned = computed.writing_mode.is_vertical();
+    let in_flow = |length, thick| {
+        if turned {
+            (thick, length)
+        } else {
+            (length, thick)
+        }
+    };
     let (mut width, mut height) = match size {
-        NaturalSize::Content(width, height) => (width, height),
-        NaturalSize::AtLeast(width, height) => {
+        NaturalSize::Content(length, thick) => in_flow(length, thick),
+        NaturalSize::AtLeast(length, thick) => {
+            let (width, height) = in_flow(length, thick);
             let text = styles.generated_text(id, buckram::PseudoElement::Before);
             if !has_own_content(dom, id) && text.is_none_or(str::is_empty) {
                 if computed.min_width == CssSize::Auto {
@@ -115,18 +124,15 @@ where
             return Some((width, height));
         },
         NaturalSize::Bar(length, thick) => {
-            let (width, height) = if computed.writing_mode.is_vertical() {
-                (thick, length)
-            } else {
-                (length, thick)
-            };
+            let (width, height) = in_flow(length, thick);
             ((width - edges.0).max(0.0), (height - edges.1).max(0.0))
         },
     };
-    if computed.contain.has_size() || computed.contain.has_inline_size() {
+    let contained = containment::contained_axes(computed);
+    if contained.width {
         width = 0.0;
     }
-    if computed.contain.has_size() {
+    if contained.height {
         height = 0.0;
     }
     let (asked_width, asked_height) = (computed.width, computed.height);
@@ -163,10 +169,22 @@ fn compress(computed: &mut ComputedValues, font_size: f32) {
     }
 }
 
+fn replace_keywords(sizes: [&mut CssSize; 3], natural: CssSize) -> [&mut CssSize; 3] {
+    sizes.map(|size| {
+        if follows_content(*size) {
+            *size = natural;
+        }
+        size
+    })
+}
+
 fn follows_content(size: CssSize) -> bool {
     matches!(
         size,
-        CssSize::MaxContent | CssSize::MinContent | CssSize::FitContent(_)
+        CssSize::MaxContent
+            | CssSize::MinContent
+            | CssSize::FitContent
+            | CssSize::FitContentWithin(_)
     )
 }
 
@@ -177,24 +195,27 @@ fn px(value: f32) -> CssSize {
     }))
 }
 
+pub(super) fn is_button<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
+    html_name(dom, id) == Some("button") || FormControl::of(dom, id) == Some(FormControl::Button)
+}
+
 /// The content of a button is in the middle when the button is higher than it.
 pub(super) fn center_button_content<D: LayoutDom>(
-    style: &mut Style,
+    style: &mut BlockStyle,
     dom: &D,
     id: D::NodeId,
-    computed: &ComputedValues,
+    css_box: &buckram::CssBox<D::NodeId>,
 ) {
-    let is_button = dom
-        .element_name(id)
-        .is_some_and(|name| name.local.as_str() == "button")
-        || FormControl::of(dom, id) == Some(FormControl::Button);
-    if is_button
-        && style.display == Display::Block
-        && computed.align_content.0.position == ContentPosition::Normal
-    {
-        style.align_content = AlignContent {
-            keyword: AlignContentKeyword::Center,
-            safety: AlignmentSafety::Safe,
+    let holds_blocks = matches!(
+        css_box.display.inside,
+        Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+    );
+    if holds_blocks && is_button(dom, id) {
+        style.establishes_bfc = true;
+        style.monolithic = true;
+        style.align_content = ContentAlignment {
+            position: ContentPosition::Center,
+            overflow: OverflowAlignment::Safe,
         };
     }
 }
@@ -210,10 +231,16 @@ fn size_select<D: LayoutDom>(
     containing_width: f32,
     flexible: bool,
 ) {
+    let turned = computed.writing_mode.is_vertical();
     let line_height = line_height_px(&computed.line_height, font_size);
-    let (rows, width, known) = match FormControl::of(dom, id) {
+    let (rows, length, known) = match FormControl::of(dom, id) {
         Some(FormControl::DropDown) => {
-            let contained = computed.contain.has_size() || computed.contain.has_inline_size();
+            let contained = containment::contained_axes(computed);
+            let contained = if turned {
+                contained.height
+            } else {
+                contained.width
+            };
             let widest = match label.map(|label| label.min_width) {
                 _ if contained => Some(0.0),
                 Some(CssSize::Value(CssLengthPercentage::Length(length))) => Some(length.value),
@@ -223,8 +250,8 @@ fn size_select<D: LayoutDom>(
                 Appearance::None => 0.0,
                 _ => ARROW_ROOM,
             };
-            let width = widest.unwrap_or(0.0).max(font_size * 0.5) + arrow;
-            (1.0, width, widest.is_some())
+            let length = widest.unwrap_or(0.0).max(font_size * 0.5) + arrow;
+            (1.0, length, widest.is_some())
         },
         Some(FormControl::ListBox { rows }) => (rows as f32, font_size, false),
         _ => return,
@@ -234,16 +261,37 @@ fn size_select<D: LayoutDom>(
     } else {
         (0.0, 0.0)
     };
-    let width = px(width + edge_x);
-    match (computed.width, computed.min_width) {
-        (CssSize::Auto, _) if known && !flexible => computed.width = width,
-        (CssSize::Auto, CssSize::Auto) => computed.min_width = width,
+    let widths = [
+        &mut computed.width,
+        &mut computed.min_width,
+        &mut computed.max_width,
+    ];
+    let heights = [
+        &mut computed.height,
+        &mut computed.min_height,
+        &mut computed.max_height,
+    ];
+    let (inline, block, length_edge, thick_edge) = if turned {
+        (heights, widths, edge_y, edge_x)
+    } else {
+        (widths, heights, edge_x, edge_y)
+    };
+    let length = px(length + length_edge);
+    let thick = px(rows * line_height + thick_edge);
+    let [size, least, _] = if known {
+        replace_keywords(inline, length)
+    } else {
+        inline
+    };
+    match (*size, *least) {
+        (CssSize::Auto, _) if known && !flexible => *size = length,
+        (CssSize::Auto, CssSize::Auto) => *least = length,
         _ => {},
     }
-    let height = px(rows * line_height + edge_y);
-    match (computed.height, computed.min_height) {
-        (CssSize::Auto, CssSize::Auto) if flexible && rows == 1.0 => computed.min_height = height,
-        (CssSize::Auto, _) => computed.height = height,
+    let [size, least, _] = replace_keywords(block, thick);
+    match (*size, *least) {
+        (CssSize::Auto, CssSize::Auto) if flexible && rows == 1.0 => *least = thick,
+        (CssSize::Auto, _) => *size = thick,
         _ => {},
     }
 }

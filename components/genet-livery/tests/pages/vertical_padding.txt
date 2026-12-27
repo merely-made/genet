@@ -1,0 +1,112 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; writing-mode: vertical-lr; } i { font-style: normal; display: block }
+== canvas with percentage padding in a vertical flow
+.box x 0 0 100 160
+<canvas class=x width=100 height=100 style="display:block;padding-top:10%"></canvas>
+== block with percentage padding in a vertical flow
+.box x 0 0 10 600
+.text 0 60 10 10 | 0 70 10 10 | 0 80 10 10
+<div class=x style="padding-top:10%">xxx</div>
+== orthogonal float with percentage padding in a vertical flow
+.box x 0 0 90 10
+.text 60 0 30 10
+<div class=x style="float:left;writing-mode:horizontal-tb;padding-left:10%">xxx</div>
+== orthogonal block with percentage padding in a vertical flow
+.box x 0 0 90 10
+.text 60 0 30 10
+<div class=x style="writing-mode:horizontal-tb;padding-left:10%">xxx</div>
+== orthogonal inline-block with percentage padding in a vertical flow
+.box x 0 0 90 10
+.text 60 0 30 10
+<div class=x style="display:inline-block;writing-mode:horizontal-tb;padding-left:10%">xxx</div>
+== positioned box with percentage padding in a vertical flow
+.box x 0 0 70 30
+.text 60 0 10 10 | 60 10 10 10 | 60 20 10 10
+<div class=x style="position:absolute;padding-left:10%">xxx</div>
+== flex with percentage padding in a vertical flow
+.box x 0 0 130 600
+.box y 60 0 70 20
+.text 120 0 10 10 | 120 10 10 10
+<div class=x style="display:flex;padding-left:10%"><i class=y style="padding-left:10%">xx</i></div>
+== grid with percentage padding in a vertical flow
+.box x 0 0 130 600
+.box y 60 0 70 600
+.text 120 0 10 10 | 120 10 10 10
+<div class=x style="display:grid;padding-left:10%"><i class=y style="padding-left:10%">xx</i></div>
+== orthogonal flex with percentage padding in a vertical flow
+.box x 0 0 80 10
+.box y 60 0 22 10
+.text 62 0 20 10
+<div class=x style="writing-mode:horizontal-tb;display:flex;padding-left:10%"><i class=y style="padding-left:10%">xx</i></div>
+== orthogonal grid with percentage padding in a vertical flow
+.box x 0 0 80 10
+.box y 60 0 20 10
+.text 62 0 20 10
+<div class=x style="writing-mode:horizontal-tb;display:grid;padding-left:10%"><i class=y style="padding-left:10%">xx</i></div>
+== table with percentage padding in a vertical flow
+.differs tables are sized before their container
+.box x 0 0 70 20
+.text 60 0 10 10 | 60 10 10 10
+<div class=x style="display:table;padding-left:10%">xx</div>
+== vertical float in a vertical flow
+.box x 0 60 70 20
+.text 60 60 10 10 | 60 70 10 10
+<div class=x style="float:left;padding-left:10%;margin-top:10%">xx</div>
+== column flow, float, one item with percentage padding, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 0 0 26 30
+<div style="width:300px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div>
+== column flow, float, two items, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 28 40
+.box i 0 0 28 32
+.box j 18 32 10 8
+<div style="width:300px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i><i class=j style="width:10px;height:10px"></i></div></div>
+== column flow, inline-block around it, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 0 0 26 30
+<div style="width:300px"><div style="display:inline-block"><div class=f style="display:flex;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div></div>
+== column flow, column direction, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 36 30
+.box i 10 0 26 36
+.box j 0 0 10 10
+<div style="width:300px"><div class=f style="float:left;display:flex;flex-direction:column;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i><i class=j style="width:10px;height:10px"></i></div></div>
+== column flow, text with percentage padding, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 16 30
+.box i 0 0 16 36
+.text 3 3 10 10 | 3 13 10 10 | 3 23 10 10
+<div style="width:300px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl"><i class=i style="padding:10%">abc</i></div></div>
+== row flow, float, percentage padding, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 30 36
+.box i 0 0 22 36
+.box j 22 0 8 10
+<div style="width:300px"><div class=f style="float:left;display:flex"><i class=i style="padding:10%;width:20px;height:30px"></i><i class=j style="width:10px;height:10px"></i></div></div>
+== column flow with a height, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 40 100
+.box i 0 0 40 50
+<div style="width:300px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl;height:100px"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div>
+== column flow, percentage margins, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 3 3 20 24
+<div style="width:300px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl"><i class=i style="margin:10%;width:20px;height:30px"></i></div></div>
+== column flow, block parent of a set height, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 0 0 26 30
+<div style="width:300px;height:200px"><div class=f style="float:left;display:flex;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div>
+== vertical grid with percentage padding, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 0 0 26 36
+<div style="width:300px"><div class=f style="float:left;display:grid;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div>
+== vertical block with percentage padding, horizontal page
+.css body { writing-mode: horizontal-tb }
+.box f 0 0 26 30
+.box i 0 0 26 36
+<div style="width:300px"><div class=f style="float:left;writing-mode:vertical-rl"><i class=i style="padding:10%;width:20px;height:30px"></i></div></div>

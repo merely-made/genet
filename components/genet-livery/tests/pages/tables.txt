@@ -1,0 +1,431 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px } table { border-spacing: 0 } td, th { padding: 0 } tbody, tr, td { vertical-align: baseline } .c { border-collapse: collapse } .f { table-layout: fixed } td.b { border: 4px solid }
+== one cell
+.box t 0 0 20 10
+.box a 0 0 20 10
+.text 0 0 20 10
+<table class=t><tr><td class=a>aa</table>
+== padded cells
+.box t 0 0 74 20
+.box a 0 0 30 20
+.box b 30 0 44 20
+.text 5 5 20 10
+.text 37 5 30 10
+<table class=t><tr><td class=a style="padding: 5px">aa<td class=b style="padding: 3px 7px; border: 0">bbb</table>
+== spacing
+.box t 0 0 65 29
+.box a 5 3 20 10
+.box d 30 16 30 10
+.text 5 3 20 10
+.text 30 3 30 10
+.text 5 16 10 10
+.text 30 16 10 10
+<table class=t style="border-spacing: 5px 3px"><tr><td class=a>aa<td>bbb<tr><td>c<td class=d>d</table>
+== spacing and a border
+.box t 0 0 69 33
+.box a 7 5 20 10
+.box d 32 18 30 10
+.text 7 5 20 10
+.text 32 5 30 10
+.text 7 18 10 10
+.text 32 18 10 10
+<table class=t style="border-spacing: 5px 3px; border: 2px solid"><tr><td class=a>aa<td>bbb<tr><td>c<td class=d>d</table>
+== a border on the cells
+.box t 0 0 66 36
+.box a 0 0 28 18
+.box d 28 18 38 18
+.text 4 4 20 10
+.text 32 4 30 10
+.text 4 22 10 10
+.text 32 22 10 10
+<table class=t><tr><td class="a b">aa<td class=b>bbb<tr><td class=b>c<td class="d b">d</table>
+== collapsed cell borders
+.box t 0 0 62 32
+.box a 2 2 24 14
+.box d 26 16 34 14
+.text 4 4 20 10
+.text 28 4 30 10
+.text 4 18 10 10
+.text 28 18 10 10
+<table class="t c"><tr><td class="a b">aa<td class=b>bbb<tr><td class=b>c<td class="d b">d</table>
+== collapsed, one cell
+.box t 0 0 28 18
+.box a 2 2 24 14
+.text 4 4 20 10
+<table class="t c"><tr><td class="a b">aa</table>
+== collapsed, one cell with padding
+.box t 0 0 38 28
+.box a 2 2 34 24
+.text 9 9 20 10
+<table class="t c"><tr><td class="a b" style="padding: 5px">aa</table>
+== collapsed, table border wider
+.box t 0 0 74 44
+.box a 5 5 27 17
+.box d 32 22 37 17
+.text 10 10 20 10
+.text 34 10 30 10
+.text 10 24 10 10
+.text 34 24 10 10
+<table class="t c" style="border: 10px solid"><tr><td class="a b">aa<td class=b>bbb<tr><td class=b>c<td class="d b">d</table>
+== collapsed, table border only
+.box t 0 0 70 40
+.box a 5 5 25 15
+.box d 30 20 35 15
+.text 10 10 20 10
+.text 30 10 30 10
+.text 10 20 10 10
+.text 30 20 10 10
+<table class="t c" style="border: 10px solid"><tr><td class=a>aa<td>bbb<tr><td>c<td class=d>d</table>
+== collapsed, odd widths
+.box t 0 0 64 39
+.box a 1.5 2.5 24 16
+.box d 25.5 18.5 35 17
+.text 3 5 20 10
+.text 28 5 30 10
+.text 2 22 10 10
+.text 29 22 10 10
+<table class="t c"><tr><td class=a style="border: 3px solid">aa<td style="border: 5px solid">bbb<tr><td style="border: 1px solid">c<td class=d style="border: 7px solid">d</table>
+== collapsed, hidden wins
+.box t 0 0 62 22
+.box a 3 3 23 16
+.box d 26 3 33 16
+.text 6 6 20 10
+.text 26 6 30 10
+<table class="t c"><tr><td class=a style="border: 6px solid; border-right: hidden">aa<td class=d style="border: 6px solid">bbb</table>
+== collapsed, a row border
+.box t 0 0 50 26
+.box a 0 0 20 13
+.box d 20 13 30 13
+.text 0 0 20 10
+.text 20 0 30 10
+.text 0 16 10 10
+.text 20 16 10 10
+<table class="t c"><tr style="border-bottom: 6px solid"><td class=a>aa<td>bbb<tr><td>c<td class=d>d</table>
+== collapsed, a given width
+.box t 0 0 120 18
+.box a 2 2 48 14
+.box d 50 2 68 14
+.text 4 4 20 10
+.text 52 4 30 10
+<table class="t c" style="width: 120px"><tr><td class="a b">aa<td class="d b">bbb</table>
+== collapsed, fixed layout
+.box t 0 0 120 18
+.box a 2 2 58 14
+.box d 60 2 58 14
+.text 4 4 20 10
+.text 62 4 30 10
+<table class="t c f" style="width: 120px"><tr><td class="a b">aa<td class="d b">bbb</table>
+== collapsed, a cell width
+.box t 0 0 92 18
+.box a 2 2 54 14
+.box d 56 2 34 14
+.text 4 4 20 10
+.text 58 4 30 10
+<table class="t c"><tr><td class="a b" style="width: 50px">aa<td class="d b">bbb</table>
+== collapsed, column span
+.box t 0 0 68 32
+.box a 2 2 64 14
+.box d 34 16 32 14
+.text 4 4 60 10
+.text 4 18 10 10
+.text 36 18 10 10
+<table class="t c"><tr><td class="a b" colspan=2>aaaaaa<tr><td class=b>c<td class="d b">d</table>
+== collapsed, row span
+.box t 0 0 42 32
+.box a 2 2 24 28
+.box d 26 16 14 14
+.text 4 4 20 10
+.text 28 4 10 10
+.text 28 18 10 10
+<table class="t c"><tr><td class="a b" rowspan=2>aa<td class=b>b<tr><td class="d b">d</table>
+== collapsed, in an inline-block
+.box x 10 0 28 18
+.box t 10 0 28 18
+.box a 12 2 24 14
+.text 0 10 10 10
+.text 14 4 20 10
+.text 38 10 10 10
+<div>q<span class=x style="display: inline-block"><table class="t c"><tr><td class="a b">aa</table></span>r</div>
+== collapsed, in a float
+.box x 0 0 28 18
+.box t 0 0 28 18
+.box a 2 2 24 14
+.text 4 4 20 10
+<div class=x style="float: left"><table class="t c"><tr><td class="a b">aa</table></div>
+== collapsed beside text after it
+.box t 0 0 28 18
+.box y 0 18 200 10
+.text 4 4 20 10
+.text 0 18 30 10
+<table class="t c"><tr><td class="a b">aa</table><div class=y>yyy</div>
+== a given width
+.box t 0 0 120 10
+.box a 0 0 40 10
+.box d 40 0 80 10
+.text 0 0 20 10
+.text 40 0 40 10
+<table class=t style="width: 120px"><tr><td class=a>aa<td class=d>bbbb</table>
+== a percentage width
+.box t 0 0 100 10
+.box a 0 0 33.328 10
+.box d 33.328 0 66.672 10
+.text 0 0 20 10
+.text 33.328 0 40 10
+<table class=t style="width: 50%"><tr><td class=a>aa<td class=d>bbbb</table>
+== a percentage width with padding and border
+.box t 0 0 100 24
+.box a 7 7 28.656 10
+.box d 35.656 7 57.344 10
+.text 7 7 20 10
+.text 35.656 7 40 10
+<table class=t style="width: 50%; padding: 5px; border: 2px solid"><tr><td class=a>aa<td class=d>bbbb</table>
+== a percentage cell
+.box t 0 0 100 10
+.box a 0 0 60 10
+.box d 60 0 40 10
+.text 0 0 20 10
+.text 60 0 30 10
+<table class=t style="width: 100px"><tr><td class=a style="width: 60%">aa<td class=d>bbb</table>
+== a percentage cell in an automatic table
+.box t 0 0 80 10
+.box a 0 0 40 10
+.box d 40 0 40 10
+.text 0 0 20 10
+.text 40 0 40 10
+<table class=t><tr><td class=a style="width: 50%">aa<td class=d>bbbb</table>
+== a cell width
+.box t 0 0 90 10
+.box a 0 0 60 10
+.box d 60 0 30 10
+.text 0 0 20 10
+.text 60 0 30 10
+<table class=t><tr><td class=a style="width: 60px">aa<td class=d>bbb</table>
+== a cell width with padding
+.box t 0 0 100 20
+.box a 0 0 70 20
+.box d 70 0 30 20
+.text 5 5 20 10
+.text 70 5 30 10
+<table class=t><tr><td class=a style="width: 60px; padding: 5px">aa<td class=d>bbb</table>
+== a cell width in a wider table
+.box t 0 0 150 10
+.box a 0 0 60 10
+.box d 60 0 90 10
+.text 0 0 20 10
+.text 60 0 30 10
+<table class=t style="width: 150px"><tr><td class=a style="width: 60px">aa<td class=d>bbb</table>
+== a cell too narrow for its word
+.box t 0 0 70 10
+.box a 0 0 40 10
+.box d 40 0 30 10
+.text 0 0 40 10
+.text 40 0 30 10
+<table class=t><tr><td class=a style="width: 10px">aaaa<td class=d>bbb</table>
+== words that wrap
+.box t 0 0 80 30
+.box a 0 0 38 30
+.box d 38 0 42 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+.text 38 0 30 10 | 38 10 30 10
+<table class=t style="width: 80px"><tr><td class=a>aa aa aa<td class=d>bbb bbb</table>
+== wider than the page
+.box t 0 0 200 30
+.box a 0 0 92.578 30
+.box d 92.578 0 107.422 30
+.text 0 0 20 10 | 30 0 20 10 | 60 0 20 10 | 0 10 20 10 | 30 10 20 10 | 60 10 20 10
+.text 92.578 0 30 10 | 132.578 0 30 10 | 92.578 10 30 10 | 132.578 10 30 10 | 92.578 20 30 10
+<table class=t><tr><td class=a>aa aa aa aa aa aa<td class=d>bbb bbb bbb bbb bbb</table>
+== fixed layout
+.box t 0 0 120 10
+.box a 0 0 30 10
+.box d 30 0 90 10
+.text 0 0 20 10
+.text 30 0 40 10
+<table class="t f" style="width: 120px"><tr><td class=a style="width: 30px">aa<td class=d>bbbb</table>
+== fixed layout with padding
+.box t 0 0 120 20
+.box a 0 0 40 20
+.box d 40 0 80 20
+.text 5 5 20 10
+.text 40 5 40 10
+<table class="t f" style="width: 120px"><tr><td class=a style="width: 30px; padding: 5px">aa<td class=d>bbbb</table>
+== a height
+.box t 0 0 20 60
+.box a 0 0 20 30
+.box d 0 30 20 30
+.text 0 0 20 10
+.text 0 30 10 10
+<table class=t style="height: 60px"><tr><td class=a>aa<tr><td class=d>d</table>
+== a row height
+.box t 0 0 20 50
+.box a 0 0 20 40
+.box d 0 40 20 10
+.text 0 0 20 10
+.text 0 40 10 10
+<table class=t><tr style="height: 40px"><td class=a>aa<tr><td class=d>d</table>
+== a cell height
+.box t 0 0 40 50
+.box a 0 0 30 50
+.box d 30 0 10 50
+.text 5 5 20 10
+.text 30 5 10 10
+<table class=t><tr><td class=a style="height: 40px; padding: 5px">aa<td class=d>d</table>
+== a tall cell beside a short one
+.box t 0 0 30 30
+.box a 0 0 20 30
+.box d 20 0 10 30
+.text 0 0 20 10
+.text 0 10 20 10
+.text 0 20 20 10
+.text 20 0 10 10
+<table class=t><tr><td class=a>aa<br>aa<br>aa<td class=d>d</table>
+== vertical alignment
+.box t 0 0 50 30
+.box a 20 0 10 30
+.box d 30 0 10 30
+.box e 40 0 10 30
+.text 0 0 20 10
+.text 0 10 20 10
+.text 0 20 20 10
+.text 20 10 10 10
+.text 30 20 10 10
+.text 40 0 10 10
+<table class=t><tr><td>aa<br>aa<br>aa<td class=a style="vertical-align: middle">m<td class=d style="vertical-align: bottom">b<td class=e style="vertical-align: top">t</table>
+== baselines
+.box t 0 0 30 20
+.box a 0 0 10 20
+.box d 10 0 20 20
+.text 0 8 10 10
+.text 10 0 20 20
+<table class=t><tr><td class=a>a<td class=d style="font-size: 20px">b</table>
+== baselines with padding
+.box t 0 0 20 35
+.box a 0 0 10 35
+.box d 10 0 10 35
+.text 0 15 10 10
+.text 10 15 10 10
+.text 10 25 10 10
+<table class=t><tr><td class=a style="padding-top: 15px">a<td class=d>b<br>b</table>
+== a caption
+.box t 0 0 70 20
+.box a 0 10 70 10
+.text 0 0 70 10
+.text 0 10 20 10
+<table class=t><caption class=x>caption</caption><tr><td class=a>aa</table>
+== a caption wider than the table
+.box t 0 0 70 30
+.box a 0 20 70 10
+.box x 0 0 70 20
+.text 0 0 70 10 | 0 10 70 10
+.text 0 20 20 10
+<table class=t><caption class=x>caption caption</caption><tr><td class=a>aa</table>
+== a caption below
+.box t 0 0 40 20
+.box a 0 0 40 10
+.box x 0 10 40 10
+.text 10 10 20 10
+.text 0 0 40 10
+<table class=t><caption class=x style="caption-side: bottom">cc</caption><tr><td class=a>aaaa</table>
+== a column span
+.box t 0 0 80 20
+.box a 0 0 80 10
+.box d 0 10 20 10
+.box e 20 10 60 10
+.text 0 0 80 10
+.text 0 10 10 10
+.text 20 10 30 10
+<table class=t><tr><td class=a colspan=2>aaaaaaaa<tr><td class=d>d<td class=e>eee</table>
+== a row span
+.box t 0 0 40 40
+.box a 0 0 10 40
+.box d 10 0 30 20
+.box e 10 20 30 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+.text 10 0 10 10
+.text 10 20 30 10
+<table class=t><tr><td class=a rowspan=2>a<br>a<br>a<br>a<td class=d>d<tr><td class=e>eee</table>
+== empty cells
+.box t 0 0 10 10
+.box a 0 0 0 10
+.box d 0 0 10 10
+<table class=t><tr><td class=a><td class=d style="padding: 5px"></table>
+== an empty row
+.box t 0 0 20 40
+.box a 5 5 10 10
+.box d 5 25 10 10
+.text 5 5 10 10
+.text 5 25 10 10
+<table class=t style="border-spacing: 5px"><tr><td class=a>a<tr><tr><td class=d>d</table>
+== header, body and footer
+.box h 0 0 10 10
+.box a 0 10 10 10
+.box f 0 20 10 10
+.text 0 20 10 10
+.text 0 10 10 10
+.text 0 0 10 10
+<table class=t><tfoot><tr><td class=f>f</tfoot><tbody><tr><td class=a>a</tbody><thead><tr><td class=h>h</thead></table>
+== margins centre a table
+.box t 80 0 40 10
+.box a 80 0 40 10
+.text 80 0 40 10
+<table class=t style="margin: 0 auto"><tr><td class=a>aaaa</table>
+== a table beside a float
+.box t 0 20 80 10
+.box a 0 20 80 10
+.box l 0 0 150 20
+.text 0 20 80 10
+<div class=l style="float: left; width: 150px; height: 20px"></div><table class=t><tr><td class=a>aaaaaaaa</table>
+== a table in a float
+.differs tables are sized before their container
+.box x 0 0 40 10
+.box t 0 0 40 10
+.box a 0 0 40 10
+.text 0 0 40 10
+<div class=x style="float: left"><table class=t style="width: 100%"><tr><td class=a>aaaa</table></div>
+== a table in a flex row
+.box x 0 0 200 10
+.box t 0 0 40 10
+.box a 0 0 40 10
+.text 0 0 40 10
+.text 40 0 10 10
+<div class=x style="display: flex"><table class=t><tr><td class=a>aaaa</table><i>b</i></div>
+== a table in a grid
+.differs tables are sized before their container
+.box x 0 0 200 10
+.box t 0 0 200 10
+.box a 0 0 200 10
+.text 0 0 40 10
+<div class=x style="display: grid"><table class=t><tr><td class=a>aaaa</table></div>
+== a table in a cell
+.box t 0 0 50 20
+.box u 3 3 44 14
+.box a 5 5 40 10
+.text 5 5 40 10
+<table class=t><tr><td style="padding: 3px"><table class=u style="border-spacing: 2px"><tr><td class=a>aaaa</table></table>
+== minimum and maximum width
+.box t 0 0 80 10
+.box a 0 0 80 10
+.box u 0 10 30 20
+.box d 0 10 30 20
+.text 0 0 20 10
+.text 0 10 20 10 | 0 20 20 10
+<table class=t style="min-width: 80px"><tr><td class=a>aa</table><table class=u style="max-width: 30px"><tr><td class=d>dd dd</table>
+== a border-box width
+.box t 0 0 100 30
+.box a 10 10 80 10
+.text 10 10 20 10
+<table class=t style="width: 100px; padding: 5px; border: 5px solid"><tr><td class=a>aa</table>
+== a CSS table takes its width as its content
+.box t 0 0 120 30
+.box a 10 10 100 10
+.text 10 10 20 10
+<div class=t style="display: table; width: 100px; padding: 5px; border: 5px solid"><div class=a style="display: table-cell">aa</div></div>
+== a CSS table with a cell between text
+.box x 0 0 200 30
+.box a 0 10 20 10
+.text 0 0 10 10
+.text 0 10 20 10
+.text 0 20 10 10
+<div class=x>q<b class=a style="display: table-cell">aa</b>r</div>

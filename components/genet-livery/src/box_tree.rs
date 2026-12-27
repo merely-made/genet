@@ -48,8 +48,20 @@ where
             None,
             &mut roots,
         );
+        let principal = crate::principal_flow::principal_flow(dom, styles);
+        if crate::principal_flow::document_element(dom).is_some() {
+            for root in &mut roots {
+                root.flow = principal;
+                if root.display.outside == Some(DisplayOutside::Inline) {
+                    root.display.outside = Some(DisplayOutside::Block);
+                }
+                if root.display.inside == Some(DisplayInside::Flow) {
+                    root.display.inside = Some(DisplayInside::FlowRoot);
+                }
+            }
+        }
         let mut tree = generate_box_tree(roots);
-        tree.set_initial_flow(crate::principal_flow::principal_flow(dom, styles));
+        tree.set_initial_flow(principal);
         Self { tree }
     }
 

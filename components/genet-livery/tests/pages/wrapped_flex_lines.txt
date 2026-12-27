@@ -1,0 +1,313 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px }
+== wrapped rows, align-content normal
+.box x 0 0 200 100
+.box a 0 0 120 45
+.box b 0 45 120 20
+.box c 120 45 60 55
+.text 0 0 10 10
+.text 0 45 10 10
+.text 120 45 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: normal"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content normal
+.box x 0 0 200 50
+.box a 0 0 85 30
+.box b 85 0 40 30
+.box c 85 30 115 10
+.text 0 0 10 10
+.text 85 0 10 10
+.text 85 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: normal"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content normal
+.box x 0 0 200 60
+.box a 0 0 10 60
+.box b 10 0 10 20
+.text 0 0 10 10
+.text 10 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: normal"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content normal
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: normal"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content normal
+.box x 0 0 200 100
+.box a 0 55 120 45
+.box b 0 35 120 20
+.text 0 55 10 10
+.text 0 35 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: normal"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content stretch
+.box x 0 0 200 100
+.box a 0 0 120 45
+.box b 0 45 120 20
+.box c 120 45 60 55
+.text 0 0 10 10
+.text 0 45 10 10
+.text 120 45 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: stretch"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content stretch
+.box x 0 0 200 50
+.box a 0 0 85 30
+.box b 85 0 40 30
+.box c 85 30 115 10
+.text 0 0 10 10
+.text 85 0 10 10
+.text 85 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: stretch"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content stretch
+.box x 0 0 200 60
+.box a 0 0 10 60
+.box b 10 0 10 20
+.text 0 0 10 10
+.text 10 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: stretch"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content stretch
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: stretch"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content stretch
+.box x 0 0 200 100
+.box a 0 55 120 45
+.box b 0 35 120 20
+.text 0 55 10 10
+.text 0 35 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: stretch"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content flex-start
+.box x 0 0 200 100
+.box a 0 0 120 10
+.box b 0 10 120 20
+.box c 120 10 60 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 120 10 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: flex-start"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content flex-start
+.box x 0 0 200 50
+.box a 0 0 10 30
+.box b 10 0 40 30
+.box c 10 30 40 10
+.text 0 0 10 10
+.text 10 0 10 10
+.text 10 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: flex-start"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content flex-start
+.box x 0 0 200 60
+.box a 0 0 10 20
+.box b 10 0 10 20
+.text 0 0 10 10
+.text 10 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: flex-start"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content flex-start
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: flex-start"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content flex-start
+.box x 0 0 200 100
+.box a 0 90 120 10
+.box b 0 70 120 20
+.text 0 90 10 10
+.text 0 70 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: flex-start"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content center
+.box x 0 0 200 100
+.box a 0 35 120 10
+.box b 0 45 120 20
+.box c 120 45 60 20
+.text 0 35 10 10
+.text 0 45 10 10
+.text 120 45 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: center"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content center
+.box x 0 0 200 50
+.box a 75 0 10 30
+.box b 85 0 40 30
+.box c 85 30 40 10
+.text 75 0 10 10
+.text 85 0 10 10
+.text 85 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: center"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content center
+.box x 0 0 200 60
+.box a 0 20 10 20
+.box b 10 20 10 20
+.text 0 20 10 10
+.text 10 20 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: center"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content center
+.box x 0 0 200 30
+.box a 0 -10 120 25
+.box b 0 15 120 25
+.text 0 -10 10 10
+.text 0 15 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: center"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content center
+.box x 0 0 200 100
+.box a 0 55 120 10
+.box b 0 35 120 20
+.text 0 55 10 10
+.text 0 35 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: center"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content space-between
+.box x 0 0 200 100
+.box a 0 0 120 10
+.box b 0 80 120 20
+.box c 120 80 60 20
+.text 0 0 10 10
+.text 0 80 10 10
+.text 120 80 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: space-between"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content space-between
+.box x 0 0 200 50
+.box a 0 0 10 30
+.box b 160 0 40 30
+.box c 160 30 40 10
+.text 0 0 10 10
+.text 160 0 10 10
+.text 160 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: space-between"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content space-between
+.box x 0 0 200 60
+.box a 0 0 10 20
+.box b 10 0 10 20
+.text 0 0 10 10
+.text 10 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: space-between"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content space-between
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: space-between"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content space-between
+.box x 0 0 200 100
+.box a 0 90 120 10
+.box b 0 0 120 20
+.text 0 90 10 10
+.text 0 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: space-between"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content space-around
+.box x 0 0 200 100
+.box a 0 17.5 120 10
+.box b 0 62.5 120 20
+.box c 120 62.5 60 20
+.text 0 17.5 10 10
+.text 0 62.5 10 10
+.text 120 62.5 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: space-around"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content space-around
+.box x 0 0 200 50
+.box a 37.5 0 10 30
+.box b 122.5 0 40 30
+.box c 122.5 30 40 10
+.text 37.5 0 10 10
+.text 122.5 0 10 10
+.text 122.5 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: space-around"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content space-around
+.box x 0 0 200 60
+.box a 0 20 10 20
+.box b 10 20 10 20
+.text 0 20 10 10
+.text 10 20 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: space-around"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content space-around
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: space-around"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content space-around
+.box x 0 0 200 100
+.box a 0 72.5 120 10
+.box b 0 17.5 120 20
+.text 0 72.5 10 10
+.text 0 17.5 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: space-around"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content space-evenly
+.box x 0 0 200 100
+.box a 0 23.328 120 10
+.box b 0 56.656 120 20
+.box c 120 56.656 60 20
+.text 0 23.328 10 10
+.text 0 56.656 10 10
+.text 120 56.656 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: space-evenly"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content space-evenly
+.box x 0 0 200 50
+.box a 50 0 10 30
+.box b 110 0 40 30
+.box c 110 30 40 10
+.text 50 0 10 10
+.text 110 0 10 10
+.text 110 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: space-evenly"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content space-evenly
+.box x 0 0 200 60
+.box a 0 20 10 20
+.box b 10 20 10 20
+.text 0 20 10 10
+.text 10 20 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: space-evenly"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content space-evenly
+.box x 0 0 200 30
+.box a 0 0 120 25
+.box b 0 25 120 25
+.text 0 0 10 10
+.text 0 25 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: space-evenly"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content space-evenly
+.box x 0 0 200 100
+.box a 0 66.656 120 10
+.box b 0 23.328 120 20
+.text 0 66.656 10 10
+.text 0 23.328 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: space-evenly"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>
+== wrapped rows, align-content flex-end
+.box x 0 0 200 100
+.box a 0 70 120 10
+.box b 0 80 120 20
+.box c 120 80 60 20
+.text 0 70 10 10
+.text 0 80 10 10
+.text 120 80 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 100px; align-content: flex-end"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div><div class="c" style="width: 60px">c</div></div>
+== wrapped columns, align-content flex-end
+.box x 0 0 200 50
+.box a 150 0 10 30
+.box b 160 0 40 30
+.box c 160 30 40 10
+.text 150 0 10 10
+.text 160 0 10 10
+.text 160 30 10 10
+<div class="x" style="display: flex; flex-flow: column wrap; height: 50px; align-content: flex-end"><div class="a" style="height: 30px">a</div><div class="b" style="width: 40px; height: 30px">b</div><div class="c" style="height: 10px">c</div></div>
+== one line that may wrap, align-content flex-end
+.box x 0 0 200 60
+.box a 0 40 10 20
+.box b 10 40 10 20
+.text 0 40 10 10
+.text 10 40 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 60px; align-content: flex-end"><div class="a">a</div><div class="b" style="height: 20px">b</div></div>
+== wrapped rows too high, align-content flex-end
+.box x 0 0 200 30
+.box a 0 -20 120 25
+.box b 0 5 120 25
+.text 0 -20 10 10
+.text 0 5 10 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 30px; align-content: flex-end"><div class="a" style="width: 120px; height: 25px">a</div><div class="b" style="width: 120px; height: 25px">b</div></div>
+== reversed rows, align-content flex-end
+.box x 0 0 200 100
+.box a 0 20 120 10
+.box b 0 0 120 20
+.text 0 20 10 10
+.text 0 0 10 10
+<div class="x" style="display: flex; flex-wrap: wrap-reverse; height: 100px; align-content: flex-end"><div class="a" style="width: 120px">a</div><div class="b" style="width: 120px; height: 20px">b</div></div>

@@ -1,0 +1,663 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 300px } .fl { float: left; width: 30px; height: 25px } .q::before { content: "x" } ul, li { margin: 0; padding: 0 } .d { display: inline-block; width: 20px; height: 10px } .k { word-break: keep-all; width: 5px }
+== block with before and a float inside
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 200 40
+.box q 0 0 100 40
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 200px"><div class="q" style="width: 100px"><i class="fl"></i>aaa bbb ccc ddd eee fff</div></div>
+== block with a letter before a float
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 200 40
+.box q none
+.text 30 0 10 10
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 200px"><div class="q2" style="width: 100px">x<i class="fl"></i>aaa bbb ccc ddd eee fff</div></div>
+== inline-block with a letter before a float
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 200 40
+.box q none
+.text 30 0 10 10
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 200px"><span class="q2" style="display: inline-block; width: 100px">x<i class="fl"></i>aaa bbb ccc ddd eee fff</span></div>
+== inline-block with only a float
+.box x 0 0 200 30
+.box q none
+.text 30 0 30 10 | 70 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10
+<div class="x" style="width: 200px"><span class="q2" style="display: inline-block; width: 100px"><i class="fl"></i>aaa bbb ccc ddd eee fff</span></div>
+== inline-block with before and a float inside
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 200 40
+.box q 0 0 100 40
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 200px"><span class="q" style="display: inline-block; width: 100px"><i class="fl"></i>aaa bbb ccc ddd eee fff</span></div>
+== inline-block with before, no float
+.box x 0 0 200 30
+.box q 0 0 100 30
+.text 10 0 30 10 | 50 0 30 10 | 0 10 30 10 | 40 10 30 10 | 0 20 30 10 | 40 20 30 10
+<div class="x" style="width: 200px"><span class="q" style="display: inline-block; width: 100px">aaa bbb ccc ddd eee fff</span></div>
+== nowrap block, float, one long word
+.box x 0 0 70 10
+.text 30 0 60 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>eeeeee</div>
+== nowrap block, float, long word then br
+.box x 0 0 70 20
+.text 30 0 60 10
+.text 30 10 20 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>eeeeee<br>aa</div>
+== wrap block, float, nowrap span alone
+.box x 0 0 70 35
+.text 0 25 30 10 | 40 25 60 10
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap">abc eeeeee</span></div>
+== wrap block, float, nowrap span with space after
+.box x 0 0 70 35
+.text 0 25 30 10 | 40 25 60 10
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap">abc eeeeee</span> </div>
+== wrap block, float, nowrap span then text without space
+.box x 0 0 70 35
+.text 0 25 30 10 | 40 25 60 10
+.text 100 25 20 10
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap">abc eeeeee</span>hh</div>
+== wrap block, float, nowrap span then br
+.box x 0 0 70 45
+.text 0 25 30 10 | 40 25 60 10
+.text 0 35 20 10
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap">abc eeeeee</span><br>hh</div>
+== wrap block, float, a, nowrap span
+.box x 0 0 70 35
+.text 30 0 10 10
+.text 0 25 30 10 | 40 25 60 10
+<div class="x" style="width: 70px"><i class="fl"></i>a <span style="white-space: nowrap">abc eeeeee</span></div>
+== nowrap block, float, wrapping span long word
+.box x 0 0 70 10
+.text 30 0 60 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i><span style="white-space: normal">eeeeee</span></div>
+== nowrap block, float, wrapping span two words
+.box x 0 0 70 20
+.text 30 0 60 10 | 30 10 20 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i><span style="white-space: normal">eeeeee aa</span></div>
+== nowrap block, float, wide inline-block
+.box x 0 0 70 10
+.box b 30 3 60 5
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i><span class="b" style="display: inline-block; width: 60px; height: 5px"></span></div>
+== wrap block, float, wide inline-block
+.box x 0 0 70 35
+.box b 0 28 60 5
+<div class="x" style="width: 70px"><i class="fl"></i><span class="b" style="display: inline-block; width: 60px; height: 5px"></span></div>
+== wrap block, float, wide nowrap inline-block
+.box x 0 0 70 35
+.box b 0 28 60 5
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap"><span class="b" style="display: inline-block; width: 60px; height: 5px"></span></span></div>
+== nowrap block, float, two inline-blocks
+.box x 0 0 70 10
+.box b 30 3 30 5
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i><span class="b" style="display: inline-block; width: 30px; height: 5px"></span><span class="b" style="display: inline-block; width: 30px; height: 5px"></span></div>
+== nowrap block, tall line under a wider float
+.box x 0 0 70 22
+.box b 80 0 5 20
+.text 50 12 30 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl" style="height: 5px"></i><i class="fl" style="clear: left; width: 50px"></i>aaa<span class="b" style="display: inline-block; width: 5px; height: 20px"></span></div>
+== nowrap block, two lines, second float lower
+.box x 0 0 70 30
+.box b none
+.text 30 0 90 10
+.text 30 10 20 10
+.text 30 20 20 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>aaaaaaaaa<br>bb<br>cc</div>
+== pre-line with float
+.box x 0 0 70 55
+.box b none
+.text 0 25 60 10 | 0 35 20 10 | 0 45 20 10
+<div class="x" style="width: 70px; white-space: pre-line"><i class="fl"></i>eeeeee
+bb
+cc</div>
+== overflow-wrap anywhere with float
+.box x 0 0 70 30
+.box b none
+.text 30 0 40 10 | 30 10 20 10 | 30 20 20 10
+<div class="x" style="width: 70px; overflow-wrap: anywhere"><i class="fl"></i>eeeeee cc</div>
+== nowrap with wbr
+.box x 0 0 70 20
+.box b none
+.text 30 0 60 10
+.text 30 10 20 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>eeeeee<wbr>cc</div>
+== nowrap, right float
+.box x 0 0 70 10
+.box b none
+.text -50 0 60 10 | 20 0 20 10
+<div class="x" style="width: 70px; white-space: nowrap; direction: rtl"><i class="fl" style="float: right"></i>eeeeee cc</div>
+== nowrap, float, padded span
+.box x 0 0 70 10
+.box b 30 0 60 10
+.text 55 0 10 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i><span class="b" style="padding: 0 25px">a</span></div>
+== wrap, float, padded span
+.box x 0 0 70 35
+.box b 0 25 60 10
+.text 25 25 10 10
+<div class="x" style="width: 70px"><i class="fl"></i><span class="b" style="padding: 0 25px">a</span></div>
+== negative side margins smaller than the box
+.box x 0 0 130 12
+.box d 25 0 20 10
+.text 0 2 20 10
+.text 40 2 20 10
+<div class="x" style="width: 130px">aa <span class="d" style="margin: 0 -5px"></span>bb</div>
+== negative side margins larger than the box
+.box x 0 0 130 12
+.box d 15 0 20 10
+.text 0 2 20 10
+.text 20 2 20 10
+<div class="x" style="width: 130px">aa <span class="d" style="margin: 0 -15px"></span>bb</div>
+== negative left margin larger than the box
+.box x 0 0 130 12
+.box d 35 0 20 10
+.text 0 2 60 10
+.text 55 2 20 10
+<div class="x" style="width: 130px">aaaaaa <span class="d" style="margin-left: -35px"></span>bb</div>
+== negative right margin larger than the box
+.box x 0 0 130 12
+.box d 70 0 20 10
+.text 0 2 60 10
+.text 55 2 20 10
+<div class="x" style="width: 130px">aaaaaa <span class="d" style="margin-right: -35px"></span>bb</div>
+== negative right margin larger than the box, max-content
+.box x 0 0 75 12
+.box d 70 0 20 10
+.text 0 2 60 10
+.text 55 2 20 10
+<div class="x" style="width: max-content">aaaaaa <span class="d" style="margin-right: -35px"></span>bb</div>
+== negative right margin larger than the box, min-content
+.differs a negative margin makes room, Chromium breaks before it
+.box x 0 0 60 22
+.box d 0 10 20 10
+.text 0 0 60 10
+.text -15 12 20 10
+<div class="x" style="width: min-content">aaaaaa <span class="d" style="margin-right: -35px"></span>bb</div>
+== negative right margin larger than the box, nowrap max-content alone
+.box x 0 0 0 12
+.box d 0 0 20 10
+<div class="x" style="width: max-content"><span class="d" style="margin-right: -35px"></span></div>
+== negative right margin larger, rtl
+.box x 0 0 130 12
+.box d 90 0 20 10
+.text 55 2 60 10
+.text 110 2 20 10
+<div class="x" style="width: 130px; direction: rtl">aaaaaa <span class="d" style="margin-left: -35px"></span>bb</div>
+== negative margins on top and bottom, alone on the line
+.box x 0 0 130 10
+.box d 0 6 20 10
+<div class="x" style="width: 130px"><span class="d" style="margin: -8px 0"></span></div>
+== negative margins on top and bottom, taller line
+.box x 0 0 130 30
+.box d 10 16 20 10
+.text 0 10 10 10
+<div class="x" style="width: 130px; line-height: 30px">a<span class="d" style="margin: -8px 0"></span></div>
+== negative margin bottom only
+.box x 0 0 130 10
+.box d 10 16 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin-bottom: -18px"></span></div>
+== negative margin top only
+.box x 0 0 130 10
+.box d 10 -2 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin-top: -18px"></span></div>
+== negative margins, vertical-align top
+.box x 0 0 130 10
+.box d 10 -8 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin: -8px 0; vertical-align: top"></span></div>
+== negative margins, vertical-align bottom
+.box x 0 0 130 10
+.box d 10 8 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin: -8px 0; vertical-align: bottom"></span></div>
+== negative margins, vertical-align middle
+.box x 0 0 130 10
+.box d 10 -1 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin: -8px 0; vertical-align: middle"></span></div>
+== negative margins with text inside
+.box x 0 0 130 10
+.box d 10 0 20 10
+.text 0 0 10 10
+.text 10 0 10 10
+<div class="x" style="width: 130px">a<span class="d" style="margin: -8px 0">b</span></div>
+== negative margins, replaced
+.box x 0 0 130 10
+.box d 10 6 20 10
+.text 0 0 10 10
+<div class="x" style="width: 130px">a<canvas class="d" width=20 height=10 style="margin: -8px 0"></canvas></div>
+== keep-all: letters and hyphen
+.box x 0 0 5 20
+.text 0 0 20 10 | 0 10 10 10
+<div class="x k">x-y</div>
+== keep-all: numbers and hyphen
+.box x 0 0 5 20
+.text 0 0 20 10 | 0 10 10 10
+<div class="x k">1-y</div>
+== keep-all: hyphen then number
+.differs no break between a hyphen and a digit, by UAX 14
+.box x 0 0 5 20
+.text 0 0 20 10 | 0 10 10 10
+<div class="x k">x-1</div>
+== keep-all: ideographs
+.box x 0 0 5 10
+.text 0 0 30 10
+<div class="x k">&#x4e00;&#x4e8c;&#x4e09;</div>
+== keep-all: ideograph and letter
+.box x 0 0 5 10
+.text 0 0 30 10
+<div class="x k">&#x4e00;b&#x4e09;</div>
+== keep-all: em dash
+.box x 0 0 5 30
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10
+<div class="x k">x&#x2014;y</div>
+== keep-all: slash
+.differs a break after a slash, by UAX 14
+.box x 0 0 5 10
+.text 0 0 30 10
+<div class="x k">x/y</div>
+== keep-all: anywhere
+.box x 0 0 5 40
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x k" style="line-break: anywhere">x-yz</div>
+== keep-all: overflow-wrap anywhere
+.box x 0 0 5 40
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10
+<div class="x k" style="overflow-wrap: anywhere">x-yz</div>
+== zero width space then rlm
+.box x 0 0 30 10
+.text 0 0 20 10
+<div class="x" style="width: max-content">aa &#x200e;</div>
+== wbr between spaces
+.box x 0 0 50 10
+.text 0 0 20 10
+.text 30 0 20 10
+<div class="x" style="width: max-content">aa <wbr> bb</div>
+== wbr between spaces, narrow
+.box x 0 0 20 20
+.text 0 0 20 10
+.text 0 10 20 10
+<div class="x" style="width: 20px">aa <wbr> bb</div>
+== wbr alone in a span
+.box x 0 0 20 20
+.box b 20 0 2 10
+.text 0 0 20 10
+.text 0 10 20 10
+<div class="x" style="width: 20px">aa <span class=b style="border-right: 2px solid"><wbr></span>bb</div>
+== pre-wrap spaces then wbr
+.box x 0 0 40 10
+.text 0 0 20 10
+<div class="x" style="width: max-content; white-space: pre-wrap">aa  <wbr></div>
+== pre-wrap spaces then wbr, right
+.box x 0 0 25 20
+.text 5 0 20 10
+.text 5 10 20 10
+<div class="x" style="width: 25px; white-space: pre-wrap; text-align: right">aa  <wbr>bb</div>
+== pre-wrap spaces then wbr, right, last line
+.box x 0 0 35 10
+.text 5 0 20 10
+<div class="x" style="width: 35px; white-space: pre-wrap; text-align: right">aa <wbr></div>
+== ideographic space then wbr, right
+.box x 0 0 25 20
+.text 5 0 20 10
+.text 5 10 20 10
+<div class="x" style="width: 25px; text-align: right">aa&#x3000;<wbr>bb</div>
+== space then wbr, break choice
+.box x 0 0 50 20
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 20 10
+<div class="x" style="width: 50px">aa bb <wbr>cc</div>
+== space then zwsp char, break choice
+.box x 0 0 50 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 20 10
+<div class="x" style="width: 50px">aa bb &#8203;cc</div>
+== space then wbr at end, max-content
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="width: max-content">aa bb <wbr></div>
+== space then wbr at end, right aligned
+.box x 0 0 80 10
+.text 30 0 20 10 | 60 0 20 10
+<div class="x" style="width: 80px; text-align: right">aa bb <wbr></div>
+== space then wbr mid, right aligned
+.box x 0 0 50 20
+.text 0 0 20 10 | 30 0 20 10
+.text 10 10 40 10
+<div class="x" style="width: 50px; text-align: right">aa bb <wbr>cccc</div>
+== space then empty span at end, max-content
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="width: max-content">aa bb <span></span></div>
+== nowrap min-content space wbr
+.box x 0 0 20 10
+.text 0 0 20 10
+<div class="x" style="width: min-content; white-space: nowrap">aa <wbr></div>
+== pre-wrap space then wbr then long word
+.box x 0 0 25 20
+.text 0 0 20 10
+.text 0 10 60 10
+<div class="x" style="width: 25px; white-space: pre-wrap">aa <wbr>eeeeee</div>
+== pre-wrap tab then wbr then long word
+.box x 0 0 25 20
+.text 0 0 20 10
+.text 0 10 60 10
+<div class="x" style="width: 25px; white-space: pre-wrap">aa&#9;<wbr>eeeeee</div>
+== inline-block then wbr then long word
+.box x 0 0 25 22
+.box b 0 0 10 10
+.text 0 12 60 10
+<div class="x" style="width: 25px"><span class="b" style="display: inline-block; width: 10px; height: 10px"></span><wbr>eeeeee</div>
+== wbr first then long word
+.box x 0 0 25 20
+.text 0 10 60 10
+<div class="x" style="width: 25px"><wbr>eeeeee</div>
+== break-spaces space wbr long
+.box x 0 0 25 20
+.text 0 0 20 10
+.text 0 10 60 10
+<div class="x" style="width: 25px; white-space: break-spaces">aa <wbr>eeeeee</div>
+== keep-all hyphen
+.box x 0 0 25 20
+.text 0 0 20 10 | 0 10 10 10
+<div class="x" style="width: 25px; word-break: keep-all">x-y</div>
+== keep-all hyphen two words
+.box x 0 0 55 20
+.text 0 0 20 10 | 30 0 20 10 | 0 10 10 10
+<div class="x" style="width: 55px; word-break: keep-all">-f x-y</div>
+== keep-all question mark space
+.box x 0 0 25 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="x" style="width: 25px; word-break: keep-all">ab? cd</div>
+== rtl span padding trailing space
+.box x 0 0 130 10
+.box b 74 0 36 10
+.text 44 0 20 10
+.text 77 0 20 10
+.text 110 0 20 10
+<div class="x" style="width: 130px; direction: rtl">aa <span class="b" style="padding: 0 3px">bb </span>cc</div>
+== rtl nowrap span normal padding trailing space
+.box x 0 0 130 10
+.box b 74 0 36 10
+.text 44 0 20 10
+.text 77 0 20 10
+.text 110 0 20 10
+<div class="x" style="width: 130px; direction: rtl; white-space: nowrap">aa <span class="b" style="padding: 0 3px; white-space: normal">bb </span>cc</div>
+== rtl nowrap span normal padding small font trailing tab quirks
+.quirks
+.box x 0 0 130 20
+.box b 99 4 31 5
+.text 19 0 30 10 | 59 0 30 10
+.text 102 4 25 5
+.text 100 10 30 10
+<div class="x" style="width: 130px; white-space: nowrap; direction: rtl">g~h r;s <span class="b" style="white-space: normal; padding: 0 3px; font-size: 5px">e@f7% </span>w=z</div>
+== quirks vertical-align top padded span
+.quirks
+.box x 0 0 55 10
+.box b 0 0 36 10
+.text 3 0 30 10
+.text 36 0 20 10
+<div class="x" style="width: 55px"><span class="b" style="padding: 0 3px; vertical-align: top">[k]</span>ee</div>
+== quirks pre-wrap vertical-align top padded span two lines
+.quirks
+.box x 0 0 55 40
+.box b 0 0 43 30
+.text 3 0 30 10 | 0 10 20 10 | 0 20 20 10
+.text 0 30 60 10
+<div class="x" style="width: 55px; white-space: pre-wrap"><span class="b" style="padding: 0 3px; vertical-align: top">[k]&#10;bb  ij  </span>eeeeee</div>
+== quirks line-height 2 span with top inline-block
+.differs a line without text in quirks mode has its baseline at its top
+.quirks
+.box x 0 0 100 17
+.box b 0 5 33 10
+.box c 0 0 33 17
+.text 0 5 20 10
+<div class="x" style="width: 100px"><span class="b" style="line-height: 2"><span></span><span class="c" style="display: inline-block; width: 33px; height: 17px; vertical-align: top">gh</span></span></div>
+== standards line-height 2 span with top inline-block
+.box x 0 0 100 20
+.box b 0 5 33 10
+.box c 0 0 33 17
+.text 0 5 20 10
+<div class="x" style="width: 100px"><span class="b" style="line-height: 2"><span></span><span class="c" style="display: inline-block; width: 33px; height: 17px; vertical-align: top">gh</span></span></div>
+== quirks rtl justify span top
+.quirks
+.box x 0 0 40 70
+.box b -24 29 64 42
+.text 10 0 30 10 | -10 10 50 10 | 0 20 10 10 | 30 20 10 10
+.text -24 30 60 20 | -20 50 60 20
+<div class="x" style="width: 40px; text-align: justify; direction: rtl">w=z c#d7% g&nbsp;h <span class="b" style="padding: 0 3px; border: 1px solid; font-size: 20px; vertical-align: top">&quot;o&quot; u_v </span></div>
+== quirks ltr span top big after lines
+.quirks
+.box x 0 0 40 70
+.box b 0 29 44 42
+.text 0 0 30 10 | 0 10 30 10 | 0 20 20 10
+.text 4 30 40 20 | 0 50 40 20
+<div class="x" style="width: 40px">wwz cdd gh <span class="b" style="padding: 0 3px; border: 1px solid; font-size: 20px; vertical-align: top">oo uv </span></div>
+== inline-block negative margins taller than box
+.box x 0 0 130 10
+.box d 28 0 20 10
+.text 0 0 20 10
+<div class="x" style="width: 130px">aa <span class="d" style="display: inline-block; width: 20px; margin: -2px"></span></div>
+== inline-block negative margins with height
+.box x 0 0 130 10
+.box d 30 9 20 3
+.text 0 0 20 10
+<div class="x" style="width: 130px">aa <span class="d" style="display: inline-block; width: 20px; height: 3px; margin: -4px 0"></span></div>
+== digits hyphen digits
+.differs no break between a hyphen and a digit, by UAX 14
+.box x 0 0 10 20
+.text 0 0 20 10 | 0 10 10 10
+<div class="x" style="width: 10px">5-6</div>
+== soft break 2028
+.differs U+2028 ends a line, as CSS Text 3 says
+.box x 0 0 100 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="width: 100px">aa&#8232;bb</div>
+== form feed
+.differs a form feed ends a line, as WPT asks
+.box x 0 0 100 10
+.text 0 0 40 10
+<div class="x" style="width: 100px; white-space: pre">aa&#12;bb</div>
+== nbsp before inline-block
+.box x 0 0 25 22
+.box b 0 10 10 10
+.text 0 0 20 10
+<div class="x" style="width: 25px">aa&nbsp;<span class="b" style="display: inline-block; width: 10px; height: 10px"></span></div>
+== inline-block before nbsp
+.box x 0 0 25 22
+.box b 0 0 10 10
+.text 10 12 20 10
+<div class="x" style="width: 25px"><span class="b" style="display: inline-block; width: 10px; height: 10px"></span>&nbsp;aa</div>
+== text then inline-block no space
+.box x 0 0 25 32
+.box b 0 10 10 10
+.text 0 0 20 10
+.text 0 22 20 10
+<div class="x" style="width: 25px">aa<span class="b" style="display: inline-block; width: 10px; height: 10px"></span>bb</div>
+== block dir rtl plain
+.box x 0 0 100 10
+.text 30 0 40 10 | 80 0 20 10 | 20 0 10 10
+<div class="x" dir="rtl" style="width: 100px">abc, de!</div>
+== nowrap beside float first word fits
+.box x 0 0 70 10
+.text 30 0 30 10 | 70 0 60 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>abc eeeeee</div>
+== nowrap beside float first word too long
+.box x 0 0 70 10
+.text 30 0 90 10 | 130 0 20 10
+<div class="x" style="width: 70px; white-space: nowrap"><i class="fl"></i>eeeeeeeee ab</div>
+== wrap beside float first word too long
+.box x 0 0 70 45
+.text 0 25 90 10 | 0 35 20 10
+<div class="x" style="width: 70px"><i class="fl"></i>eeeeeeeee ab</div>
+== pre beside float
+.box x 0 0 70 20
+.text 30 0 30 10 | 70 0 60 10 | 30 10 20 10
+<div class="x" style="width: 70px; white-space: pre"><i class="fl"></i>abc eeeeee
+gg</div>
+== nowrap span beside float inside wrapping block
+.box x 0 0 70 45
+.text 0 25 30 10 | 40 25 60 10
+.text 0 35 20 10
+<div class="x" style="width: 70px"><i class="fl"></i><span style="white-space: nowrap">abc eeeeee</span> hh</div>
+== inside list item beside float
+.box x 0 0 100 30
+.text 30 0 30 10 | 70 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10
+<div class="x" style="width: 100px"><i class="fl"></i><ul><li style="list-style-position: inside; list-style-type: none">aaa bbb ccc ddd eee fff</li></ul></div>
+== block with before beside float
+.box x 0 0 100 40
+.box q 0 0 100 40
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 100px"><i class="fl"></i><div class="q">aaa bbb ccc ddd eee fff</div></div>
+== absolute inline parent with float before
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 100 0
+.box q 0 0 100 40
+.text 40 0 30 10 | 30 10 30 10 | 70 10 30 10 | 30 20 30 10 | 70 20 30 10 | 0 30 30 10
+<div class="x" style="width: 100px; position: relative"><span class="q" style="position: absolute; width: 100px"><i class="fl"></i>aaa bbb ccc ddd eee fff</span></div>
+== hanging-punctuation first
+.differs Chromium does not know hanging-punctuation
+.box x 0 0 100 10
+.text 0 0 40 10 | 50 0 20 10
+<div class="x" style="width: 100px; hanging-punctuation: first">(aa) bb</div>
+== letter-spacing right aligned
+.box x 0 0 100 10
+.text 10 0 45 10 | 70 0 30 10
+<div class="x" style="width: 100px; letter-spacing: 5px; text-align: right">abc de</div>
+== letter-spacing wrap fit
+.box x 0 0 44 20
+.text 0 0 45 10 | 0 10 30 10
+<div class="x" style="width: 44px; letter-spacing: 5px">abc de</div>
+== word-spacing justify nbsp
+.box x 0 0 100 30
+.text 0 0 20 10 | 40 0 20 10 | 80 0 20 10 | 0 10 20 10 | 40 10 20 10 | 80 10 20 10 | 0 20 20 10 | 30 20 20 10
+<div class="x" style="width: 100px; text-align: justify">aa&nbsp;bb cc dd ee ff gg hh</div>
+== text-indent each-line with br
+.box x 0 0 100 40
+.text 15 0 20 10 | 45 0 20 10
+.text 15 10 20 10 | 45 10 20 10 | 75 10 20 10 | 0 20 20 10 | 30 20 20 10 | 60 20 20 10 | 0 30 20 10
+<div class="x" style="width: 100px; text-indent: 15px each-line">aa bb<br>cc dd ee ff gg hh ii</div>
+== first-letter in narrow box
+.css .fz::first-letter { font-size: 30px }
+.box x 0 0 60 50
+.text 0 0 30 30 | 30 16 20 10 | 0 30 20 10 | 30 30 30 10 | 0 40 20 10
+<div class="x fz" style="width: 60px">abc de fgh ij</div>
+== min-content with nbsp and break-all
+.box x 0 0 30 40
+.text 0 0 20 10 | 0 10 10 10 | 20 10 10 10 | 0 20 10 10 | 20 20 10 10 | 0 30 20 10
+<div class="x" style="width: min-content; word-break: break-all">abc&nbsp;de fgh</div>
+== min-content anywhere
+.box x 0 0 10 50
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10
+<div class="x" style="width: min-content; overflow-wrap: anywhere">abc de</div>
+== min-content break-word
+.box x 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="x" style="width: min-content; overflow-wrap: break-word">abc de</div>
+== max-content with br and trailing spaces pre-wrap
+.box x 0 0 60 20
+.text 0 0 30 10
+.text 0 10 20 10
+<div class="x" style="width: max-content; white-space: pre-wrap">abc   <br>de  </div>
+== min-content pre-wrap trailing spaces
+.box x 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="x" style="width: min-content; white-space: pre-wrap">abc   de  </div>
+== min-content break-spaces
+.box x 0 0 40 30
+.text 0 0 30 10 | 0 20 20 10
+<div class="x" style="width: min-content; white-space: break-spaces">abc   de  </div>
+== zero width container
+.box x 0 0 0 30
+.text 0 0 30 10 | 0 10 20 10 | 0 20 10 10
+<div class="x" style="width: 0">abc de f</div>
+== font-size zero span
+.box x 0 0 100 10
+.box b 40 8 0 0
+.text 0 0 30 10
+.text
+.text 50 0 20 10
+<div class="x" style="width: 100px">abc <span class="b" style="font-size: 0">hidden words</span> de</div>
+== only newlines pre
+.box x 0 0 30 30
+<div class="x" style="width: 30px; white-space: pre">&#10;&#10;&#10;</div>
+== capitalize across element
+.box x 0 0 100 10
+.text 0 0 20 10
+.text 20 0 20 10
+.text 50 0 10 10
+.text 60 0 10 10
+<div class="x" style="width: 100px; text-transform: capitalize">ab<span>cd</span> e<b>f</b></div>
+== top-aligned big span alone, standards
+.box x 0 0 200 30
+.box b 0 0 60 30
+.text 0 0 60 30
+<div class="x" style="width: 200px"><span class="b" style="font-size: 30px; vertical-align: top">ab</span></div>
+== top-aligned big span beside text, standards
+.box x 0 0 200 30
+.box b 30 0 60 30
+.text 0 0 20 10
+.text 30 0 60 30
+<div class="x" style="width: 200px">cc <span class="b" style="font-size: 30px; vertical-align: top">ab</span></div>
+== bottom-aligned small line-height span in tall line
+.box x 0 0 200 40
+.box b 30 30 20 10
+.text 0 15 20 10
+.text 30 30 20 10
+<div class="x" style="width: 200px; line-height: 40px">cc <span class="b" style="line-height: 10px; vertical-align: bottom">ab</span></div>
+== top-aligned small line-height span in tall line
+.box x 0 0 200 40
+.box b 30 0 20 10
+.text 0 15 20 10
+.text 30 0 20 10
+<div class="x" style="width: 200px; line-height: 40px">cc <span class="b" style="line-height: 10px; vertical-align: top">ab</span></div>
+== super span
+.box x 0 0 200 54
+.box b 30 15 20 10
+.text 0 29 20 10
+.text 30 15 20 10
+<div class="x" style="width: 200px; line-height: 40px">cc <span class="b" style="vertical-align: 14px">ab</span></div>
+== pre justify-last with trailing space
+.box x 0 0 100 20
+.text 0 0 20 10 | 70 0 20 10 | 0 10 20 10
+<div class="x" style="width: 100px; white-space: pre; text-align-last: justify">aa bb 
+cc</div>
+== nowrap wbr break
+.box x 0 0 50 20
+.text 0 0 40 10
+.text 0 10 40 10
+<div class="x" style="width: 50px; white-space: nowrap">aaaa <wbr>bbbb</div>
+== centered line ending in space and wbr
+.box x 0 0 100 10
+.text 30 0 40 10
+<div class="x" style="width: 100px; text-align: center">aaaa <wbr></div>
+== span closing after space then wbr
+.box x 0 0 45 30
+.box b 0 10 26 10
+.text 0 0 20 10
+.text 3 10 20 10
+.text 0 20 40 10
+<div class="x" style="width: 45px">aa <span class="b" style="padding: 0 3px">bb </span><wbr>cccc</div>
+== soft hyphen unbroken
+.box x 0 0 100 10
+.text 0 0 40 10 | 50 0 20 10
+<div class="x" style="width: 100px">aa&shy;bb cc</div>
+== rtl padded ltr-text span that wraps after its space
+.box x 0 0 80 20
+.box b 44 0 36 10
+.text 4 0 30 10
+.text 47 0 30 10
+.text 50 10 30 10
+<div class="x" style="width: 80px; direction: rtl">aaa <span class="b" style="padding: 0 3px">bbb </span>ccc</div>
+== ltr block, rtl span padded wraps after its space
+.box x 0 0 80 20
+.box b 40 0 36 10
+.text 0 0 30 10
+.text 43 0 30 10
+.text 0 10 30 10
+<div class="x" style="width: 80px">aaa <span class="b" style="padding: 0 3px; direction: rtl">bbb </span>ccc</div>
+== break-all with strict
+.box x 0 0 25 40
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10 | 0 30 20 10
+<div class="x" style="width: 25px; word-break: break-all; line-break: strict">ab(cd)ef</div>

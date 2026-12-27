@@ -1,0 +1,253 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 300px; } .i { display: inline-block; } i { font-style: normal } .s { float: left; } .l { float: left; width: 50px; height: 20px } .r { float: right; width: 30px; height: 20px } .m { float: left; clear: left; width: 30px; height: 20px } .g { overflow: hidden }
+== float, text
+.box x 0 0 90 20
+.text 50 0 40 10
+<div class="x s"><i class=l></i>xxxx</div>
+== float, block with text
+.box x 0 0 50 30
+.box b 0 0 50 30
+.text 0 20 40 10
+<div class="x s"><i class=l></i><div class=b>xxxx</div></div>
+== float, flow root
+.box x 0 0 90 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class="b g">xxxx</div></div>
+== float, flow root with margins 7
+.box x 0 0 97 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class="b g" style="margin:0 7px">xxxx</div></div>
+== float, flow root with margins 70
+.box x 0 0 180 20
+.box b 70 0 40 10
+.text 70 0 40 10
+<div class="x s"><i class=l></i><div class="b g" style="margin:0 70px">xxxx</div></div>
+== float, flow root with margins -7
+.box x 0 0 76 20
+.box b 50 0 26 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class="b g" style="margin:0 -7px">xxxx</div></div>
+== left and right, flow root with margins 7
+.box x 0 0 120 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><i class=r></i><div class="b g" style="margin:0 7px">xxxx</div></div>
+== left and right, text
+.box x 0 0 120 20
+.text 50 0 40 10
+<div class="x s"><i class=l></i><i class=r></i>xxxx</div>
+== text, float, text
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 90 20
+.text 50 0 20 10
+.text 70 0 20 10
+<div class="x s">xx<i class=l></i>xx</div>
+== text br float text
+.box x 0 0 80 30
+.text 0 0 20 10
+.text 50 10 30 10
+<div class="x s">xx<br><i class=l></i>xxx</div>
+== text br text float text
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 90 30
+.text 0 0 20 10
+.text 50 10 10 10
+.text 60 10 30 10
+<div class="x s">xx<br>x<i class=l></i>xxx</div>
+== float br text
+.box x 0 0 60 30
+.text 0 20 60 10
+<div class="x s"><i class=l></i><br>xxxxxx</div>
+== float text br longer
+.box x 0 0 80 30
+.text 50 0 10 10
+.text 0 20 80 10
+<div class="x s"><i class=l></i>x<br>xxxxxxxx</div>
+== two floats, second clears, text
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 90 40
+.text 50 0 40 10
+<div class="x s"><i class=l></i><i class=m></i>xxxx</div>
+== float, block clears with text
+.box x 0 0 50 30
+.box b 0 20 50 10
+.text 0 20 40 10
+<div class="x s"><i class=l></i><div class=b style="clear:left">xxxx</div></div>
+== float, flow root clears
+.box x 0 0 50 30
+.box b 0 20 50 10
+.text 0 20 40 10
+<div class="x s"><i class=l></i><div class="b g" style="clear:left">xxxx</div></div>
+== float, flow root clears right
+.box x 0 0 90 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class="b g" style="clear:right">xxxx</div></div>
+== left, right, right clears left
+.box x 0 0 80 40
+<div class="x s"><i class=l></i><i class=r></i><i class=r style="clear:left"></i></div>
+== left, right, right clears right
+.box x 0 0 80 40
+<div class="x s"><i class=l></i><i class=r></i><i class=r style="clear:right"></i></div>
+== left, right, left clears right, text
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 120 40
+.text 50 0 40 10
+<div class="x s"><i class=l></i><i class=r></i><i class=l style="clear:right"></i>xxxx</div>
+== floats after a block
+.box x 0 0 80 30
+.box b 0 0 80 10
+.text 0 0 20 10
+<div class="x s"><div class=b>xx</div><i class=l></i><i class=r></i></div>
+== float in a block, then text
+.box x 0 0 50 30
+.box b 0 0 50 0
+.text 0 20 40 10
+<div class="x s"><div class=b><i class=l></i></div>xxxx</div>
+== float in a block, then a block
+.box x 0 0 50 30
+.box b 0 0 50 0
+.text 0 20 40 10
+<div class="x s"><div class=b><i class=l></i></div><div>xxxx</div></div>
+== float in a block with text, then a flow root
+.box x 0 0 60 20
+.box b 0 0 60 10
+.box c 50 10 10 10
+.text 50 0 10 10
+.text 50 10 40 10
+<div class="x s"><div class=b><i class=l></i>x</div><div class="g c">xxxx</div></div>
+== float, block with a float
+.box x 0 0 50 40
+.box b 0 0 50 0
+<div class="x s"><i class=l></i><div class=b><i class=r></i></div></div>
+== float, block with a float and text
+.box x 0 0 70 40
+.box b 0 0 70 30
+.text 0 20 40 10
+<div class="x s"><i class=l></i><div class=b><i class=r></i>xxxx</div></div>
+== float in anonymous block before a block
+.box x 0 0 90 20
+.text 50 0 40 10
+.text 50 10 10 10
+<div class="x s"><i class=l></i>xxxx<div>x</div></div>
+== float after a block, text
+.box x 0 0 90 30
+.text 0 0 10 10
+.text 50 10 40 10
+<div class="x s"><div>x</div><i class=l></i>xxxx</div>
+== float in a span
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 90 20
+.text 50 0 10 10
+.text 60 0 10 10
+.text 70 0 10 10
+.text 80 0 10 10
+<div class="x s">x<span>x<i class=l></i>x</span>x</div>
+== auto float in a float
+.box x 0 0 80 10
+.box b 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+.text 50 0 30 10
+<div class="x s"><i class="s b">xx xx</i>xxx</div>
+== auto float with percentages
+.box x 0 0 80 20
+.box b 0 0 58 10
+.text 8 0 20 10 | 38 0 20 10
+.text 0 10 30 10
+<div class="x s"><i class="s b" style="padding-left:10%">xx xx</i>xxx</div>
+== percentage float
+.box x 0 0 50 20
+.box b 0 0 25 10
+.text 0 0 20 10
+.text 0 10 30 10
+<div class="x s"><i class=b style="float:left;width:50%">xx</i>xxx</div>
+== float with max-width
+.box x 0 0 45 20
+.box b 0 0 15 20
+.text 0 0 20 10 | 0 10 20 10
+.text 15 0 30 10
+<div class="x s"><i class="s b" style="max-width:15px">xx xx</i>xxx</div>
+== float with min-width
+.box x 0 0 65 10
+.box b 0 0 35 10
+.text 0 0 20 10
+.text 35 0 30 10
+<div class="x s"><i class="s b" style="min-width:35px">xx</i>xxx</div>
+== block with width beside a float
+.box x 0 0 50 30
+.box b 0 0 40 30
+.text 0 20 10 10
+<div class="x s"><i class=l></i><div class=b style="width:40px">x</div></div>
+== flow root with width beside a float
+.box x 0 0 90 20
+.box b 50 0 40 10
+.text 50 0 10 10
+<div class="x s"><i class=l></i><div class="b g" style="width:40px">x</div></div>
+== image beside a float
+.box x 0 0 90 20
+.box b 50 0 40 10
+<div class="x s"><i class=l></i><canvas class=b width=40 height=10 style="display:block"></canvas></div>
+== table beside a float
+.box x 0 0 90 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class=b style="display:table">xxxx</div></div>
+== flex beside a float
+.box x 0 0 90 20
+.box b 50 0 40 10
+.text 50 0 40 10
+<div class="x s"><i class=l></i><div class=b style="display:flex">xxxx</div></div>
+== floats wrap in a narrow one
+.box x 0 0 60 30
+.text 0 20 40 10
+<div style="width:60px"><div class="x s"><i class=l></i>xxxx</div></div>
+== negative margin on float
+.box x 0 0 70 20
+.text 30 0 40 10
+<div class="x s"><i class=l style="margin-left:-20px"></i>xxxx</div>
+== float smaller than its negative margin
+.box x 0 0 40 20
+.text 0 0 40 10
+<div class="x s"><i class=l style="margin-left:-70px"></i>xxxx</div>
+== min-content of all
+.box x 0 0 50 50
+.text 0 20 20 10 | 0 40 40 10
+<div style="width:0"><div class="x s"><i class=l></i><i class=r></i>xx xxxx</div></div>
+== vertical float
+.box x 0 0 50 60
+.text 40 20 10 10 | 40 30 10 10 | 40 40 10 10 | 40 50 10 10
+<div class="x s" style="writing-mode:vertical-rl"><i class=l></i>xxxx</div>
+== two floats rtl, negative left margin
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 50 0 30 100
+.box l 0 0 50 100
+.box r 80 0 20 100
+<div class="w" dir="rtl"><div class="l"></div><div class="r"></div><div class="b" style="margin-left: -20px"></div></div>
+== two floats ltr, negative right margin
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 50 0 30 100
+.box l 0 0 50 100
+.box r 80 0 20 100
+<div class="w"><div class="l"></div><div class="r"></div><div class="b" style="margin-right: -20px"></div></div>
+== two floats ltr, negative left margin
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 50 0 30 100
+.box l 0 0 50 100
+.box r 80 0 20 100
+<div class="w"><div class="l"></div><div class="r"></div><div class="b" style="margin-left: -20px"></div></div>
+== one left float rtl, negative left margin
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 50 0 50 100
+.box l 0 0 50 100
+<div class="w" dir="rtl"><div class="l"></div><div class="b" style="margin-left: -20px"></div></div>
+== one right float ltr, negative right margin
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 0 0 50 100
+.box r5 50 0 50 100
+<div class="w"><div class="r5"></div><div class="b" style="margin-right: -20px"></div></div>
+== one right float ltr, left margin over the float
+.css body { font: 10px/10px a; width: auto } .w { width: 100px } .b { overflow: hidden; height: 100px } .l { height: 100px } .r { width: 20px; height: 100px } .r5 { float: right; width: 50px; height: 100px }
+.box b 51 100 49 100
+.box r5 50 0 50 100
+<div class="w"><div class="r5"></div><div class="b" style="margin-left: 51px"></div></div>

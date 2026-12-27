@@ -1,0 +1,73 @@
+css: html { scrollbar-width: none } body { margin: 0 } .c { font: 20px/20px a } .w { border: 20px solid magenta } .k { box-decoration-break: clone; -webkit-box-decoration-break: clone } .b { width: 50px; height: 50px }
+== cloned borders and an empty span between two blocks
+.box c 0 0 800 140
+.box b 0 20 50 50
+.box e 20 70 0 0
+.text 20 0 20 20
+.text 20 120 20 20
+<div class=c><span class="w k">a<div class="b"></div><span class=e></span><div class=b></div>c</span></div>
+== cloned borders and nothing between two blocks
+.box c 0 0 800 140
+.box b 0 20 50 50
+.text 20 0 20 20
+.text 20 120 20 20
+<div class=c><span class="w k">a<div class="b"></div><div class=b></div>c</span></div>
+== cloned borders and a space between two blocks
+.box c 0 0 800 140
+.box b 0 20 50 50
+.text 20 0 20 20
+.text
+.text 20 120 20 20
+<div class=c><span class="w k">a<div class="b"></div> <div class=b></div>c</span></div>
+== sliced borders and an empty span between two blocks
+.box c 0 0 800 140
+.box b 0 20 50 50
+.box e 0 70 0 0
+.text 20 0 20 20
+.text 0 120 20 20
+<div class=c><span class="w">a<div class="b"></div><span class=e></span><div class=b></div>c</span></div>
+== cloned borders and a block at the start
+.box c 0 0 800 90
+.box b 0 20 50 50
+.text 20 70 20 20
+<div class=c><span class="w k"><div class="b"></div>c</span></div>
+== cloned borders and a block alone
+.box c 0 0 800 90
+.box b 0 20 50 50
+<div class=c><span class="w k"><div class="b"></div></span></div>
+== sliced borders and a block alone
+.box c 0 0 800 90
+.box b 0 20 50 50
+<div class=c><span class="w"><div class="b"></div></span></div>
+== cloned borders and a padded span between two blocks
+.box c 0 0 800 160
+.box b 0 20 50 50
+.box e 20 70 10 20
+.text 20 0 20 20
+.text 20 140 20 20
+<div class=c><span class="w k">a<div class="b"></div><span class=e style="padding: 0 5px"></span><div class=b></div>c</span></div>
+== cloned borders and letters between two blocks
+.box c 0 0 800 160
+.box b 0 20 50 50
+.text 20 0 20 20
+.text 20 70 20 20
+.text 20 140 20 20
+<div class=c><span class="w k">a<div class="b"></div>x<div class=b></div>c</span></div>
+== cloned borders, two spans
+.box c 0 0 800 140
+.box b 0 20 50 50
+.text 40 0 20 20
+.text 40 120 20 20
+<div class=c><span class="w k"><i class="w k">a<div class="b"></div><div class=b></div>c</i></span></div>
+== cloned borders over two lines
+.differs cloned edges take no room at the ends of lines
+.box c 0 0 100 40
+.text 20 0 40 20 | 20 20 40 20
+<div class=c style="width: 100px"><span class="w k">aa bb</span></div>
+== cloned borders over two lines, two spans
+.differs cloned edges take no room at the ends of lines
+.box c 0 0 160 60
+.text 20 0 40 20
+.text 100 0 40 20 | 40 20 40 20
+.text 20 40 40 20
+<div class=c style="width: 160px"><span class="w k">aa <i class="w k">bb cc</i> dd</span></div>

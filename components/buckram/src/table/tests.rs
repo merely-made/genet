@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::*;
 use crate::{
     BlockDimensions, BlockSizeValue, BlockStyle, BoxGeneration, BoxOrigin, BoxTreeInput, Direction,
@@ -353,6 +355,63 @@ fn part_names(sample: &Sample, role: TableFragmentRole) -> Vec<(u32, f32, f32)> 
 }
 
 #[test]
+fn a_cell_starts_at_the_first_free_slot_even_if_its_span_is_partly_taken() {
+    let places = |source: &str| {
+        let grid = Sample::inline(source).grid;
+        let cells = grid.cells.iter();
+        let places = cells
+            .map(|cell| (cell.row, cell.column, cell.column_span))
+            .collect::<Vec<_>>();
+        (places, grid.columns.len())
+    };
+    assert_eq!(
+        places("table / row / cell / cell tall 2 / cell / row / cell wide 2"),
+        (vec![(0, 0, 1), (0, 1, 1), (0, 2, 1), (1, 0, 2)], 3)
+    );
+    assert_eq!(
+        places("table / row / cell / cell tall 2 / cell / row / cell wide 2 / cell"),
+        (
+            vec![(0, 0, 1), (0, 1, 1), (0, 2, 1), (1, 0, 2), (1, 2, 1)],
+            3
+        )
+    );
+    assert_eq!(
+        places("table / row / cell tall 2 / cell / row / cell / cell"),
+        (vec![(0, 0, 1), (0, 1, 1), (1, 1, 1), (1, 2, 1)], 3)
+    );
+}
+
+#[test]
+fn every_cell_lies_on_the_tracks_it_starts_in() {
+    let sample = Sample::inline(
+        "table / group / col 20 / col wide 2 20 / col 20 / \
+         body / row / cell wide 2 / cell / cell tall 2 / row / cell",
+    );
+    let (_, block) = sample.layout();
+    let parts = block.fragments.fragments();
+    let name = |at: usize| sample.names[&parts[at].box_id];
+    let on_track = block.fragments.cells_by_track();
+    let tracks = on_track
+        .iter()
+        .enumerate()
+        .filter(|(_, cells)| !cells.is_empty())
+        .map(|(track, cells)| (name(track), cells.iter().map(|cell| name(*cell)).collect()))
+        .collect::<HashMap<u32, Vec<u32>>>();
+    assert_eq!(
+        tracks,
+        HashMap::from([
+            (1, vec![7, 8, 9, 11]),
+            (2, vec![7, 11]),
+            (3, vec![8]),
+            (4, vec![9]),
+            (5, vec![7, 8, 9, 11]),
+            (6, vec![7, 8, 9]),
+            (10, vec![11]),
+        ])
+    );
+}
+
+#[test]
 fn only_the_first_header_and_footer_change_places() {
     let sample = Sample::inline(
         "table / foot / row / cell / head / row / cell / body / row / cell / \
@@ -452,7 +511,7 @@ fn contents_that_follow_the_height_are_laid_out_again() {
 
 #[test]
 fn an_axis_takes_its_sizes_and_sides_from_the_flow() {
-    let length = |px, percentage| BlockSizeValue::Length(FlowLength { px, percentage });
+    let length = |px, percentage| BlockSizeValue::Length(FlowLength::new(px, percentage));
     let style = BlockStyle {
         size: BlockDimensions::new(length(10.0, 0.0), length(0.0, 0.5)),
         min_size: BlockDimensions::new(length(10.0, 0.5), BlockSizeValue::MinContent),

@@ -1,12 +1,12 @@
 # Livery line breaking: Parley as a library
 
-**Status:** S1.0–S1.1 landed on main, 2026-10-03. Mark ruled "Plan Stage 1
-now". Stage 0 (non-wrapping lines follow `text-align`) landed on main as
-`6fca091dc26`. This lane stops after S1.1, before S1.2. The bidi-level source
-is ruled: Livery runs its own UAX#9 pass (ruling 5). On 2026-12-24 five faults of
-today's breaker were fixed ahead of S1.2, with Parley unpatched (Findings,
-[receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-02_livery_line_breaking_plan_receipts.md)).
-S1.2 has not started.
+**Status:** Stage 1 is built. S1.0–S1.1 landed on main on 2026-10-03, S1.2 to
+S1.5 together on 2026-12-26: Livery breaks, orders, justifies and places its
+lines itself, and Parley shapes each paragraph once (Findings, 2026-12-26).
+Open: T4 (`text-overflow: ellipsis`), Stages 2 and 3, and what is listed under
+that finding. S1.2 to S1.5 had no ruling of their own: they were started under
+Mark's authorization of a thread on standards conformance (2026-12-23), and he
+was told so on 2026-12-25.
 
 ## Why
 
@@ -158,33 +158,27 @@ Applied to text:
 
 ## What Livery owns and delegates today
 
-At main `6fca091dc26`. Line numbers are in `components/genet-livery/src/text.rs`
-unless named.
+Since 2026-12-26. The files are in `components/genet-livery/src/text/`.
 
-| Concern | Owner today | Where |
-|---|---|---|
-| Inline item collection, owner chains | Livery | `InlineCollector` :3412, `BoxInlineCollector` :3015 |
-| White-space collapsing and preservation | Livery | `normalized_text` :3859, `append_preserving_breaks` :3999, `collapse_css_whitespace` :4064 |
-| Text-transform, soft-hyphen stripping for `hyphens: none` | Livery | `transform_text` :3916 |
-| Atomic inlines, inline edges (padding, border, margin), empty-line boxes, markers | Livery builds; Parley places as `InlineBox` | `push_atomic_box` :3165, `push_edge` :3202; `push_inline_box` :1218 |
-| Font fallback, itemisation, shaping, bidi analysis, UAX#14 | Parley | `builder.build` :1230; CSS mapped to Parley styles in `push_defaults` :4084, `push_span` :4118 (word-break :4283, overflow-wrap :4294, text-wrap-mode :4317, tab size, letter and word spacing) |
-| Line breaking, float bands | Parley's breaker, driven by Livery | `break_inline_lines` :111 (`break_all_lines`, or a `BreakerState` loop using `set_line_x/y/max_advance`, `revert`, `committed_y`); bands from Buckram's `FloatLineConstraints` (`components/buckram/src/block.rs:1165`, :1192, :1214) |
-| Non-wrapping lines | Parley breaks unbounded; Livery places (Stage 0) | `places_lines` :1341, `non_wrapping_line_shift` :4230 |
-| `text-indent` | Parley, with Livery's amount (hanging punctuation included) | `set_text_indent` :1237, `first_hanging_advance` :1170 |
-| `text-align`, `text-align-last`, justification | Parley | `layout.align` :1255; mapping `text_alignment` :4211, `last_line_alignment` :4267 |
-| Bidi line reordering (UAX#9 L2) | Parley | `reorder_line_items` (parley `layout/line_break.rs:1448`) |
-| Line-box height, baseline, `vertical-align`, line-height quirk | Livery | line loop from :1346; `vertical_align_raise` :4356, `inline_box_placement` :4431, `LineExtents` :4485, `line_height_quirk` :4381 |
-| Fragments, hit-testing, caret, selection | Livery, from its own retained clusters | conversion :1529-1690; `text_position_at_point` :2358, `caret_rect` :2503, `text_selection` :2545 |
-| Min- and max-content of inline content | Parley's breaker (and its `calculate_content_widths`, parley `layout/data.rs:570`) | via `intrinsic_kind` into `push_defaults` |
-| Hyphen glyph at a soft-hyphen break, `hyphens: auto` | nobody | — |
+| Concern | Where |
+|---|---|
+| White space, collapsed spaces, `text-transform` | `white_space.rs`, `collect.rs` |
+| The paragraph: text, spans, styles, what ends a line | `paragraph.rs`, `opportunities.rs` (ICU4X candidates) |
+| Bidi levels and the order of a line | `bidi.rs` (`unicode-bidi`), `visual_order.rs` |
+| What reaches the shaper, and the cache over it | `shape_input.rs`, `shape_style.rs`, `cache.rs`, `shape_batch.rs` |
+| The shaped paragraph as flat arrays | `shaped.rs`, `shaping.rs` |
+| Where a line ends | `tape.rs`, `breaker.rs`, `line_ends.rs` |
+| What a line holds, and how it is spread | `line_content.rs`, `line_alignment.rs`, `hanging_punctuation.rs` |
+| Line boxes and `vertical-align` | `line_box.rs` |
+| Bands beside floats, min- and max-content | `lines.rs`, over Buckram's `FloatLineConstraints` |
+| Glyphs, clusters and the boxes of inline elements | `placement.rs` |
 
-What Parley exposes without a patch:
-
-- **Per cluster** (`layout/cluster.rs`): `is_soft_line_break` :183,
-  `is_hard_line_break` :192, `advance`, `glyphs`, `text_range`,
-  `is_space_or_nbsp`, `is_rtl`.
-- **Per run:** font, size and `is_rtl` (`layout/run.rs:95`).
-- **Not exposed: bidi embedding levels.** Only their parity is public.
+Parley keeps font selection and fallback, itemisation, shaping and the
+directions it shapes in. It is asked once per paragraph, with
+`break_all_lines(None)`, and its `Layout` lives only inside
+`ShapeWorker::shape`. It gives per cluster `advance`, `glyphs`, `text_range` and
+`is_rtl`, per run font, size, synthesis and variation values. It does not give
+bidi levels, only their parity.
 
 ## Stages
 
@@ -203,14 +197,16 @@ loses no shaping quality.
 
 **Named targets:**
 
+T1, T2 and T3 are met since 2026-12-26; T4 is open.
+
 - **T1, case 15:** a `white-space: nowrap` span holding an atomic inline,
   inside wrapping text, must not break at the box. Fixture: a 60px block,
   `aa <span style="white-space:nowrap">cc <inline-block>bbb</inline-block>
-  dd</span> ee`, gives three lines `aa ` / `cc bbb dd` / `ee`. Today it breaks
-  at the box.
+  dd</span> ee`, gives three lines `aa ` / `cc bbb dd` / `ee`. Kept in
+  `tests/pages/line_breaks.txt`.
 - **T2, non-wrapping `justify-all`:** `text-align: justify-all` justifies a
-  non-wrapping line across its containing block. Today a 200px nowrap `a b c`
-  stays at its natural width.
+  non-wrapping line across its containing block. Kept in
+  `tests/css_text_lane.rs` (`justify_all_spreads_a_line_that_does_not_wrap`).
 - **T3, common-ancestor `white-space`:** `line-breaking-031` and `-032` stay
   passing. They are the cases B broke.
 - **T4, `text-overflow: ellipsis`** (added 2026-10-02, ruling 8; it follows
@@ -317,7 +313,7 @@ boundaries. On the existing `css_text_lane` and `line_box_model` fixtures,
 Parley's selected breaks are permitted by the candidate opportunity model
 wherever today's output is correct, with a fault-sensitive control.
 
-#### Phase S1.2: the Livery breaker
+#### Phase S1.2: the Livery breaker (built 2026-12-26)
 
 - **The breaker.** Greedy line fitting over the S1.1 stream. It covers:
   - float bands, porting the `BreakerState` loop in `text/lines.rs`,
@@ -344,7 +340,7 @@ wherever today's output is correct, with a fault-sensitive control.
 - T1 passes, and T3's two WPT tests stay passing;
 - the WPT gate set shows no `pass -> fail` against S1.0.
 
-#### Phase S1.3: alignment and justification
+#### Phase S1.3: alignment and justification (built 2026-12-26)
 
 - **Alignment in Livery.** Livery places each line by `text-align` and
   `text-align-last` within its line box or float band. Justification
@@ -356,7 +352,7 @@ wherever today's output is correct, with a fault-sensitive control.
 stays passing, and text-align and text-justify show no `pass -> fail`
 against S1.0.
 
-#### Phase S1.4: bidi line reordering
+#### Phase S1.4: bidi line reordering (built 2026-12-26)
 
 - **Reordering in Livery.** Livery reorders each line's items visually
   (UAX#9 L1 and L2) from embedding levels. Where the levels come from is the
@@ -368,7 +364,7 @@ against S1.0.
   an RTL span inside LTR text, levels 0, 1 and 2) orders as UAX#9 does;
 - `CSS2/bidi-text` shows no `pass -> fail`.
 
-#### Phase S1.5: retire the Parley breaker from Livery
+#### Phase S1.5: retire the Parley breaker from Livery (built 2026-12-26)
 
 **Done when:**
 
@@ -384,16 +380,18 @@ against S1.0.
 
 Each item is Livery-only once Stage 1 owns breaking. These are not scheduled.
 
-- `white-space: break-spaces` and the pre-wrap hanging rules. White-space is
-  the largest failing directory.
-- `line-break: loose | normal | strict | anywhere`. Needs Livery's own UAX#14
-  tailoring; `icu_segmenter` 2.2 is in the lock.
+- `line-break: loose | normal | strict`: Livery's own tailoring of UAX#14.
+  (`anywhere`, `break-spaces` and the hanging rules of `pre-wrap` came with
+  Stage 1.)
+- The segment break rules between two characters
+  (`css-text/line-breaking/segment-break-transformation-*`, about 40 files), and
+  `white-space-trim`.
 - `hyphens: manual`: shaping and placing a hyphen glyph at a soft-hyphen
   break.
 - `hyphens: auto`: needs a hyphenation dictionary dependency. That is a
   dependency decision for Mark when Stage 2 is planned.
-- `text-justify: inter-character`, `text-wrap: balance | pretty`,
-  letter-spacing at line ends, and the rest of `hanging-punctuation`.
+- `text-wrap: balance | pretty`, letter-spacing at line ends, and the rest of
+  `hanging-punctuation`.
 
 ### Stage 3: shaping at line boundaries
 
@@ -427,6 +425,134 @@ a fixture that compares each run's computed level parity with `Run::is_rtl`
 and fails on any disagreement.
 
 ## Findings
+
+### 2026-12-26 one breaker for the whole paragraph
+
+**The design.** S1.2 to S1.5 were built as one piece, because each stage of them
+would have needed a bridge back into Parley's `Layout` that the next one removes.
+Livery reads the shaped paragraph once into flat arrays (`ShapedText { runs,
+clusters, glyphs }`) and lays a tape over them that also holds the atomic boxes,
+the edges of inline elements and the anchors of positioned boxes. A line is a
+range of that tape. Breaking, bidi order, justification, alignment and placement
+read the tape and never ask Parley again.
+
+**What reaches the shaper.** The cache key holds only what changes shaping: the
+text, the font with its features and variations, kerning, letter- and word-spacing,
+orientation, the base direction and where the text is cut.
+Colours, widths, wrapping, tab sizes, line heights and box sizes stay out, so the
+min-content, max-content and final widths of a paragraph use one shaped result.
+Before, a paragraph was shaped up to three times. The cost side is in
+[shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md).
+
+**Checked against Chromium.** Small pages with the Ahem font were laid out by
+Chromium 160 and by Genet, and compared box by box and text by text. They are kept
+as `components/genet-livery/tests/pages/{line_breaks,line_edges,line_directions,
+justified_lines,collapsed_spaces,empty_elements,indents,tabs,intrinsic_white_space,
+quirks_lines,positioned_in_inlines,inline_boxes}.txt`; `tests/pages/README.md` says
+how to measure new ones.
+
+**Collapsed spaces keep their place.** A space that collapsed into the one before
+it may still end a line and still holds its element on the line:
+
+- A text node that collapsed completely keeps the start of its element on the
+  earlier line (also WPT `css-position/position-absolute-in-inline-004.html`).
+- A wrapping space after a `nowrap` one allows a break, inside the element that
+  holds it. A `nowrap` space after a wrapping one changes nothing.
+
+**Faults that went with the old path:**
+
+- Lines and widths: a trailing space counted in min-content; the first line's
+  indent did not; a line of empty inline elements had a height and stopped margins
+  from collapsing; a padded element broke away from its words; a line ended after
+  the first of several hanging spaces; a wrapping span inside a `nowrap` block
+  never wrapped; a line pushed below a float did not count in the block's height.
+- White space: `break-spaces` and the two-part values of `white-space` were not
+  read; a preserved newline removed the space of an earlier text node; carriage
+  returns and form feeds counted as newlines or vanished; `wbr` did nothing.
+- Spacing: tab stops came from the span's font and a stop could be closer than
+  0.5ch; letter-spacing widened invisible format characters.
+- Boxes: an inline element's box took in the space that disappears at a line's
+  end, and the height of an inline-block or of larger text inside it; a positioned
+  inline element's containing block began at the end of the line before and left
+  out its padding.
+
+**Where Genet and Chromium differ on purpose.** Each is marked `.differs` with its
+reason in the page files:
+
+- ruling 13: the nearest common ancestor decides about a break between two
+  elements, Chromium asks the element before it;
+- UAX#14 allows a break after `/` and `|`; a word joiner beside an inline-block
+  holds;
+- CSS Text 3 lets en spaces and U+3000 hang at the end of a line, Chromium counts
+  them;
+- a hanging indent counts in the min-content width;
+- a negative margin makes room for the word after it;
+- `text-align: justify-all` and `white-space-collapse: preserve-spaces` are values
+  that Chromium doesn't know.
+
+**Still missing:** floats and positioned boxes in the middle of a line (they end
+the line today; 39 kept pages say so); the glyph of a soft hyphen; `orphans` and
+`widows`; the borders of a right-to-left inline element over several lines, which
+are painted on the wrong pieces (`emit_inline_border` in `paint.rs`).
+
+### 2026-12-26 rules added after a review, two browsers and WPT
+
+A second model reviewed the code and compared random pages with Chromium. It found
+no crash, no difference between a changed page and a freshly laid out one, and ten
+faults. Six are fixed. A float after text on the same line, `unicode-bidi` and
+`::first-line` stay open, and painting a paragraph with thousands of inline elements
+took quadratic time (changed since). Where Genet and Chromium disagreed, Firefox 162
+was asked as well.
+
+**Where a line may end** (`opportunities.rs`, `paragraph.rs`, `line_ends.rs`)
+
+- A zero-width space or a `wbr` after a space goes to the end of the line with it.
+- `keep-all` keeps letters together; a break after a hyphen stays.
+- `break-spaces` allows a break after every other space separator, but not after the
+  ones that glue (U+2007, U+202F).
+- ICU4X 2.4 puts the break after a mark or a joiner that follows a space, where
+  UAX#14 begins a new word before it. The text handed to ICU4X has a letter of the same
+  byte length in that place. No break follows a joiner (LB8a).
+- `word-break: manual` takes the letters of Thai and its relatives for ordinary
+  letters, `keep-hangul` those of Hangul. `auto-phrase` breaks as `normal` does and
+  drops soft hyphens, which the draft asks for where phrases can't be found. WPT's
+  `word-break-auto-phrase-001`, `-003`, `-004` and `-005` want phrases; they passed
+  before only because `min-content` never broke between ideographs.
+- Preserved spaces before a forced break hang without condition when a character that
+  always hangs follows them.
+- The lines of a `nowrap` block stay beside a float and overflow. By the letter of
+  CSS 2.1 9.5 they would move below it; Chromium doesn't do that either.
+- In a quirks page a line may not end before or after an image when a cell's least width
+  is measured (`cell_images.rs`), and a `wbr` adds no line height. Chromium still ends it
+  between an inline-block or a canvas and an image; the draft's words don't allow that.
+
+**Ruling 13 against WPT.** CSS Text 3 and 4 leave open which element's `word-break`
+and `overflow-wrap` decide at the border of two elements. Four tentative tests want a
+break there that the nearest common ancestor doesn't allow:
+`word-break-break-all-inline-004`, `-007` and `-010` and
+`overflow-wrap-anywhere-inline-003`. Firefox passes three of them, Chromium none. The
+ruling stays; main passed all four.
+
+**Letters that share a glyph** (`shaped.rs`). Parley splits a ligature into a start and
+components with equal shares of the advance, and adds letter-spacing to each. In
+right-to-left runs the components come before the start. Livery makes one group of them:
+the glyphs belong to the first letter, the advance is shared among the characters that
+begin a letter, and marks and invisible format characters get none of it.
+
+**Marks after a space.** Shaping is cut before a mark or a joiner that follows a space,
+so that the space stays a glyph of its own and can still end the line.
+
+**Elements that hold blocks** are laid out in pieces. Only the first piece has the
+element's start edge and only the last its end edge; with `box-decoration-break: clone`
+every piece has both, but edges alone make no line (`InlineOwner` in `prepared.rs`,
+`tests/pages/split_inlines.txt`). Cloned edges at the ends of the lines within one piece
+are still missing (`css-break/box-decoration-break-clone-*`).
+
+**Rectangles for scripts.** `Range.getClientRects` lays the page out first; it used to
+read whatever layout was there. A mark or a zero-width space has a rectangle without
+width. Still missing by CSSOM View: offsets where shown and source text differ
+(collapsed spaces, `text-transform`), whole letters when only a part is selected, the
+boxes of selected elements, scrolled parts, and collapsed ranges.
 
 ### 2026-12-24 five faults at the end of a line
 
@@ -585,6 +711,8 @@ The original findings below are dated 2026-10-02, verified at Genet
 
 ## Progress
 
+- 2026-12-26: S1.2 to S1.5 landed. The gate set and the wider comparison are in
+  the [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-02_livery_line_breaking_plan_receipts.md).
 - 2026-12-24: five faults at the end of a line fixed ahead of S1.2, in
   `text/lines.rs`, which holds what `break_inline_lines` was in `text.rs`. In 17
   folders of rendering tests 11 more files pass (10 in `css-text`, 1 in

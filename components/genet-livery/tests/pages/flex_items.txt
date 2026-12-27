@@ -1,0 +1,404 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px; } .f { display: flex } .c { display: flex; flex-direction: column } .i { display: inline-block } .g { overflow: hidden } i { font-style: normal }
+== row width:min-content padded
+.box x 0 0 45 50
+.box a 0 0 34 50
+.text 2 1 20 10 | 2 11 30 10
+<div class="x f" style="width:45px;height:50px"><div class=a style="width:min-content;padding:1px 2px">xx xxx</div></div>
+== row width:max-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="width:max-content">xx xxx</div></div>
+== row width:fit-content padded
+.box x 0 0 45 50
+.box a 0 0 45 50
+.text 2 1 20 10 | 2 11 30 10
+<div class="x f" style="width:45px;height:50px"><div class=a style="width:fit-content;padding:1px 2px">xx xxx</div></div>
+== row min-width:min-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="min-width:min-content">xx xxx</div></div>
+== row min-width:fit-content padded
+.box x 0 0 45 50
+.box a 0 0 45 50
+.text 2 1 20 10 | 2 11 30 10
+<div class="x f" style="width:45px;height:50px"><div class=a style="min-width:fit-content;padding:1px 2px">xx xxx</div></div>
+== row max-width:min-content
+.box x 0 0 45 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="max-width:min-content">xx xxx</div></div>
+== row height:min-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="height:min-content">xx xxx</div></div>
+== row height:max-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="height:max-content">xx xxx</div></div>
+== row height:max-content padded
+.box x 0 0 45 50
+.box a 0 0 45 22
+.text 2 1 20 10 | 2 11 30 10
+<div class="x f" style="width:45px;height:50px"><div class=a style="height:max-content;padding:1px 2px">xx xxx</div></div>
+== row height:fit-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="height:fit-content">xx xxx</div></div>
+== row max-height:min-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="max-height:min-content">xx xxx</div></div>
+== row flex-basis:min-content
+.box x 0 0 45 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="flex-basis:min-content">xx xxx</div></div>
+== row flex-basis:min-content padded
+.box x 0 0 45 50
+.box a 0 0 34 50
+.text 2 1 20 10 | 2 11 30 10
+<div class="x f" style="width:45px;height:50px"><div class=a style="flex-basis:min-content;padding:1px 2px">xx xxx</div></div>
+== row flex-basis:max-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x f" style="width:45px"><div class=a style="flex-basis:max-content">xx xxx</div></div>
+== column min-width:min-content padded
+.box x 0 0 45 50
+.box a 0 0 45 22
+.text 2 1 20 10 | 2 11 30 10
+<div class="x c" style="width:45px;height:50px"><div class=a style="min-width:min-content;padding:1px 2px">xx xxx</div></div>
+== column height:min-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x c" style="width:45px"><div class=a style="height:min-content">xx xxx</div></div>
+== column height:min-content padded
+.box x 0 0 45 50
+.box a 0 0 45 22
+.text 2 1 20 10 | 2 11 30 10
+<div class="x c" style="width:45px;height:50px"><div class=a style="height:min-content;padding:1px 2px">xx xxx</div></div>
+== column height:max-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x c" style="width:45px"><div class=a style="height:max-content">xx xxx</div></div>
+== column min-height:min-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x c" style="width:45px"><div class=a style="min-height:min-content">xx xxx</div></div>
+== column flex-basis:max-content
+.box x 0 0 45 20
+.box a 0 0 45 20
+.text 0 0 20 10 | 0 10 30 10
+<div class="x c" style="width:45px"><div class=a style="flex-basis:max-content">xx xxx</div></div>
+== column flex-basis:fit-content padded
+.box x 0 0 45 50
+.box a 0 0 45 22
+.text 2 1 20 10 | 2 11 30 10
+<div class="x c" style="width:45px;height:50px"><div class=a style="flex-basis:fit-content;padding:1px 2px">xx xxx</div></div>
+== row [] aspect-ratio:2/1
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style=""><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== row [] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x f" style=""><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== row [] aspect-ratio:2/1;height:10px
+.box x 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style=""><div class=a style="aspect-ratio:2/1;height:10px">xx xx</div></div>
+== row [] aspect-ratio:2/1;height:10px empty
+.box x 0 0 200 10
+.box a 0 0 20 10
+<div class="x f" style=""><div class=a style="aspect-ratio:2/1;height:10px"></div></div>
+== row [align-items:start] aspect-ratio:1/2
+.box x 0 0 200 100
+.box a 0 0 50 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style="align-items:start"><div class=a style="aspect-ratio:1/2">xx xx</div></div>
+== row [align-items:start] aspect-ratio:1/2 empty
+.box x 0 0 200 0
+.box a 0 0 0 0
+<div class="x f" style="align-items:start"><div class=a style="aspect-ratio:1/2"></div></div>
+== row [align-items:start] aspect-ratio:2/1;min-width:0;min-height:0
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style="align-items:start"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0">xx xx</div></div>
+== row [align-items:start] aspect-ratio:2/1;flex:1
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style="align-items:start"><div class=a style="aspect-ratio:2/1;flex:1">xx xx</div></div>
+== row [height:60px] aspect-ratio:1/2
+.box x 0 0 200 60
+.box a 0 0 30 60
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="height:60px"><div class=a style="aspect-ratio:1/2">xx xx</div></div>
+== row [height:60px] aspect-ratio:2/1;min-width:0;min-height:0
+.box x 0 0 200 60
+.box a 0 0 120 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style="height:60px"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0">xx xx</div></div>
+== row [height:60px] aspect-ratio:2/1;flex:1
+.box x 0 0 200 60
+.box a 0 0 200 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x f" style="height:60px"><div class=a style="aspect-ratio:2/1;flex:1">xx xx</div></div>
+== row [height:60px;align-items:start] aspect-ratio:2/1 empty
+.box x 0 0 200 60
+.box a 0 0 0 0
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1"></div></div>
+== row [height:60px;align-items:start] aspect-ratio:1/2 empty
+.box x 0 0 200 60
+.box a 0 0 0 0
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:1/2"></div></div>
+== row [height:60px;align-items:start] aspect-ratio:2/1;min-width:0;min-height:0 empty
+.box x 0 0 200 60
+.box a 0 0 0 0
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0"></div></div>
+== row [height:60px;align-items:start] aspect-ratio:2/1;height:10px
+.box x 0 0 200 60
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;height:10px">xx xx</div></div>
+== row [height:60px;align-items:start] aspect-ratio:2/1;width:10px empty
+.box x 0 0 200 60
+.box a 0 0 10 5
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;width:10px"></div></div>
+== row [height:60px;align-items:start] aspect-ratio:2/1;overflow:hidden empty
+.box x 0 0 200 60
+.box a 0 0 0 0
+<div class="x f" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden"></div></div>
+== row [width:30px] aspect-ratio:2/1;min-width:0;min-height:0
+.box x 0 0 30 15
+.box a 0 0 30 15
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0">xx xx</div></div>
+== row [width:30px] aspect-ratio:2/1;flex:1
+.box x 0 0 30 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;flex:1">xx xx</div></div>
+== row [width:30px] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 30 15
+.box a 0 0 30 15
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== row [width:30px] aspect-ratio:2/1;height:10px
+.box x 0 0 30 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;height:10px">xx xx</div></div>
+== row [width:30px] aspect-ratio:2/1;width:10px
+.box x 0 0 30 20
+.box a 0 0 10 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;width:10px">xx xx</div></div>
+== row [width:30px] aspect-ratio:2/1;overflow:hidden empty
+.box x 0 0 30 0
+.box a 0 0 0 0
+<div class="x f" style="width:30px"><div class=a style="aspect-ratio:2/1;overflow:hidden"></div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1 empty
+.box x 0 0 30 0
+.box a 0 0 0 0
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1"></div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1;flex:1
+.box x 0 0 30 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;flex:1">xx xx</div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 30 15
+.box a 0 0 30 15
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1;width:10px
+.box x 0 0 30 20
+.box a 0 0 10 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;width:10px">xx xx</div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1;overflow:hidden
+.box x 0 0 30 15
+.box a 0 0 30 15
+.text 0 0 20 10 | 0 10 20 10
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden">xx xx</div></div>
+== row [width:30px;align-items:start] aspect-ratio:2/1;overflow:hidden empty
+.box x 0 0 30 0
+.box a 0 0 0 0
+<div class="x f" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden"></div></div>
+== column [] aspect-ratio:2/1
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style=""><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== column [] aspect-ratio:2/1 empty
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x c" style=""><div class=a style="aspect-ratio:2/1"></div></div>
+== column [] aspect-ratio:2/1;flex:1
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style=""><div class=a style="aspect-ratio:2/1;flex:1">xx xx</div></div>
+== column [] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 200 100
+.box a 0 0 200 100
+<div class="x c" style=""><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== column [] aspect-ratio:2/1;height:10px empty
+.box x 0 0 200 10
+.box a 0 0 200 10
+<div class="x c" style=""><div class=a style="aspect-ratio:2/1;height:10px"></div></div>
+== column [align-items:start] aspect-ratio:2/1
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== column [align-items:start] aspect-ratio:2/1 empty
+.box x 0 0 200 0
+.box a 0 0 0 0
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:2/1"></div></div>
+== column [align-items:start] aspect-ratio:1/2
+.box x 0 0 200 100
+.box a 0 0 50 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:1/2">xx xx</div></div>
+== column [align-items:start] aspect-ratio:1/2 empty
+.box x 0 0 200 0
+.box a 0 0 0 0
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:1/2"></div></div>
+== column [align-items:start] aspect-ratio:2/1;min-width:0;min-height:0
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0">xx xx</div></div>
+== column [align-items:start] aspect-ratio:2/1;height:10px
+.box x 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:2/1;height:10px">xx xx</div></div>
+== column [align-items:start] aspect-ratio:2/1;width:10px
+.box x 0 0 200 20
+.box a 0 0 10 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x c" style="align-items:start"><div class=a style="aspect-ratio:2/1;width:10px">xx xx</div></div>
+== column [height:60px] aspect-ratio:2/1
+.box x 0 0 200 60
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="height:60px"><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== column [height:60px] aspect-ratio:2/1;min-width:0;min-height:0
+.box x 0 0 200 60
+.box a 0 0 200 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="height:60px"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0">xx xx</div></div>
+== column [height:60px] aspect-ratio:2/1;overflow:hidden
+.box x 0 0 200 60
+.box a 0 0 200 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="height:60px"><div class=a style="aspect-ratio:2/1;overflow:hidden">xx xx</div></div>
+== column [height:60px;align-items:start] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 200 60
+.box a 0 0 120 60
+<div class="x c" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== column [height:60px;align-items:start] aspect-ratio:2/1;width:10px empty
+.box x 0 0 200 60
+.box a 0 0 10 5
+<div class="x c" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;width:10px"></div></div>
+== column [height:60px;align-items:start] aspect-ratio:2/1;overflow:hidden
+.box x 0 0 200 60
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x c" style="height:60px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden">xx xx</div></div>
+== column [width:30px] aspect-ratio:1/2
+.box x 0 0 30 60
+.box a 0 0 30 60
+.text 0 0 20 10 | 0 10 20 10
+<div class="x c" style="width:30px"><div class=a style="aspect-ratio:1/2">xx xx</div></div>
+== column [width:30px] aspect-ratio:2/1;min-width:0;min-height:0 empty
+.box x 0 0 30 15
+.box a 0 0 30 15
+<div class="x c" style="width:30px"><div class=a style="aspect-ratio:2/1;min-width:0;min-height:0"></div></div>
+== column [width:30px] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 30 15
+.box a 0 0 30 15
+<div class="x c" style="width:30px"><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== column [width:30px] aspect-ratio:2/1;width:10px empty
+.box x 0 0 30 5
+.box a 0 0 10 5
+<div class="x c" style="width:30px"><div class=a style="aspect-ratio:2/1;width:10px"></div></div>
+== column [width:30px;align-items:start] aspect-ratio:2/1
+.box x 0 0 30 20
+.box a 0 0 40 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x c" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1">xx xx</div></div>
+== column [width:30px;align-items:start] aspect-ratio:2/1;flex:1 empty
+.box x 0 0 30 0
+.box a 0 0 0 0
+<div class="x c" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;flex:1"></div></div>
+== column [width:30px;align-items:start] aspect-ratio:2/1;overflow:hidden
+.box x 0 0 30 15
+.box a 0 0 30 15
+.text 0 0 20 10 | 0 10 20 10
+<div class="x c" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden">xx xx</div></div>
+== column [width:30px;align-items:start] aspect-ratio:2/1;overflow:hidden empty
+.box x 0 0 30 0
+.box a 0 0 0 0
+<div class="x c" style="width:30px;align-items:start"><div class=a style="aspect-ratio:2/1;overflow:hidden"></div></div>
+== one line beside two lines
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 20
+.box a 0 0 40 20
+.box c 40 0 50 10
+.text 0 0 40 10 | 0 10 40 10
+.text 40 0 50 10
+<div class="x f b"><div class=a style="width: 40px">xxxx xxxx</div><div class=c>label</div></div>
+== big label beside two lines
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 28
+.box a 0 8 40 20
+.box c 40 0 40 20
+.text 0 8 40 10 | 0 18 40 10
+.text 40 0 40 20
+<div class="x f b"><div class=a style="width: 40px">xxxx xxxx</div><div class=c style="font-size: 20px">la</div></div>
+== last baseline
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 20
+.box a 0 0 40 20
+.box c 40 10 50 10
+.text 0 0 40 10 | 0 10 40 10
+.text 40 10 50 10
+<div class="x f l"><div class=a style="width: 40px">xxxx xxxx</div><div class=c>label</div></div>
+== nested block with padding
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 36
+.box a 0 0 40 36
+.box c 40 8 50 10
+.text 3 8 30 10 | 3 18 30 10
+.text 40 8 50 10
+<div class="x f b"><div class=a style="width: 40px"><p style="margin: 5px 0; padding: 3px">xxx xxx</p></div><div class=c>label</div></div>
+== button like label
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 35
+.box a 0 5 40 30
+.box c 40 0 30 20
+.text 0 5 40 10 | 0 15 40 10 | 0 25 20 10
+.text 45 5 20 10
+<div class="x f b"><div class=a style="width: 40px">xxxx xxxx xx</div><span class=c style="padding: 4px; border: 1px solid">la</span></div>
+== inline flex item
+.css .b { align-items: baseline } .l { align-items: last baseline }
+.box x 0 0 200 30
+.box a 0 0 40 30
+.box c 40 0 10 10
+.text 0 0 40 10 | 0 10 40 10 | 0 20 20 10
+.text 40 0 10 10
+<div class="x f b"><div class=a style="width: 40px">xxxx xxxx xx</div><div class="c f"><i style="font-style: normal">l</i></div></div>

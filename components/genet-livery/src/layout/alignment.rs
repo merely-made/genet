@@ -1,17 +1,35 @@
+use std::hash::Hash;
+
 use buckram::{
-    ContentAlignment, ContentPosition, Direction, FlowAxes, OverflowAlignment, PhysicalSide,
-    SelfAlignment, SelfPosition,
+    BoxId, BoxOrigin, ContentAlignment, ContentPosition, Direction, DisplayInside, DisplayOutside,
+    FlowAxes, InternalTableRole, OverflowAlignment, PhysicalSide, SelfAlignment, SelfPosition,
+    TableCellAlignment,
 };
-use livery::values::{self as css, OverflowPosition, Size as CssSize};
-use taffy::style::{
-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignmentSafety,
+use layout_dom_api::LayoutDom;
+use livery::{
+    ComputedValues,
+    values::{self as css, Display, Float, OverflowPosition, Size as CssSize},
 };
+
+use super::controls::is_button;
+use crate::{StylePlane, box_tree::GeneratedBoxTree, table_wrapper::wrapped_table_grid};
 
 fn overflow(value: Option<OverflowPosition>) -> OverflowAlignment {
     match value {
         None => OverflowAlignment::Default,
         Some(OverflowPosition::Safe) => OverflowAlignment::Safe,
         Some(OverflowPosition::Unsafe) => OverflowAlignment::Unsafe,
+    }
+}
+
+pub(in crate::layout) fn cell_alignment(alignment: TableCellAlignment) -> ContentAlignment {
+    ContentAlignment {
+        position: match alignment {
+            TableCellAlignment::Baseline | TableCellAlignment::Top => ContentPosition::Start,
+            TableCellAlignment::Middle => ContentPosition::Center,
+            TableCellAlignment::Bottom => ContentPosition::End,
+        },
+        overflow: OverflowAlignment::Safe,
     }
 }
 
@@ -123,72 +141,83 @@ fn same_physical_axis(first: PhysicalSide, second: PhysicalSide) -> bool {
 pub(in crate::layout) fn suppresses_stretch(size: CssSize) -> bool {
     matches!(
         size,
-        CssSize::MinContent | CssSize::MaxContent | CssSize::FitContent(_)
+        CssSize::MinContent
+            | CssSize::MaxContent
+            | CssSize::FitContent
+            | CssSize::FitContentWithin(_)
     )
 }
 
-fn safety(value: Option<OverflowPosition>) -> AlignmentSafety {
-    match value {
-        None => AlignmentSafety::Default,
-        Some(OverflowPosition::Safe) => AlignmentSafety::Safe,
-        Some(OverflowPosition::Unsafe) => AlignmentSafety::Unsafe,
-    }
-}
-
-pub(in crate::layout) fn block_items(value: css::SelfAlignment) -> AlignItems {
-    let keyword = match value.position {
-        css::SelfPosition::Auto | css::SelfPosition::Normal => AlignItemsKeyword::Normal,
-        css::SelfPosition::Stretch => AlignItemsKeyword::Stretch,
-        css::SelfPosition::Baseline => AlignItemsKeyword::Baseline,
-        css::SelfPosition::Center | css::SelfPosition::AnchorCenter => AlignItemsKeyword::Center,
-        css::SelfPosition::Start
-        | css::SelfPosition::SelfStart
-        | css::SelfPosition::FlowStart
-        | css::SelfPosition::FlexStart
-        | css::SelfPosition::Left => AlignItemsKeyword::Start,
-        css::SelfPosition::End
-        | css::SelfPosition::SelfEnd
-        | css::SelfPosition::FlowEnd
-        | css::SelfPosition::FlexEnd
-        | css::SelfPosition::LastBaseline
-        | css::SelfPosition::Right => AlignItemsKeyword::End,
+pub(in crate::layout) fn justify_in_block<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    boxes: &GeneratedBoxTree<D::NodeId>,
+    box_id: BoxId,
+    computed: &mut ComputedValues,
+) -> SelfAlignment
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let is_grid = boxes[box_id].display.internal_table == Some(InternalTableRole::Grid);
+    let wrapper = boxes[box_id].parent().filter(|_| is_grid);
+    let css_box = &boxes[wrapper.unwrap_or(box_id)];
+    let node = if css_box.display.internal_table == Some(InternalTableRole::Wrapper) {
+        wrapped_table_grid(boxes, wrapper.unwrap_or(box_id)).map(|grid| boxes[grid].origin)
+    } else {
+        Some(css_box.origin)
     };
-    AlignItems {
-        keyword,
-        safety: safety(value.overflow),
-    }
-}
-
-pub(in crate::layout) fn block_self(value: css::SelfAlignment, size: CssSize) -> Option<AlignItems> {
-    match value {
-        css::SelfAlignment::AUTO => {
-            suppresses_stretch(size).then_some(AlignItems::START)
-        },
-        value => Some(block_items(value)),
-    }
-}
-
-pub(in crate::layout) fn block_content(value: css::ContentAlignment) -> AlignContent {
-    let keyword = match value.position {
-        css::ContentPosition::Normal => AlignContentKeyword::Normal,
-        css::ContentPosition::Stretch => AlignContentKeyword::Stretch,
-        css::ContentPosition::SpaceBetween => AlignContentKeyword::SpaceBetween,
-        css::ContentPosition::SpaceAround => AlignContentKeyword::SpaceAround,
-        css::ContentPosition::SpaceEvenly => AlignContentKeyword::SpaceEvenly,
-        css::ContentPosition::Center => AlignContentKeyword::Center,
-        css::ContentPosition::Start
-        | css::ContentPosition::FlowStart
-        | css::ContentPosition::FlexStart
-        | css::ContentPosition::Baseline
-        | css::ContentPosition::Left => AlignContentKeyword::Start,
-        css::ContentPosition::End
-        | css::ContentPosition::FlowEnd
-        | css::ContentPosition::FlexEnd
-        | css::ContentPosition::LastBaseline
-        | css::ContentPosition::Right => AlignContentKeyword::End,
+    let Some(BoxOrigin::Element(node)) = node else {
+        return SelfAlignment::default();
     };
-    AlignContent {
-        keyword,
-        safety: safety(value.overflow),
+    let in_blocks = css_box.parent().is_some_and(|parent| {
+        matches!(
+            boxes[parent].display.inside,
+            Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+        )
+    });
+    if !in_blocks
+        || css_box.display.outside != Some(DisplayOutside::Block)
+        || !css_box.positioning.is_in_flow()
+        || computed.float != Float::None
+    {
+        return SelfAlignment::default();
     }
+    let parent = std::iter::successors(layout_dom_api::flat_parent(dom, node), |parent| {
+        layout_dom_api::flat_parent(dom, *parent)
+    })
+    .find_map(|parent| {
+        styles
+            .get(parent)
+            .filter(|style| style.display != Display::Contents)
+    })
+    .filter(|style| style.display != Display::Inline);
+    let value = computed.used_justify_self(parent);
+    let flow = boxes.containing_flow(wrapper.unwrap_or(box_id));
+    if value.position == css::SelfPosition::Stretch {
+        let (size, margins) = if flow.is_horizontal() {
+            let margins = [computed.margin_left, computed.margin_right];
+            (&mut computed.width, margins)
+        } else {
+            let margins = [computed.margin_top, computed.margin_bottom];
+            (&mut computed.height, margins)
+        };
+        if *size == CssSize::Auto && !margins.contains(&css::Margin::Auto) {
+            *size = CssSize::Stretch;
+        }
+    }
+    if is_grid {
+        return SelfAlignment::default();
+    }
+    if is_button(dom, node) {
+        let size = if css_box.flow.is_horizontal() {
+            &mut computed.width
+        } else {
+            &mut computed.height
+        };
+        if *size == CssSize::Auto {
+            *size = CssSize::FitContent;
+        }
+    }
+    self_alignment(value, flow.inline_start(), flow, css_box.flow)
 }

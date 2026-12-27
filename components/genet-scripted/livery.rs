@@ -1220,26 +1220,18 @@ impl SelectionHandler for LiverySelection {
         let Some(range) = self.to_text_range(start, start_offset, end, end_offset) else {
             return Vec::new();
         };
-        let state = self.state.borrow();
-        let Some(selection) = state
-            .frame
-            .as_ref()
-            .and_then(|frame| frame.fragments.text_selection(range))
-        else {
-            return Vec::new();
+        let geometry = LiveryGeometry {
+            host: self.host.clone(),
+            state: self.state.clone(),
         };
-        selection
-            .rects
-            .into_iter()
-            .map(|rect| {
-                [
-                    rect.x - state.scroll.0,
-                    rect.y - state.scroll.1,
-                    rect.width,
-                    rect.height,
-                ]
-            })
-            .collect()
+        let rects = geometry.with_layout(|_, state| {
+            let (left, top) = state.scroll;
+            let frame = state.frame.as_ref()?;
+            let rects = frame.fragments.text_rects(range).into_iter();
+            let shown = rects.map(|rect| [rect.x - left, rect.y - top, rect.width, rect.height]);
+            Some(shown.collect())
+        });
+        rects.flatten().unwrap_or_default()
     }
 
     fn set_visual_selection(&self, range: Option<(u64, u32, u64, u32)>) {

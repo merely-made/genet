@@ -32,7 +32,6 @@ pub(in crate::layout) fn install<D: LayoutDom>(
     {
         tree.set_column_span_all(first);
     }
-    tree.set_column_line_reader(super::measured_column_lines);
     tree.set_block_columns(node, columns);
     if columns.direct_inline.is_none() {
         tree.promote_column_spanners(node, |source| {

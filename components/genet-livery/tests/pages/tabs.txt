@@ -1,0 +1,257 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px }
+== tab, white-space: pre
+.box x 0 0 200 10
+.text 0 0 10 10 | 80 0 10 10
+<div class="x" style="white-space: pre">a	b</div>
+== tab, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.text 0 0 10 10 | 30 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">a	b</div>
+== tab, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.text 0 0 10 10 | 25 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">a	b</div>
+== tab, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="x" style="white-space: pre; tab-size: 0">a	b</div>
+== tab, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.text 0 0 10 10 | 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">a	b</div>
+== tab, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.text 0 0 12 10 | 96 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">a	b</div>
+== tab, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.text 7 0 10 10 | 80 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">a	b</div>
+== tab, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.text 7 0 10 10 | 87 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">a	b</div>
+== tab at the start, white-space: pre
+.box x 0 0 200 10
+.text 80 0 10 10
+<div class="x" style="white-space: pre">	a</div>
+== tab at the start, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.text 30 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">	a</div>
+== tab at the start, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.text 25 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">	a</div>
+== tab at the start, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.text 0 0 10 10
+<div class="x" style="white-space: pre; tab-size: 0">	a</div>
+== tab at the start, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.text 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">	a</div>
+== tab at the start, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.text 96 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">	a</div>
+== tab at the start, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.text 80 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">	a</div>
+== tab at the start, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.text 87 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">	a</div>
+== two tabs, white-space: pre
+.box x 0 0 200 10
+.text 0 0 10 10 | 160 0 10 10
+<div class="x" style="white-space: pre">a		b</div>
+== two tabs, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.text 0 0 10 10 | 60 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">a		b</div>
+== two tabs, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.text 0 0 10 10 | 50 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">a		b</div>
+== two tabs, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="x" style="white-space: pre; tab-size: 0">a		b</div>
+== two tabs, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.text 0 0 10 10 | 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">a		b</div>
+== two tabs, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.text 0 0 12 10 | 192 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">a		b</div>
+== two tabs, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.text 7 0 10 10 | 160 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">a		b</div>
+== two tabs, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.text 7 0 10 10 | 167 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">a		b</div>
+== tab close to its stop, white-space: pre
+.box x 0 0 200 10
+.text 0 0 70 10 | 80 0 10 10
+<div class="x" style="white-space: pre">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.text 0 0 70 10 | 90 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.text 0 0 70 10 | 75 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.text 0 0 80 10
+<div class="x" style="white-space: pre; tab-size: 0">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.text 0 0 70 10 | 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.text 0 0 84 10 | 96 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.text 7 0 70 10 | 160 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">aaaaaaa	b</div>
+== tab close to its stop, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.text 7 0 70 10 | 87 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">aaaaaaa	b</div>
+== tab at its stop, white-space: pre
+.box x 0 0 200 10
+.text 0 0 80 10 | 160 0 10 10
+<div class="x" style="white-space: pre">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.text 0 0 80 10 | 90 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.text 0 0 80 10 | 100 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.text 0 0 90 10
+<div class="x" style="white-space: pre; tab-size: 0">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.text 0 0 80 10 | 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.text 0 0 96 10 | 192 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.text 7 0 80 10 | 160 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">aaaaaaaa	b</div>
+== tab at its stop, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.text 7 0 80 10 | 167 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">aaaaaaaa	b</div>
+== tab after a box, white-space: pre
+.box x 0 0 200 10
+.box b 0 8 13 0
+.text 80 0 10 10
+<div class="x" style="white-space: pre"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.box b 0 8 13 0
+.text 30 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.box b 0 8 13 0
+.text 25 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.box b 0 8 13 0
+.text 13 0 10 10
+<div class="x" style="white-space: pre; tab-size: 0"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.box b 0 8 13 0
+.text 0 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.box b 0 8 13 0
+.text 96 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.box b 7 8 13 0
+.text 80 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab after a box, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.box b 7 8 13 0
+.text 87 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px"><span class="b" style="display: inline-block; width: 13px"></span>	b</div>
+== tab in a smaller span, white-space: pre
+.box x 0 0 200 10
+.box b 10 4 75 5
+.text 0 0 10 10
+.text 80 4 5 5
+.text 85 0 10 10
+<div class="x" style="white-space: pre">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; tab-size: 3
+.box x 0 0 200 10
+.box b 10 4 25 5
+.text 0 0 10 10
+.text 30 4 5 5
+.text 35 0 10 10
+<div class="x" style="white-space: pre; tab-size: 3">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; tab-size: 25px
+.box x 0 0 200 10
+.box b 10 4 20 5
+.text 0 0 10 10
+.text 25 4 5 5
+.text 30 0 10 10
+<div class="x" style="white-space: pre; tab-size: 25px">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; tab-size: 0
+.box x 0 0 200 10
+.box b 10 4 5 5
+.text 0 0 10 10
+.text 10 4 5 5
+.text 15 0 10 10
+<div class="x" style="white-space: pre; tab-size: 0">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre-wrap; width: 60px
+.box x 0 0 60 20
+.box b 0 4 80 15
+.text 0 0 10 10
+.text 0 14 5 5
+.text 5 10 10 10
+<div class="x" style="white-space: pre-wrap; width: 60px">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; letter-spacing: 2px
+.box x 0 0 200 10
+.box b 12 4 91 5
+.text 0 0 12 10
+.text 96 4 7 5
+.text 103 0 12 10
+<div class="x" style="white-space: pre; letter-spacing: 2px">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; text-indent: 7px
+.box x 0 0 200 10
+.box b 17 4 68 5
+.text 7 0 10 10
+.text 80 4 5 5
+.text 85 0 10 10
+<div class="x" style="white-space: pre; text-indent: 7px">a<span class="b" style="font-size: 5px">	b</span>c</div>
+== tab in a smaller span, white-space: pre; padding-left: 7px
+.box x 0 0 200 10
+.box b 17 4 75 5
+.text 7 0 10 10
+.text 87 4 5 5
+.text 92 0 10 10
+<div class="x" style="white-space: pre; padding-left: 7px">a<span class="b" style="font-size: 5px">	b</span>c</div>

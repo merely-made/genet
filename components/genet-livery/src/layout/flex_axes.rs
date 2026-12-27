@@ -10,7 +10,6 @@ use taffy::style::{
 
 use super::ComputedValues;
 use super::alignment::{subject_side_on_axis, suppresses_stretch};
-use crate::box_tree::flow_axes;
 
 #[derive(Clone, Copy)]
 pub(in crate::layout) struct FlexAxes {
@@ -61,12 +60,8 @@ impl FlexAxes {
         }
     }
 
-    pub fn of(container: &ComputedValues) -> Self {
-        Self::new(
-            flow_axes(container),
-            container.flex_direction,
-            container.flex_wrap,
-        )
+    pub fn of(container: &ComputedValues, flow: FlowAxes) -> Self {
+        Self::new(flow, container.flex_direction, container.flex_wrap)
     }
 
     fn is_column(self) -> bool {
@@ -249,9 +244,7 @@ impl FlexAxes {
             },
             SelfPosition::Baseline => (AlignItemsKeyword::Baseline, false),
             SelfPosition::LastBaseline => (own_edge(false), true),
-            SelfPosition::Center | SelfPosition::AnchorCenter => {
-                (AlignItemsKeyword::Center, false)
-            },
+            SelfPosition::Center | SelfPosition::AnchorCenter => (AlignItemsKeyword::Center, false),
             SelfPosition::Start | SelfPosition::Left => (edge(axis.start), false),
             SelfPosition::End | SelfPosition::Right => (edge(axis.end), false),
             SelfPosition::SelfStart => (own_edge(true), false),
@@ -268,10 +261,9 @@ impl FlexAxes {
 
 pub(in crate::layout) fn map_flex_child_self_alignment(
     style: &mut Style,
-    parent: &ComputedValues,
-    subject_flow: FlowAxes,
-    subject: &ComputedValues,
+    (parent, parent_flow): (&ComputedValues, FlowAxes),
+    (subject, subject_flow): (&ComputedValues, FlowAxes),
 ) {
     debug_assert_eq!(parent.display, Display::Flex);
-    style.align_self = FlexAxes::of(parent).align_self(parent, subject, subject_flow);
+    style.align_self = FlexAxes::of(parent, parent_flow).align_self(parent, subject, subject_flow);
 }

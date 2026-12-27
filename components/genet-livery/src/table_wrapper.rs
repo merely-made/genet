@@ -1,7 +1,12 @@
+use std::hash::Hash;
+
+use buckram::{BoxId, BoxOrigin, CssBoxTree, InternalTableRole};
 use livery::{
     ComputedValues, PropertyId,
     values::{Display as CssDisplay, Length, LengthPercentage, Size},
 };
+
+use crate::StylePlane;
 
 const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::Position,
@@ -16,6 +21,7 @@ const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::Left,
     PropertyId::OverflowX,
     PropertyId::OverflowY,
+    PropertyId::Contain,
     PropertyId::Opacity,
     PropertyId::Transform,
     PropertyId::TransformBox,
@@ -27,6 +33,40 @@ const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::Perspective,
     PropertyId::PerspectiveOrigin,
 ];
+
+pub(crate) fn wrapped_table_grid<Id>(boxes: &CssBoxTree<Id>, wrapper: BoxId) -> Option<BoxId> {
+    boxes[wrapper]
+        .children()
+        .iter()
+        .copied()
+        .find(|child| boxes[*child].display.internal_table == Some(InternalTableRole::Grid))
+}
+
+pub(crate) fn wrapped_table_style<Id>(
+    boxes: &CssBoxTree<Id>,
+    styles: &StylePlane<Id>,
+    wrapper: BoxId,
+    inherited: Option<&ComputedValues>,
+) -> Option<ComputedValues>
+where
+    Id: Copy + Eq + Hash,
+{
+    let grid = wrapped_table_grid(boxes, wrapper)?;
+    let initial = || styles.initial_style();
+    Some(match boxes[grid].origin {
+        BoxOrigin::Element(table) => styles.get(table).cloned().unwrap_or_else(initial),
+        _ => anonymous_table_style(inherited, initial),
+    })
+}
+
+pub(crate) fn anonymous_table_style(
+    inherited: Option<&ComputedValues>,
+    initial: impl FnOnce() -> ComputedValues,
+) -> ComputedValues {
+    let mut style = inherited.map_or_else(initial, ComputedValues::for_child);
+    style.display = CssDisplay::Table;
+    style
+}
 
 pub(crate) fn wrapper_style(table: &ComputedValues) -> ComputedValues {
     let mut style = ComputedValues::for_child(table);

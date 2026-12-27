@@ -1,0 +1,636 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .a { height: 80px } .k { height: 50% } .l { min-height: 50% } .t { height: 60px } .w { width: 30px }
+== block, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== flex, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== flex column, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== grid, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== flex item, min-height min-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== column item, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== grid item, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== positioned, min-height min-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: min-content"><div class="k w"></div></div></div>
+== block, min-height min-content, tall
+.box j 0 0 800 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style=""><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, min-height min-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, min-height min-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== flex, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== flex column, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== grid, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== flex item, min-height max-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== column item, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== grid item, min-height max-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== positioned, min-height max-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: max-content"><div class="k w"></div></div></div>
+== block, min-height max-content, tall
+.box j 0 0 800 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style=""><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, min-height max-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, min-height max-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, min-height max-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, min-height max-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== flex, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== flex column, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== grid, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== flex item, min-height fit-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== column item, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== grid item, min-height fit-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== positioned, min-height fit-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: fit-content"><div class="k w"></div></div></div>
+== block, min-height fit-content, tall
+.box j 0 0 800 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style=""><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, min-height fit-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: fit-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, min-height fit-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, min-height fit-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: fit-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, min-height fit-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: fit-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, max-height min-content, small
+.box j 0 0 800 20
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div></div></div>
+== column item, max-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div></div></div>
+== positioned, max-height min-content, small
+.box j 0 0 30 20
+.box k 0 0 30 20
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; max-height: min-content"><div class="k w"></div></div></div>
+== block, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style=""><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t 30 0 30 60
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex column, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 10
+.box t 0 10 30 30
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, max-height min-content, tall
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid item, max-height min-content, tall
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, max-height min-content, tall
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; max-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, max-height max-content, small
+.box j 0 0 800 50
+.box k 0 0 30 50
+.box t none
+<div class=a style=""><div class=j style="height: 100px; max-height: max-content"><div class="k w"></div></div></div>
+== column item, max-height max-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 100px; max-height: max-content"><div class="k w"></div></div></div>
+== positioned, max-height max-content, small
+.box j 0 0 30 50
+.box k 0 0 30 50
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 100px; max-height: max-content"><div class="k w"></div></div></div>
+== block, max-height max-content, tall
+.box j 0 0 800 100
+.box k 0 0 30 50
+.box t 0 50 30 60
+<div class=a style=""><div class=j style="height: 100px; max-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, max-height max-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 100px; max-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, max-height max-content, tall
+.box j 0 0 30 100
+.box k 0 0 30 50
+.box t 0 50 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 100px; max-height: max-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== flex, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== flex column, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== grid, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== flex item, a height in percent, min-height min-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== column item, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== grid item, a height in percent, min-height min-content, small
+.box j 0 0 800 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== positioned, a height in percent, min-height min-content, small
+.box j 0 0 30 40
+.box k 0 0 30 20
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 50%; min-height: min-content"><div class="k w"></div></div></div>
+== block, a height in percent, min-height min-content, tall
+.box j 0 0 800 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style=""><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, a height in percent, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 50%; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, a height in percent, min-height min-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, a height in percent, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 50%; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, a height in percent, min-height min-content, tall
+.box j 0 0 30 80
+.box k 0 0 30 20
+.box t 0 20 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 50%; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style=""><div class=j style="height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== flex, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== flex column, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== grid, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== flex item, min-height min-content and max-height 30, small
+.box j 0 0 30 30
+.box k 0 0 30 15
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== column item, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== grid item, min-height min-content and max-height 30, small
+.box j 0 0 800 30
+.box k 0 0 30 15
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== positioned, min-height min-content and max-height 30, small
+.box j 0 0 30 30
+.box k 0 0 30 15
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div></div></div>
+== block, min-height min-content and max-height 30, tall
+.box j 0 0 800 75
+.box k 0 0 30 15
+.box t 0 15 30 60
+<div class=a style=""><div class=j style="height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, min-height min-content and max-height 30, tall
+.box j 0 0 30 75
+.box k 0 0 30 15
+.box t 0 15 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; min-height: min-content; max-height: 30px"><div class="k w"></div><div class="t w"></div></div></div>
+== block, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style=""><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== flex, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== flex column, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== grid, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== flex item, max-height max-content and min-height 50, small
+.box j 0 0 30 50
+.box k 0 0 30 25
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== column item, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== grid item, max-height max-content and min-height 50, small
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== positioned, max-height max-content and min-height 50, small
+.box j 0 0 30 50
+.box k 0 0 30 25
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div></div></div>
+== block, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t 0 25 30 60
+<div class=a style=""><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== flex, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t 30 0 30 60
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== flex column, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 14.703
+.box t 0 14.703 30 35.297
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, max-height max-content and min-height 50, tall
+.box j 0 0 30 50
+.box k 0 0 30 25
+.box t 0 25 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t 0 25 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== grid item, max-height max-content and min-height 50, tall
+.box j 0 0 800 50
+.box k 0 0 30 25
+.box t 0 25 30 60
+<div class=a style="display: grid; align-items: start"><div class=j style="height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, max-height max-content and min-height 50, tall
+.box j 0 0 30 50
+.box k 0 0 30 25
+.box t 0 25 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: 40px; max-height: max-content; min-height: 50px"><div class="k w"></div><div class="t w"></div></div></div>
+== block, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="height: min-content"><div class="k w"></div></div></div>
+== flex, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: min-content"><div class="k w"></div></div></div>
+== flex column, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: min-content"><div class="k w"></div></div></div>
+== grid, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: min-content"><div class="k w"></div></div></div>
+== flex item, height min-content, small
+.box j 0 0 30 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: min-content"><div class="k w"></div></div></div>
+== column item, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: min-content"><div class="k w"></div></div></div>
+== grid item, height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="height: min-content"><div class="k w"></div></div></div>
+== positioned, height min-content, small
+.box j 0 0 30 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; height: min-content"><div class="k w"></div></div></div>
+== block, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 30 0 30 60
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex column, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, height min-content, tall
+.box j 0 0 30 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid item, height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="display: grid; align-items: start"><div class=j style="height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, height min-content, tall
+.box j 0 0 30 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== block, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="min-height: min-content"><div class="k w"></div></div></div>
+== flex, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; min-height: min-content"><div class="k w"></div></div></div>
+== flex column, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; min-height: min-content"><div class="k w"></div></div></div>
+== grid, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style=""><div class=j style="display: grid; justify-items: start; min-height: min-content"><div class="k w"></div></div></div>
+== flex item, height auto, min-height min-content, small
+.box j 0 0 30 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="min-height: min-content"><div class="k w"></div></div></div>
+== column item, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: flex; flex-direction: column"><div class=j style="min-height: min-content"><div class="k w"></div></div></div>
+== grid item, height auto, min-height min-content, small
+.box j 0 0 800 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="display: grid; align-items: start"><div class=j style="min-height: min-content"><div class="k w"></div></div></div>
+== positioned, height auto, min-height min-content, small
+.box j 0 0 30 0
+.box k 0 0 30 0
+.box t none
+<div class=a style="position: relative"><div class=j style="position: absolute; min-height: min-content"><div class="k w"></div></div></div>
+== block, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 30 0 30 60
+<div class=a style=""><div class=j style="display: flex; align-items: flex-start; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex column, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: flex; flex-direction: column; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style=""><div class=j style="display: grid; justify-items: start; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== flex item, height auto, min-height min-content, tall
+.box j 0 0 30 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="display: flex; align-items: flex-start"><div class=j style="min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== column item, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 30
+.box t 0 30 30 60
+<div class=a style="display: flex; flex-direction: column"><div class=j style="min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== grid item, height auto, min-height min-content, tall
+.box j 0 0 800 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="display: grid; align-items: start"><div class=j style="min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>
+== positioned, height auto, min-height min-content, tall
+.box j 0 0 30 60
+.box k 0 0 30 0
+.box t 0 0 30 60
+<div class=a style="position: relative"><div class=j style="position: absolute; min-height: min-content"><div class="k w"></div><div class="t w"></div></div></div>

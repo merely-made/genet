@@ -1,0 +1,707 @@
+css: caption { text-align: left } td { vertical-align: top } html, body { margin: 0 } html { scrollbar-width: none } body { font: 10px/1 a } b { font: inherit } .p { width: 200px } .h { height: 80px } .v { writing-mode: vertical-rl; width: 80px; height: 200px } .f { float: left; width: 50px; height: 15px }
+== justify auto, rtl container
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: auto">aa bb</div></div>
+== justify end
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="justify-self: end">aa bb</div></div>
+== justify end, rtl container
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: end">aa bb</div></div>
+== justify self-start
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: self-start">aa bb</div></div>
+== justify flex-start, rtl container
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: flex-start">aa bb</div></div>
+== justify flex-end
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="justify-self: flex-end">aa bb</div></div>
+== justify flex-end, rtl container
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: flex-end">aa bb</div></div>
+== justify stretch
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: stretch">aa bb</div></div>
+== justify safe center
+.box p 0 0 200 10
+.box x 75 0 50 10
+.text 75 0 20 10 | 105 0 20 10
+<div class=p><div class=x style="justify-self: safe center">aa bb</div></div>
+== justify safe center, rtl container
+.box p 0 0 200 10
+.box x 75 0 50 10
+.text 75 0 20 10 | 105 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: safe center">aa bb</div></div>
+== justify start, auto left
+.box p 0 0 200 10
+.box x 140 0 60 10
+.text 140 0 20 10 | 170 0 20 10
+<div class=p><div class=x style="justify-self: start; width: 60px; margin-left: auto">aa bb</div></div>
+== justify start, flow root
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="display: flow-root; justify-self: start">aa bb</div></div>
+== justify start, long block beside a float
+.box p 0 0 200 20
+.box f 0 0 50 15
+.box x 0 0 200 20
+.text 50 0 40 10 | 100 0 40 10 | 150 0 40 10 | 50 10 40 10 | 100 10 40 10
+<div class=p><div class=f></div><div class=x style="justify-self: start">aaaa bbbb cccc dddd eeee</div></div>
+== justify start, float
+.box p 0 0 200 0
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="float: left; justify-self: start">aa bb</div></div>
+== justify start, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 0 0 70 10
+.box f 0 0 50 15
+.text 50 0 20 10
+<div class=p><div class=x style="justify-self: start">aa<div class=f></div></div></div>
+== justify start, percentage inside
+.box p 0 0 200 20
+.box x 0 0 50 20
+.box y 0 10 25 10
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 10 10
+<div class=p><div class=x style="justify-self: start">aa bb<div class=y style="width: 50%">c</div></div></div>
+== items start
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p style="justify-items: start"><div class=x>aa bb</div></div>
+== items start, text beside a block
+.box p 0 0 200 20
+.box x 0 10 20 10
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 20 10
+<div class=p style="justify-items: start">aa bb<div class=x>bb</div></div>
+== items start, legacy alignment
+.box p 0 0 200 10
+.box x 0 0 60 10
+.text 20 0 20 10
+<div class=p align=center style="justify-items: start"><div class=x style="width: 60px">bb</div></div>
+== items start, root
+.css body { justify-items: start; width: 300px }
+.box body 0 0 300 10
+.box x 0 0 70 10
+.text 0 0 20 10
+<div class=x style="width: 70px">bb</div>
+== justify end, canvas with a height
+.box p 0 0 200 40
+.box x 120 0 80 40
+<div class=p><canvas class=x width=40 height=20 style="display: block; height: 40px; justify-self: end"></canvas></div>
+== justify end, flex
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="display: flex; justify-self: end">aa bb</div></div>
+== justify end, grid
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="display: grid; justify-self: end">aa bb</div></div>
+== justify end, flow root beside a float, margins
+.differs the margins of a flow root beside a float count, Chromium leaves them out
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 120 0 50 10
+.text 120 0 20 10 | 150 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; margin: 0 10px 0 20px; justify-self: end">aa bb</div></div>
+== justify end, block beside a float
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=f></div><div class=x style="justify-self: end">aa bb</div></div>
+== justify end, long block beside a float
+.box p 0 0 200 20
+.box f 0 0 50 15
+.box x 0 0 200 20
+.text 50 0 40 10 | 100 0 40 10 | 150 0 40 10 | 50 10 40 10 | 100 10 40 10
+<div class=p><div class=f></div><div class=x style="justify-self: end">aaaa bbbb cccc dddd eeee</div></div>
+== justify end, float
+.box p 0 0 200 0
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="float: left; justify-self: end">aa bb</div></div>
+== justify end, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 130 0 70 10
+.box f 130 0 50 15
+.text 180 0 20 10
+<div class=p><div class=x style="justify-self: end">aa<div class=f></div></div></div>
+== justify center, rtl item
+.box p 0 0 200 10
+.box x 75 0 50 10
+.text 75 0 20 10 | 105 0 20 10
+<div class=p><div class=x style="justify-self: center; direction: rtl">aa bb</div></div>
+== justify center, margins
+.box p 0 3 200 10
+.box x 75 3 54 10
+.text 77 3 20 10 | 107 3 20 10
+<div class=p><div class=x style="justify-self: center; margin: 3px 7px 5px 11px; padding: 0 2px">aa bb</div></div>
+== justify center, wide, rtl container
+.box p 0 0 200 10
+.box x -30 0 260 10
+.text 180 0 20 10 | 210 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: center; width: 260px">aa bb</div></div>
+== justify center, flow root beside a float, margins
+.differs the margins of a flow root beside a float count, Chromium leaves them out
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 85 0 50 10
+.text 85 0 20 10 | 115 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; margin: 0 10px 0 20px; justify-self: center">aa bb</div></div>
+== justify center, vertical container
+.box p 0 0 80 200
+.box x 70 75 10 50
+.text 70 75 10 10 | 70 85 10 10 | 70 105 10 10 | 70 115 10 10
+<div class="p v"><div class=x style="justify-self: center">aa bb</div></div>
+== justify center, vertical item
+.box p 0 0 200 50
+.box x 95 0 10 50
+.text 95 0 10 10 | 95 10 10 10 | 95 30 10 10 | 95 40 10 10
+<div class=p><div class=x style="writing-mode: vertical-rl; justify-self: center">aa bb</div></div>
+== justify center, float
+.box p 0 0 200 0
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="float: left; justify-self: center">aa bb</div></div>
+== justify center, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 65 0 70 10
+.box f 65 0 50 15
+.text 115 0 20 10
+<div class=p><div class=x style="justify-self: center">aa<div class=f></div></div></div>
+== items center
+.box p 0 0 200 10
+.box x 75 0 50 10
+.text 75 0 20 10 | 105 0 20 10
+<div class=p style="justify-items: center"><div class=x>aa bb</div></div>
+== justify self-start, wide
+.box p 0 0 200 10
+.box x 0 0 260 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: self-start; width: 260px">aa bb</div></div>
+== justify self-start, min width
+.box p 0 0 200 10
+.box x 0 0 90 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: self-start; min-width: 90px">aa bb</div></div>
+== justify self-start, flow root beside a float, margins
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 50 0 50 10
+.text 50 0 20 10 | 80 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; margin: 0 10px 0 20px; justify-self: self-start">aa bb</div></div>
+== justify self-start, long block beside a float
+.box p 0 0 200 20
+.box f 0 0 50 15
+.box x 0 0 200 20
+.text 50 0 40 10 | 100 0 40 10 | 150 0 40 10 | 50 10 40 10 | 100 10 40 10
+<div class=p><div class=f></div><div class=x style="justify-self: self-start">aaaa bbbb cccc dddd eeee</div></div>
+== justify self-start, list item
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="display: list-item; list-style: none; justify-self: self-start">aa bb</div></div>
+== justify self-start, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 0 0 70 10
+.box f 0 0 50 15
+.text 50 0 20 10
+<div class=p><div class=x style="justify-self: self-start">aa<div class=f></div></div></div>
+== items self-start, item normal
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p style="justify-items: self-start"><div class=x style="justify-self: normal">aa bb</div></div>
+== justify self-end, rtl item
+.box p 0 0 200 10
+.box x 0 0 50 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: self-end; direction: rtl">aa bb</div></div>
+== justify self-end, table
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><table class=x cellspacing=0 cellpadding=0 style="justify-self: self-end"><tr><td>aa bb</td></tr></table></div>
+== justify self-end, flow root beside a float, margins
+.differs the margins of a flow root beside a float count, Chromium leaves them out
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 120 0 50 10
+.text 120 0 20 10 | 150 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; margin: 0 10px 0 20px; justify-self: self-end">aa bb</div></div>
+== justify self-end, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 130 0 70 10
+.box f 130 0 50 15
+.text 180 0 20 10
+<div class=p><div class=x style="justify-self: self-end">aa<div class=f></div></div></div>
+== items self-end, item normal
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p style="justify-items: self-end"><div class=x style="justify-self: normal">aa bb</div></div>
+== justify stretch, rtl item
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="justify-self: stretch; direction: rtl">aa bb</div></div>
+== justify stretch, width
+.box p 0 0 200 10
+.box x 0 0 60 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: stretch; width: 60px">aa bb</div></div>
+== justify stretch, auto margins
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: stretch; margin: 0 auto">aa bb</div></div>
+== justify stretch, wide, rtl container
+.box p 0 0 200 10
+.box x -60 0 260 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p style="direction: rtl"><div class=x style="justify-self: stretch; width: 260px">aa bb</div></div>
+== justify stretch, min width
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: stretch; min-width: 90px">aa bb</div></div>
+== justify stretch, flow root beside a float
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 50 0 150 10
+.text 50 0 20 10 | 80 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; justify-self: stretch">aa bb</div></div>
+== justify stretch, vertical container
+.box p 0 0 80 200
+.box x 70 0 10 200
+.text 70 0 10 10 | 70 10 10 10 | 70 30 10 10 | 70 40 10 10
+<div class="p v"><div class=x style="justify-self: stretch">aa bb</div></div>
+== justify stretch, list item
+.box p 0 0 200 10
+.box x 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="display: list-item; list-style: none; justify-self: stretch">aa bb</div></div>
+== justify stretch, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 0 0 200 10
+.box f 0 0 50 15
+.text 50 0 20 10
+<div class=p><div class=x style="justify-self: stretch">aa<div class=f></div></div></div>
+== items stretch, text beside a block
+.box p 0 0 200 20
+.box x 0 10 200 10
+.text 0 0 20 10 | 30 0 20 10
+.text 0 10 20 10
+<div class=p style="justify-items: stretch">aa bb<div class=x>bb</div></div>
+== items stretch, legacy alignment
+.box p 0 0 200 10
+.box x 0 0 60 10
+.text 20 0 20 10
+<div class=p align=center style="justify-items: stretch"><div class=x style="width: 60px">bb</div></div>
+== justify safe end, auto left
+.box p 0 0 200 10
+.box x 140 0 60 10
+.text 140 0 20 10 | 170 0 20 10
+<div class=p><div class=x style="justify-self: safe end; width: 60px; margin-left: auto">aa bb</div></div>
+== justify safe end, wide
+.box p 0 0 200 10
+.box x 0 0 260 10
+.text 0 0 20 10 | 30 0 20 10
+<div class=p><div class=x style="justify-self: safe end; width: 260px">aa bb</div></div>
+== justify safe end, flow root
+.box p 0 0 200 10
+.box x 150 0 50 10
+.text 150 0 20 10 | 180 0 20 10
+<div class=p><div class=x style="display: flow-root; justify-self: safe end">aa bb</div></div>
+== justify safe end, flow root beside a float, margins
+.differs the margins of a flow root beside a float count, Chromium leaves them out
+.box p 0 0 200 10
+.box f 0 0 50 15
+.box x 120 0 50 10
+.text 120 0 20 10 | 150 0 20 10
+<div class=p><div class=f></div><div class=x style="display: flow-root; margin: 0 10px 0 20px; justify-self: safe end">aa bb</div></div>
+== justify safe end, long block beside a float
+.box p 0 0 200 20
+.box f 0 0 50 15
+.box x 0 0 200 20
+.text 50 0 40 10 | 100 0 40 10 | 150 0 40 10 | 50 10 40 10 | 100 10 40 10
+<div class=p><div class=f></div><div class=x style="justify-self: safe end">aaaa bbbb cccc dddd eeee</div></div>
+== justify safe end, vertical container
+.box p 0 0 80 200
+.box x 70 150 10 50
+.text 70 150 10 10 | 70 160 10 10 | 70 180 10 10 | 70 190 10 10
+<div class="p v"><div class=x style="justify-self: safe end">aa bb</div></div>
+== justify safe end, float inside
+.differs a positioned box or a float in the middle of a line
+.box p 0 0 200 10
+.box x 130 0 70 10
+.box f 130 0 50 15
+.text 180 0 20 10
+<div class=p><div class=x style="justify-self: safe end">aa<div class=f></div></div></div>
+== justify safe end, percentage inside
+.box p 0 0 200 20
+.box x 150 0 50 20
+.box y 150 10 25 10
+.text 150 0 20 10 | 180 0 20 10
+.text 150 10 10 10
+<div class=p><div class=x style="justify-self: safe end">aa bb<div class=y style="width: 50%">c</div></div></div>
+== items safe end, block in inline
+.box p 0 0 200 20
+.box x 0 10 200 10
+.text 0 0 20 10
+.text 0 10 20 10
+<div class=p style="justify-items: safe end"><span>aa<div class=x>bb</div></span></div>
+== align start, text
+.box x 0 0 200 80
+.text 0 0 20 10 | 30 0 20 10
+<div class="p h x" style="align-content: start">aa bb</div>
+== align end
+.box p 0 0 200 80
+.box x 0 70 200 10
+.text 0 70 20 10
+<div class="p h" style="align-content: end"><div class=x>aa</div></div>
+== align center, text
+.box x 0 0 200 80
+.text 0 35 20 10 | 30 35 20 10
+<div class="p h x" style="align-content: center">aa bb</div>
+== align center, overflow
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; align-content: center"><div class=x style="height: 50px">aa</div></div>
+== align baseline
+.box p 0 0 200 80
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p h" style="align-content: baseline"><div class=x>aa</div></div>
+== align baseline, overflow
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; align-content: baseline"><div class=x style="height: 50px">aa</div></div>
+== align stretch, text
+.box x 0 0 200 80
+.text 0 0 20 10 | 30 0 20 10
+<div class="p h x" style="align-content: stretch">aa bb</div>
+== align space-evenly, text
+.box x 0 0 200 80
+.text 0 35 20 10 | 30 35 20 10
+<div class="p h x" style="align-content: space-evenly">aa bb</div>
+== align normal, only floats
+.box p 0 0 200 80
+.box f 0 0 50 15
+<div class="p h" style="align-content: normal"><div class=f></div></div>
+== align normal, greatest height
+.box p 0 0 200 30
+.box x 0 0 200 60
+.text 0 0 20 10
+<div class="p" style="max-height: 30px; align-content: normal"><div class=x style="height: 60px">aa</div></div>
+== align normal, no height
+.box p 0 5 200 10
+.box x 0 5 200 10
+.text 0 5 20 10
+<div class="p" style="align-content: normal"><div class=x style="margin: 5px 0">aa</div></div>
+== align normal, scrolls
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: auto; scrollbar-width: none; align-content: normal"><div class=x style="height: 50px">aa</div></div>
+== align normal, hidden
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: hidden; align-content: normal"><div class=x style="height: 50px">aa</div></div>
+== align normal, positioned inside
+.box p 0 0 200 80
+.box x 0 0 200 20
+.box y 0 20 20 10
+.text 0 20 20 10
+<div class="p h" style="position: relative; align-content: normal"><div class=x style="height: 20px"></div><div class=y style="position: absolute">bb</div></div>
+== align normal, beside a float
+.box f 0 0 50 15
+.box p 0 0 200 80
+.box x 0 0 200 10
+.text 50 0 20 10
+<div class=f></div><div class="p h" style="align-content: normal"><div class=x>aa</div></div>
+== align normal, columns
+.box p 0 0 200 80
+.box x 0 0 100 30
+.box y 100 0 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: normal"><div class=x style="height: 30px"></div><div class=y style="height: 30px"></div></div>
+== align normal, one column
+.box p 0 0 200 80
+.box x 0 0 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: normal"><div class=x style="height: 30px; break-inside: avoid"></div></div>
+== align start, only floats
+.box p 0 0 200 80
+.box f 0 0 50 15
+<div class="p h" style="align-content: start"><div class=f></div></div>
+== align start, least height
+.box p 0 0 200 90
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p" style="min-height: 90px; align-content: start"><div class=x>aa</div></div>
+== align start, scrolls
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: auto; scrollbar-width: none; align-content: start"><div class=x style="height: 50px">aa</div></div>
+== align start, hidden
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: hidden; align-content: start"><div class=x style="height: 50px">aa</div></div>
+== align start, clip
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: clip; align-content: start"><div class=x style="height: 50px">aa</div></div>
+== align start, positioned
+.box p 0 0 200 80
+.box x 0 0 200 10
+.text 0 0 20 10
+<div class="p h" style="position: absolute; align-content: start"><div class=x>aa</div></div>
+== align start, only positioned inside
+.box p 0 0 200 80
+.box y 0 0 20 10
+.text 0 0 20 10
+<div class="p h" style="position: relative; align-content: start"><div class=y style="position: absolute">bb</div></div>
+== align start, cell with a vertical-align
+.box p 0 0 100 80
+.box x 0 0 100 10
+.box y 100 0 20 80
+.text 0 0 20 10
+.text 100 0 20 20
+<table cellspacing=0 cellpadding=0><tr><td class="p h" style="width: 100px; vertical-align: bottom; align-content: start"><div class=x>aa</div></td><td class=y style="font-size: 20px">b</td></tr></table>
+== align start, flex item
+.box p 0 0 200 80
+.box x 0 0 200 10
+.text 0 0 20 10
+<div style="display: flex; height: 80px"><div class="p" style="align-content: start"><div class=x>aa</div></div></div>
+== align start, vertical
+.box p 0 0 80 200
+.box x 70 0 10 200
+.text 70 0 10 10 | 70 10 10 10
+<div class="p v h" style="align-content: start"><div class=x>aa</div></div>
+== align start, columns
+.box p 0 0 200 80
+.box x 0 0 100 30
+.box y 100 0 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: start"><div class=x style="height: 30px"></div><div class=y style="height: 30px"></div></div>
+== align end, least height
+.box p 0 0 200 90
+.box x 0 80 200 10
+.text 0 80 20 10
+<div class="p" style="min-height: 90px; align-content: end"><div class=x>aa</div></div>
+== align end, cell
+.box p 0 0 100 80
+.box x 0 70 100 10
+.box y 100 0 20 80
+.text 0 70 20 10
+.text 100 0 20 20
+<table cellspacing=0 cellpadding=0><tr><td class="p h" style="width: 100px; align-content: end"><div class=x>aa</div></td><td class=y style="font-size: 20px">b</td></tr></table>
+== align end, flex item
+.box p 0 0 200 80
+.box x 0 70 200 10
+.text 0 70 20 10
+<div style="display: flex; height: 80px"><div class="p" style="align-content: end"><div class=x>aa</div></div></div>
+== align end, margin through
+.box q 0 0 800 30
+.box p 0 0 200 30
+.box x 0 10 200 10
+.text 0 10 20 10
+<div class=q><div class="p" style="align-content: end"><div class=x style="margin: 10px 0">aa</div></div></div>
+== align end, one column
+.box p 0 0 200 80
+.box x 0 50 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: end"><div class=x style="height: 30px; break-inside: avoid"></div></div>
+== align end, baseline of an inline-block
+.box p 20 0 200 80
+.box y 220 70 10 10
+.text 0 70 20 10
+.text 20 60 20 10
+.text 20 70 20 10
+.text 220 70 10 10
+<div>zz<div class="p h" style="display: inline-block; align-content: end">aa<br>bb</div><b class=y>q</b></div>
+== align center, margins
+.box p 0 0 200 80
+.box x 0 25.5 200 10
+.box y 0 48.5 200 10
+.text 0 25.5 20 10
+.text 0 48.5 20 10
+<div class="p h" style="align-content: center"><div class=x style="margin: 7px 0 13px">aa</div><div class=y style="margin: 5px 0 3px">bb</div></div>
+== align center, floats
+.box p 0 0 200 80
+.box f 0 32.5 50 15
+.box x 0 32.5 200 10
+.text 50 32.5 20 10 | 80 32.5 20 10 | 110 32.5 20 10
+<div class="p h" style="align-content: center"><div class=f></div><div class=x>aa bb cc</div></div>
+== align center, clip
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: clip; align-content: center"><div class=x style="height: 50px">aa</div></div>
+== align center, flow root
+.box p 0 0 200 80
+.box x 0 35 200 10
+.text 0 35 20 10
+<div class="p h" style="display: flow-root; align-content: center"><div class=x>aa</div></div>
+== align center, inline-block
+.box p 20 0 200 80
+.box x 20 35 200 10
+.text 0 35 20 10
+.text 20 35 20 10
+<div>zz<div class="p h" style="display: inline-block; align-content: center"><div class=x>aa</div></div></div>
+== align center, padding and border
+.box p 0 0 200 98
+.box x 0 41 200 10
+.text 0 41 20 10
+<div class="p h" style="padding: 5px 0 9px; border: solid; border-width: 1px 0 3px; align-content: center"><div class=x>bb</div></div>
+== align center, caption
+.box p 0 0 100 80
+.box x 0 35 100 10
+.box y 0 80 100 10
+.text 0 35 20 10
+.text 0 80 10 10
+<table cellspacing=0 cellpadding=0><caption class="p h" style="width: 100px; align-content: center"><div class=x>aa</div></caption><tr><td class=y>b</td></tr></table>
+== align center, grid item
+.box p 0 0 200 80
+.box x 0 35 200 10
+.text 0 35 20 10
+<div style="display: grid; height: 80px"><div class="p" style="align-content: center"><div class=x>aa</div></div></div>
+== align center, margin through
+.box q 0 0 800 30
+.box p 0 0 200 30
+.box x 0 10 200 10
+.text 0 10 20 10
+<div class=q><div class="p" style="align-content: center"><div class=x style="margin: 10px 0">aa</div></div></div>
+== align unsafe end, margins
+.box p 0 0 200 80
+.box x 0 44 200 10
+.box y 0 67 200 10
+.text 0 44 20 10
+.text 0 67 20 10
+<div class="p h" style="align-content: unsafe end"><div class=x style="margin: 7px 0 13px">aa</div><div class=y style="margin: 5px 0 3px">bb</div></div>
+== align unsafe end, only floats
+.box p 0 0 200 80
+.box f 0 65 50 15
+<div class="p h" style="align-content: unsafe end"><div class=f></div></div>
+== align unsafe end, tall float
+.box p 0 0 200 80
+.box f 0 10 50 70
+.box x 0 10 200 10
+.text 50 10 20 10 | 80 10 20 10 | 110 10 20 10
+<div class="p h" style="align-content: unsafe end"><div class=f style="height: 70px"></div><div class=x>aa bb cc</div></div>
+== align unsafe end, percentage inside
+.box p 0 0 200 80
+.box x 0 40 200 40
+.text 0 40 20 10
+<div class="p h" style="align-content: unsafe end"><div class=x style="height: 50%">bb</div></div>
+== align unsafe end, caption
+.box p 0 0 100 80
+.box x 0 70 100 10
+.box y 0 80 100 10
+.text 0 70 20 10
+.text 0 80 10 10
+<table cellspacing=0 cellpadding=0><caption class="p h" style="width: 100px; align-content: unsafe end"><div class=x>aa</div></caption><tr><td class=y>b</td></tr></table>
+== align unsafe end, cell
+.box p 0 0 100 80
+.box x 0 70 100 10
+.box y 100 0 20 80
+.text 0 70 20 10
+.text 100 0 20 20
+<table cellspacing=0 cellpadding=0><tr><td class="p h" style="width: 100px; align-content: unsafe end"><div class=x>aa</div></td><td class=y style="font-size: 20px">b</td></tr></table>
+== align unsafe end, cell with a vertical-align
+.box p 0 0 100 80
+.box x 0 70 100 10
+.box y 100 0 20 80
+.text 0 70 20 10
+.text 100 0 20 20
+<table cellspacing=0 cellpadding=0><tr><td class="p h" style="width: 100px; vertical-align: bottom; align-content: unsafe end"><div class=x>aa</div></td><td class=y style="font-size: 20px">b</td></tr></table>
+== align unsafe end, low cell
+.box p 0 0 100 60
+.box x 0 50 100 10
+.box y 100 0 10 60
+.text 0 50 20 10
+.text 100 0 10 10
+<table cellspacing=0 cellpadding=0><tr><td class="p" style="width: 100px; align-content: unsafe end"><div class=x>aa</div></td><td class=y style="height: 60px">b</td></tr></table>
+== align unsafe end, flex item
+.box p 0 0 200 80
+.box x 0 70 200 10
+.text 0 70 20 10
+<div style="display: flex; height: 80px"><div class="p" style="align-content: unsafe end"><div class=x>aa</div></div></div>
+== align unsafe end, beside a float
+.box f 0 0 50 15
+.box p 50 0 200 80
+.box x 50 70 200 10
+.text 50 70 20 10
+<div class=f></div><div class="p h" style="align-content: unsafe end"><div class=x>aa</div></div>
+== align space-around, least height
+.box p 0 0 200 90
+.box x 0 40 200 10
+.text 0 40 20 10
+<div class="p" style="min-height: 90px; align-content: space-around"><div class=x>aa</div></div>
+== align space-around, no height
+.box p 0 0 200 20
+.box x 0 5 200 10
+.text 0 5 20 10
+<div class="p" style="align-content: space-around"><div class=x style="margin: 5px 0">aa</div></div>
+== align space-around, scrolls
+.box p 0 0 200 20
+.box x 0 0 200 50
+.text 0 0 20 10
+<div class="p" style="height: 20px; overflow: auto; scrollbar-width: none; align-content: space-around"><div class=x style="height: 50px">aa</div></div>
+== align space-around, percentage inside
+.box p 0 0 200 80
+.box x 0 20 200 40
+.text 0 20 20 10
+<div class="p h" style="align-content: space-around"><div class=x style="height: 50%">bb</div></div>
+== align space-around, vertical-lr
+.box p 0 0 200 80
+.box x 95 0 10 80
+.text 95 0 10 10 | 95 10 10 10
+<div class="p h" style="writing-mode: vertical-lr; align-content: space-around"><div class=x>aa</div></div>
+== align space-around, beside a float
+.box f 0 0 50 15
+.box p 50 0 200 80
+.box x 50 35 200 10
+.text 50 35 20 10
+<div class=f></div><div class="p h" style="align-content: space-around"><div class=x>aa</div></div>
+== align space-around, columns
+.box p 0 0 200 80
+.box x 0 25 100 30
+.box y 100 25 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: space-around"><div class=x style="height: 30px"></div><div class=y style="height: 30px"></div></div>
+== align space-around, one column
+.box p 0 0 200 80
+.box x 0 25 100 30
+<div class="p h" style="columns: 2; column-gap: 0; align-content: space-around"><div class=x style="height: 30px; break-inside: avoid"></div></div>

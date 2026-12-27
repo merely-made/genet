@@ -11,8 +11,26 @@ pub(super) fn emit_table_backgrounds<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    let parts = table.fragments();
+    let cells = table.cells_by_track();
+    let shown_style = |part: &buckram::TableFragment| {
+        let css_box = &fragments.boxes()[part.box_id];
+        let node = css_box.origin.node()?;
+        let style = styles.of_box(css_box)?;
+        let hides_when_empty = part.role == TableFragmentRole::Cell
+            && style.border_collapse == BorderCollapse::Separate
+            && style.empty_cells == EmptyCells::Hide;
+        let is_shown = style.display != Display::None
+            && style.visibility == Visibility::Visible
+            && !(hides_when_empty && !table_cell_has_visible_content(dom, styles, node, true));
+        is_shown.then_some((node, style))
+    };
+    let pieces = |box_id| {
+        let pieces = fragments.fragments().fragments_for_box(box_id);
+        pieces.filter(|piece| paintable_fragment(piece))
+    };
     for phase in 0..6 {
-        for table_fragment in table.fragments() {
+        for (index, table_fragment) in parts.iter().enumerate() {
             let belongs_to_phase = match phase {
                 0 => table.is_collapsed() && matches!(table_fragment.role, TableFragmentRole::Grid),
                 1 => matches!(table_fragment.role, TableFragmentRole::ColumnGroup),
@@ -25,35 +43,45 @@ pub(super) fn emit_table_backgrounds<D>(
             if !belongs_to_phase {
                 continue;
             }
-            let box_id = table_fragment.box_id;
-            let css_box = &fragments.boxes()[box_id];
-            let (Some(node), Some(style)) = (css_box.origin.node(), styles.of_box(css_box)) else {
+            let Some((node, style)) = shown_style(table_fragment) else {
                 continue;
             };
-            if style.display == Display::None || style.visibility != Visibility::Visible {
-                continue;
-            }
             let letters = letters(dom, styles, fragments, node, text);
-            for fragment in fragments.fragments().fragments_for_box(box_id) {
-                if !paintable_fragment(fragment) {
-                    continue;
-                }
-                let empty_hidden = matches!(table_fragment.role, TableFragmentRole::Cell)
-                    && style.border_collapse == BorderCollapse::Separate
-                    && style.empty_cells == EmptyCells::Hide
-                    && !table_cell_has_visible_content(dom, styles, node, true);
-                if empty_hidden {
-                    continue;
-                }
-                let casts_shadows = match table_fragment.role {
-                    TableFragmentRole::Grid => true,
-                    TableFragmentRole::ColumnGroup | TableFragmentRole::Column => false,
-                    _ => table.is_separated(),
-                };
+            let is_track = !matches!(
+                table_fragment.role,
+                TableFragmentRole::Grid | TableFragmentRole::Cell
+            );
+            let casts_shadows = match table_fragment.role {
+                TableFragmentRole::Grid => true,
+                TableFragmentRole::ColumnGroup | TableFragmentRole::Column => false,
+                _ => table.is_separated(),
+            };
+            for piece in pieces(table_fragment.box_id) {
+                let fragment = &list.pixels().snapped(piece);
                 if casts_shadows {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                 }
-                emit_background(list, style, fragment, letters.as_ref());
+                if !is_track {
+                    emit_background(list, style, fragment, letters.as_ref());
+                } else if has_background(style) {
+                    for cell in cells[index].iter().map(|cell| &parts[*cell]) {
+                        let Some((_, cell_style)) = shown_style(cell) else {
+                            continue;
+                        };
+                        for cell in pieces(cell.box_id) {
+                            if cell.fragmentainer() != piece.fragmentainer() {
+                                continue;
+                            }
+                            let cell = &list.pixels().snapped(cell);
+                            emit_track_background(
+                                list,
+                                (style, fragment),
+                                (cell_style, cell),
+                                letters.as_ref(),
+                            );
+                        }
+                    }
+                }
                 if casts_shadows {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                 }
@@ -65,16 +93,11 @@ pub(super) fn emit_table_backgrounds<D>(
     }
 }
 
-fn whole_pixels(start: f32, size: f32) -> (f32, f32) {
-    let near = (start + 0.5).floor();
-    let far = (start + size + 0.5).floor();
-    (near, far.max(near + 1.0))
-}
-
 pub(super) fn emit_collapsed_table_borders<Id>(
     styles: &StylePlane<Id>,
     fragments: &LiveryLayout<Id>,
     table: &TablePaintModel,
+    pixels: Pixels,
     list: &mut LiveryPaintList,
 ) where
     Id: Copy + Eq + Hash,
@@ -133,8 +156,8 @@ pub(super) fn emit_collapsed_table_borders<Id>(
                 continue;
             };
             let local = flow.physical_rect(rect, grid_size);
-            let (left, right) = whole_pixels(grid_rect.x + local.x, local.width);
-            let (top, bottom) = whole_pixels(grid_rect.y + local.y, local.height);
+            let (left, right) = pixels.along(grid_rect.x + local.x, local.width);
+            let (top, bottom) = pixels.along(grid_rect.y + local.y, local.height);
             let rect =
                 LayoutRect::new(LayoutPoint::new(left, top), LayoutPoint::new(right, bottom));
             let segment = FinalCollapsedBorderPaintSegment {

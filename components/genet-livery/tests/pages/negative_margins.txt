@@ -1,0 +1,97 @@
+css: html, body { margin: 0 } table { border-spacing: 0; box-sizing: content-box } td { padding: 0 } * { font: 10px/10px a } i { font-style: normal } tbody { vertical-align: baseline }
+== negative margins of a bordered block in a cell
+.box t 0 0 0 0
+.box c 0 0 0 0
+.box d -20 -20 40 40
+<table class=t><tr><td class=c><div class=d style="border:20px solid;margin:-20px"></div></td></tr></table>
+== negative margins of a bordered block in a float
+.box t 0 0 0 0
+.box d -20 -20 40 40
+<div class=t style="float:left"><div class=d style="border:20px solid;margin:-20px"></div></div>
+== negative margins of text in a cell
+.box t 0 0 40 10
+.box c 0 0 40 10
+.box d -10 0 60 10
+.text -10 0 60 10
+<table class=t><tr><td class=c><div class=d style="margin:0 -10px">abcdef</div></td></tr></table>
+== negative margins larger than the block in a cell
+.box t 0 0 20 20
+.box c 0 0 20 20
+.box d -50 0 120 10
+.text -50 0 60 10
+.text 0 10 20 10
+<table class=t><tr><td class=c><div class=d style="margin:0 -50px">abcdef</div>xx</td></tr></table>
+== negative margin of a table in a cell
+.box t 0 0 20 20
+.box c 0 0 20 20
+.box d -10 -10 40 40
+<table class=t><tr><td class=c><table class=d style="margin:-10px"><tr><td style="width:40px;height:40px"></td></tr></table></td></tr></table>
+== negative margin of a collapsed table in a collapsed cell
+.box t 0 0 100 100
+.box c 25 25 50 50
+.box d 0 0 100 100
+<table class=t style="border-collapse:collapse"><tr><td class=c style="border:50px solid green"><table class=d style="border-collapse:collapse;margin:-50px"><tr><td style="border:50px solid red"></td></tr></table></td></tr></table>
+== negative margin on one side
+.box t 0 0 30 10
+.box c 0 0 30 10
+.box d -10 0 40 10
+.text -10 0 10 10
+<table class=t><tr><td class=c><div class=d style="margin-left:-10px;width:40px">a</div></td></tr></table>
+== negative margins in a fixed table's cell
+.box t 0 0 100 5
+.box c 0 0 100 5
+.box d -10 0 120 5
+<table class=t style="table-layout:fixed;width:100px"><tr><td class=c><div class=d style="margin:0 -10px;height:5px"></div></td></tr></table>
+== negative margin of an inline table in a cell
+.box t 0 0 20 20
+.box c 0 0 20 20
+.box d -10 -10 40 40
+<table class=t style="line-height:0"><tr><td class=c><table class=d style="display:inline-table;margin:-10px;vertical-align:top"><tr><td style="width:40px;height:40px"></td></tr></table></td></tr></table>
+== negative margin of an inline-block in a cell
+.box t 0 0 20 20
+.box c 0 0 20 20
+.box d -10 -10 40 40
+<table class=t style="line-height:0"><tr><td class=c><b class=d style="display:inline-block;margin:-10px;vertical-align:top;width:40px;height:40px"></b></td></tr></table>
+== two cells that end above their baselines, text in the blocks
+.box t 0 0 20 10
+.box c 0 0 10 10
+.box d -20 -20 50 50
+.box e 10 0 10 10
+.box f -20 -30 70 70
+.text 0 0 10 10
+.text 10 0 10 10
+<table class=t><tr><td class=c><div class=d style="border:20px solid;margin:-20px">a</div></td><td class=e><div class=f style="border:30px solid;margin:-30px">b</div></td></tr></table>
+== a cell that ends above its baseline beside text
+.box t 0 0 40 10
+.box c 0 0 10 10
+.box d -20 -20 50 50
+.box e 10 0 30 10
+.text 0 0 10 10
+.text 10 0 30 10
+<table class=t><tr><td class=c><div class=d style="border:20px solid;margin:-20px">a</div></td><td class=e>bcd</td></tr></table>
+== two cells whose text lies below their content
+.box t 0 0 20 10
+.box c 0 0 10 10
+.box d 0 10 10 0
+.box e 10 0 10 10
+.box f 10 0 10 0
+.text 0 22 10 10
+.text 10 22 10 10
+<table class=t><tr><td class=c><div class=d style="height:0"><div style="padding-top:12px">a</div></div></td><td class=e><div class=f style="height:0"><div style="padding-top:22px">b</div></div></td></tr></table>
+== a cell whose text lies below its content
+.box t 0 0 20 22
+.box c 0 0 10 22
+.box d 0 0 10 0
+.box e 10 0 10 22
+.text 0 12 10 10
+.text 10 12 10 10
+<table class=t><tr><td class=c><div class=d style="height:0"><div style="padding-top:12px">a</div></div></td><td class=e>b</td></tr></table>
+== a cell whose text lies below its content, and a high one
+.box t 0 0 20 52
+.box c 0 0 10 52
+.box d 0 0 10 0
+.box e 10 0 10 52
+.box f 10 22 10 30
+.text 0 12 10 10
+.text 10 12 10 10
+<table class=t><tr><td class=c><div class=d style="height:0"><div style="padding-top:12px">a</div></div></td><td class=e>b<div class=f style="height:30px"></div></td></tr></table>

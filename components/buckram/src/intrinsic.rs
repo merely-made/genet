@@ -64,6 +64,10 @@ impl IntrinsicSizes {
             IntrinsicSizeKind::MaxContent => self.max_content,
         }
     }
+
+    pub fn fit_content(self, available: f32) -> f32 {
+        self.min_content.max(available).min(self.max_content)
+    }
 }
 
 #[derive(Clone, Debug, Default)]

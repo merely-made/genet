@@ -4,10 +4,10 @@ use icu_properties::{
 };
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::{prepared::GeometryEvent, *};
+use super::{collect::Collected, prepared::GeometryEvent, *};
 use buckram::{AnonymousBoxKind, FloatSide, PseudoElement};
 
-impl prepared::PreparedInlineGroup {
+impl Collected {
     pub(super) fn style_first_letter<Id: Copy + Eq + Hash>(
         &mut self,
         styles: &StylePlane<Id>,

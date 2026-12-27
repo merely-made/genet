@@ -11,15 +11,26 @@ type Tree = AlgorithmTree<(), u8>;
 
 const LTR: FlowAxes = FlowAxes::HORIZONTAL_LTR;
 
+struct NoContent;
+
+impl LeafContent for NoContent {
+    fn measure(
+        &mut self,
+        _leaf: AlgorithmNodeId,
+        _known: AlgorithmSize<Option<f32>>,
+        _available: AlgorithmSize<AlgorithmAvailableSpace>,
+        _line_constraints: Option<&FloatLineConstraints>,
+    ) -> AlgorithmSize<f32> {
+        AlgorithmSize::new(0.0, 0.0)
+    }
+}
+
 fn px(value: f32) -> BlockSizeValue {
     BlockSizeValue::Length(FlowLength::px(value))
 }
 
 fn percent(value: f32) -> BlockSizeValue {
-    BlockSizeValue::Length(FlowLength {
-        px: 0.0,
-        percentage: value,
-    })
+    BlockSizeValue::Length(FlowLength::percent(value))
 }
 
 fn vertical() -> FlowAxes {
@@ -108,14 +119,6 @@ fn rect(tree: &Tree, node: AlgorithmNodeId) -> (f32, f32, f32, f32) {
     (layout.x, layout.y, layout.width, layout.height)
 }
 
-#[track_caller]
-fn assert_buckram(tree: &Tree, node: AlgorithmNodeId) {
-    assert_eq!(
-        (tree.block_algorithm(node), tree.block_deferral(node)),
-        (Some(BlockAlgorithm::Buckram), None)
-    );
-}
-
 #[test]
 fn stretched_item_is_a_formatting_context_of_its_area() {
     let mut tree = Tree::new();
@@ -126,7 +129,6 @@ fn stretched_item_is_a_formatting_context_of_its_area() {
     let item = block(&mut tree, auto, &[child]);
     grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-    assert_buckram(&tree, item);
     assert_eq!(rect(&tree, item), (0.0, 0.0, 80.0, 50.0));
     assert_eq!(rect(&tree, child), (0.0, 7.0, 80.0, 10.0));
 }
@@ -136,17 +138,13 @@ fn unstretched_item_takes_its_content_inline_size() {
     let mut tree = Tree::new();
     let child = block(&mut tree, style(LTR, LTR, px(30.0), px(10.0)), &[]);
     let mut floated = style(LTR, LTR, BlockSizeValue::Auto, BlockSizeValue::Auto);
-    floated.padding.left = FlowLength {
-        px: 0.0,
-        percentage: 0.1,
-    };
+    floated.padding.left = FlowLength::percent(0.1);
     floated.float = FloatSide::Right;
     floated.shrink_to_fit = true;
     let item = block(&mut tree, floated, &[child]);
     start(&mut tree, item);
     grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-    assert_buckram(&tree, item);
     assert_eq!(rect(&tree, item), (0.0, 0.0, 38.0, 10.0));
     assert_eq!(rect(&tree, child), (8.0, 0.0, 30.0, 10.0));
 }
@@ -164,7 +162,6 @@ fn vertical_item_sizes_in_its_own_flow() {
     start(&mut tree, item);
     grid(&mut tree, &[], &[], &[item]);
 
-    assert_buckram(&tree, item);
     assert_eq!(rect(&tree, item), (0.0, 0.0, 30.0, 40.0));
     assert_eq!(rect(&tree, children[0]), (20.0, 0.0, 10.0, 40.0));
     assert_eq!(rect(&tree, children[1]), (0.0, 0.0, 20.0, 25.0));
@@ -191,7 +188,6 @@ fn percentage_heights_need_a_definite_item_height() {
         );
         grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-        assert_buckram(&tree, item);
         assert_eq!(rect(&tree, child), (0.0, 0.0, 80.0, expected), "{height:?}");
     }
 }
@@ -201,27 +197,8 @@ fn layout_query_layout(tree: &mut Tree, target: AlgorithmNodeId) {
         AvailableSpace, LayoutInput, LayoutPartialTree, RequestedAxis, RunMode, SizingMode,
     };
 
-    let mut measure = |_: AlgorithmSize<Option<f32>>,
-                       _: AlgorithmSize<AlgorithmAvailableSpace>,
-                       _: AlgorithmNodeId,
-                       _: Option<&FloatLineConstraints>,
-                       _: bool| {
-        (
-            AlgorithmSize::new(0.0, 0.0),
-            crate::ColumnLineMeasure::default(),
-        )
-    };
-    let mut run = AlgorithmRun {
-        tree: &mut tree.core,
-        measure: &mut measure,
-        line_constraints: None,
-        nested_float_state: None,
-        resolved_shrink_to_fit: None,
-        fixed_leaf_intrinsics_enabled: false,
-        record_column_lines: false,
-        column_block_limit: None,
-        column_block_start: 0.0,
-    };
+    let mut content = NoContent;
+    let mut run = AlgorithmRun::new(&mut tree.core, &mut content);
     let mut ask = |run_mode, axis, width| {
         run.compute_child_layout(
             target.into_taffy(),
@@ -290,7 +267,6 @@ fn content_measured_block_size_is_indefinite_in_the_items_own_axis() {
     );
     grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-    assert_buckram(&tree, item);
     assert_eq!(tree.layout(item).width, 10.0);
     assert_eq!(tree.layout(child).width, 10.0);
 }
@@ -308,7 +284,6 @@ fn content_sized_item_obeys_its_limits() {
         start(&mut tree, item);
         grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-        assert_buckram(&tree, item);
         assert_eq!(tree.layout(item).width, expected);
     }
 }
@@ -365,7 +340,6 @@ fn item_reports_a_scroll_containers_bottom_edge_as_its_baseline() {
     }
     grid(&mut tree, &[80.0, 80.0], &[], &items);
 
-    assert_buckram(&tree, items[0]);
     assert_eq!(
         (tree.layout(items[0]).y, tree.layout(items[1]).y),
         (15.0, 0.0)
@@ -373,12 +347,12 @@ fn item_reports_a_scroll_containers_bottom_edge_as_its_baseline() {
 }
 
 #[test]
-fn unadmitted_content_keeps_the_backend_answer() {
+fn a_ratio_box_in_an_item_takes_its_height_from_its_width() {
     let mut tree = Tree::new();
     let child = block(
         &mut tree,
         BlockStyle {
-            aspect_ratio: Some(2.0),
+            aspect_ratio: crate::BoxRatio::of_content(2.0),
             ..style(LTR, LTR, BlockSizeValue::Auto, BlockSizeValue::Auto)
         },
         &[],
@@ -387,13 +361,7 @@ fn unadmitted_content_keeps_the_backend_answer() {
     let item = block(&mut tree, auto, &[child]);
     grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-    assert_eq!(
-        (tree.block_algorithm(item), tree.block_deferral(item)),
-        (
-            Some(BlockAlgorithm::Taffy),
-            Some(BlockDeferral::AspectRatio)
-        )
-    );
+    assert_eq!(rect(&tree, child), (0.0, 0.0, 80.0, 40.0));
 }
 
 #[test]
@@ -417,7 +385,6 @@ fn intrinsic_column_holds_an_orthogonal_items_lines() {
         );
         start(&mut tree, item);
         grid(&mut tree, &[], &[], &[item]);
-        assert_buckram(&tree, item);
         assert_eq!(tree.layout(item).width, expected, "{height:?}");
     }
 }
@@ -441,7 +408,6 @@ fn positioned_child_sizes_in_its_own_flow() {
     );
     grid(&mut tree, &[80.0], &[50.0], &[item]);
 
-    assert_buckram(&tree, item);
     let layout = tree.layout(item);
     assert_eq!((layout.width, layout.height), (10.0, 40.0));
 }

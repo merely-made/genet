@@ -1,0 +1,416 @@
+css: 
+== balance 008
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 100 100
+.box a 0 0 50 100
+.box b 0 25 50 50
+.box body 0 0 300 100
+<div class="m" style="columns: 2; width: 100px; column-gap: 0"><div class="a" style="padding: 25px 0"><div class="b" style="contain: size; height: 50px"></div></div></div>
+== balance 013
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 100 100
+.box a 0 0 10 100
+.box b 0 40 10 20
+.box body 0 0 300 100
+<div class="m" style="columns: 10; width: 100px; column-gap: 0"><div class="a" style="padding: 20px 0; border: solid; border-width: 20px 0"><div class="b" style="contain: size; height: 20px"></div></div></div>
+== balance 016
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 100
+.box a 0 0 21 100
+.box b 0 0 21 100
+.box c 31 0 21 0
+.box body 0 0 300 100
+<div class="m" style="columns: 10"><div class="a"><div class="b" style="height: 100px; contain: size"></div><div class="c" style="break-before: column"></div></div></div>
+== balance 022
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 100
+.box n 0 0 145 100
+.box a 0 3 67.5 97
+.box body 0 0 300 100
+<div class="m" style="columns: 2"><div class="n" style="columns: 2; border-top: solid 3px"><div class="a" style="height: 97px; contain: size"></div></div></div>
+== padding around a line
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 20
+.box a 0 0 145 20
+.box body 0 0 300 20
+.text 0 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x</div></div>
+== padding around a line, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 30
+.box a 0 0 145 20
+.box s 0 20 300 10
+.box body 0 0 300 30
+.text 0 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== padding around two lines
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.differs orphans and widows are not read inside a child
+.box m 0 0 300 25
+.box a 0 0 300 25
+.box body 0 0 300 25
+.text 0 5 10 10
+.text 155 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x<br>y</div></div>
+== padding around two lines, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.differs orphans and widows are not read inside a child
+.box m 0 0 300 35
+.box a 0 0 300 25
+.box s 0 25 300 10
+.box body 0 0 300 35
+.text 0 5 10 10
+.text 155 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x<br>y</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== much padding around a line, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 85
+.box a 0 0 145 75
+.box s 0 75 300 10
+.box body 0 0 300 85
+.text 0 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0 60px">x</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== much padding around a line
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 75
+.box a 0 0 145 75
+.box body 0 0 300 75
+.text 0 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0 60px">x</div></div>
+== a height larger than the line, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 40
+.box a 0 0 300 30
+.box s 0 30 300 10
+.box body 0 0 300 40
+.text 0 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="height: 60px">x</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== a height larger than the line
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 30
+.box a 0 0 300 30
+.box body 0 0 300 30
+.text 0 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="height: 60px">x</div></div>
+== a least height larger than the line
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 30
+.box a 0 0 300 30
+.box body 0 0 300 30
+.text 0 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="min-height: 60px">x</div></div>
+== a least height larger than the line, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 40
+.box a 0 0 300 30
+.box s 0 30 300 10
+.box body 0 0 300 40
+.text 0 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="min-height: 60px">x</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== nested columns, padding around a line
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.differs nested columns are balanced once
+.box m 0 0 300 10
+.box n 0 0 300 10
+.box a 0 0 225 10
+.box body 0 0 300 10
+.text 75 0 10 10
+<div class="m" style="columns: 2; column-gap: 0"><div class="n" style="columns: 2; column-gap: 0"><div class="a" style="padding: 5px 0">x</div></div></div>
+== nested columns, padding around two lines
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.differs nested columns are balanced once
+.box m 0 0 300 12.5
+.box n 0 0 300 12.5
+.box a 0 0 300 12.5
+.box body 0 0 300 12.5
+.text 75 0 10 10
+.text 150 0 10 10
+<div class="m" style="columns: 2; column-gap: 0"><div class="n" style="columns: 2; column-gap: 0"><div class="a" style="padding: 5px 0">x<br>y</div></div></div>
+== nested columns with padding
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 20
+.box n 0 0 150 20
+.box a 0 5 75 10
+.box body 0 0 300 20
+.text 0 5 10 10
+<div class="m" style="columns: 2; column-gap: 0"><div class="n" style="columns: 2; column-gap: 0; padding: 5px 0"><div class="a">x</div></div></div>
+== two boxes with padding
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 20
+.box a 0 0 145 20
+.box b 155 0 145 20
+.box body 0 0 300 20
+.text 0 5 10 10
+.text 155 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x</div><div class="b" style="padding: 5px 0">y</div></div>
+== two boxes with margins
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 17.5
+.box a 0 5 145 10
+.box b 155 0 145 10
+.box body 0 0 300 17.5
+.text 0 5 10 10
+.text 155 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="margin: 5px 0">x</div><div class="b" style="margin: 5px 0">y</div></div>
+== two boxes with padding, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 30
+.box a 0 0 145 20
+.box b 155 0 145 20
+.box s 0 20 300 10
+.box body 0 0 300 30
+.text 0 5 10 10
+.text 155 5 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0">x</div><div class="b" style="padding: 5px 0">y</div><div class="s" style="column-span: all; height: 10px"></div></div>
+== a set column height, padding around lines
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 20
+.box a 0 0 300 20
+.box b 310 0 145 10
+.box body 0 0 300 20
+.text 0 5 10 10
+.text 155 0 10 10
+.text 310 0 10 10
+<div class="m" style="columns: 2; height: 20px"><div class="a" style="padding: 5px 0">x<br>y</div><div class="b">z</div></div>
+== a set column height of one line, padding around lines
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.differs a padding that does not fit goes to the next column
+.box m 0 0 300 15
+.box a 0 0 196.656 15
+.box b 103.328 5 93.328 10
+.box body 0 0 300 15
+.text 0 5 10 10
+.text 103.328 5 10 10
+<div class="m" style="columns: 3; height: 15px"><div class="a" style="padding: 5px 0">x</div><div class="b">z</div></div>
+== a paddings only box
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 60
+.box a 0 0 145 60
+.box b 155 0 145 10
+.box body 0 0 300 60
+.text 155 0 10 10
+<div class="m" style="columns: 2"><div class="a" style="padding: 30px 0"></div><div class="b">z</div></div>
+== an empty inner box with much padding, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 70
+.box a 0 0 145 60
+.box s 0 60 300 10
+.box body 0 0 300 70
+<div class="m" style="columns: 2"><div class="a" style="padding: 30px 0"></div><div class="s" style="column-span: all; height: 10px"></div></div>
+== an empty box with a height, in a padded box
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 25
+.box a 0 0 300 25
+.box b 0 0 300 25
+.box body 0 0 300 25
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0"><div class="b" style="height: 40px"></div></div></div>
+== an empty box with a height, in a padded box, before a spanner
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box m 0 0 300 35
+.box a 0 0 300 25
+.box b 0 0 300 25
+.box s 0 25 300 10
+.box body 0 0 300 35
+<div class="m" style="columns: 2"><div class="a" style="padding: 5px 0"><div class="b" style="height: 40px"></div></div><div class="s" style="column-span: all; height: 10px"></div></div>
+== nested columns, both balanced, a set height
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box o 0 0 400 250
+.box i 0 0 400 200
+.box c 0 0 400 200
+<div class="o" style="width:400px;height:250px;columns:2;column-gap:20px"><div class="i" style="height:400px;columns:2;column-gap:10px"><div class="c" style="height:800px;background:lime"></div></div></div>
+== one high block in balanced columns with a greater height
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box o 0 0 400 250
+.box i 0 0 400 200
+<div class="o" style="width:400px;height:250px;columns:2;column-gap:20px"><div class="i" style="height:400px"></div></div>
+== one high block with a child, balanced, a greater height
+.css * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+.box o 0 0 400 250
+.box i 0 0 400 200
+.box c 0 0 400 200
+<div class="o" style="width:400px;height:250px;columns:2;column-gap:20px"><div class="i"><div class="c" style="height:400px"></div></div></div>
+== columns with a spanner, two blocks after it
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 51.703
+.box a 0 0 126.656 10
+.box b 136.672 0 126.656 10
+.box s 0 20 400 11.703
+.box d 0 41.703 126.656 10
+.box e 136.672 41.703 126.656 10
+.text 0 0 60 10
+.text 136.672 0 60 10
+.text 0 20 82.001 11
+.text 0 41.703 60 10
+.text 136.672 41.703 60 10
+<div class=c style="column-count: 3; width: 400px"><div class=a>block1</div><div class=b>block2</div><h3 class=s>spanner</h3><div class=d>block3</div><div class=e>block4</div></div>
+== the same in a fieldset
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 51.703
+.box a 0 0 126.656 10
+.box b 136.672 0 126.656 10
+.box s 0 20 400 11.703
+.box d 0 41.703 126.656 10
+.box e 136.672 41.703 126.656 10
+.text 0 0 60 10
+.text 136.672 0 60 10
+.text 0 20 82.001 11
+.text 0 41.703 60 10
+.text 136.672 41.703 60 10
+<fieldset class=c style="column-count: 3; width: 400px; margin: 0; padding: 0; border: 0"><div class=a>block1</div><div class=b>block2</div><h3 class=s>spanner</h3><div class=d>block3</div><div class=e>block4</div></fieldset>
+== the same in a fieldset with a legend
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 61.703
+.box a 0 10 126.656 10
+.box b 136.672 10 126.656 10
+.box s 0 30 400 11.703
+.box d 0 51.703 126.656 10
+.box e 136.672 51.703 126.656 10
+.text 2 0 60 10
+.text 0 10 60 10
+.text 136.672 10 60 10
+.text 0 30 82.001 11
+.text 0 51.703 60 10
+.text 136.672 51.703 60 10
+<fieldset class=c style="column-count: 3; width: 400px; margin: 0; padding: 0; border: 0"><legend>Legend</legend><div class=a>block1</div><div class=b>block2</div><h3 class=s>spanner</h3><div class=d>block3</div><div class=e>block4</div></fieldset>
+== with white space between
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 51.703
+.box a 0 0 126.656 10
+.box b 136.672 0 126.656 10
+.box s 0 20 400 11.703
+.box d 0 41.703 126.656 10
+.box e 136.672 41.703 126.656 10
+.text
+.text 0 0 60 10
+.text 136.672 0 60 10
+.text
+.text 0 20 82.001 11
+.text
+.text 0 41.703 60 10
+.text 136.672 41.703 60 10
+<div class=c style="column-count: 3; width: 400px">
+<div class=a>block1</div><div class=b>block2</div>
+<h3 class=s>spanner</h3>
+<div class=d>block3</div><div class=e>block4</div>
+</div>
+== a canvas of a height in percent in an inline element, max-content
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div style="display: flex; flex-direction: column"><div class=i style="width: max-content; height: 200px"><span><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></span></div></div>
+== the same outside a flex box
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div class=i style="width: max-content; height: 200px"><span><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></span></div>
+== the same without the inline element
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div class=i style="width: max-content; height: 200px"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div>
+== the same as an inline canvas
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div class=i style="width: max-content; height: 200px"><span><canvas class=t style="height: 100%" width=400 height=400></canvas></span></div>
+== a block beside it, so in an anonymous block
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+.text 0 202 20 10
+<div class=i style="width: max-content; height: 200px"><canvas class=t style="height: 100%" width=400 height=400></canvas><div>xx</div></div>
+== a float with it in an inline element
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div class=i style="float: left; height: 200px"><span><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></span></div>
+== a flex row, the item with it in an inline element
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div style="display: flex; height: 200px"><div class=i><span><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></span></div></div>
+== an empty block before a spanner
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 51.703
+.box a 0 0 195 10
+.box z 0 10 195 0
+.box s 0 20 400 11.703
+.box d 0 41.703 195 10
+.text 0 0 60 10
+.text 0 20 82.001 11
+.text 0 41.703 60 10
+<div class=c style="column-count: 2; width: 400px"><div class=a>block1</div><div class=z></div><h3 class=s>spanner</h3><div class=d>block3</div></div>
+== an empty block after a spanner, another at the end
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 51.703
+.box a 0 0 195 10
+.box z 0 41.703 195 0
+.box s 0 20 400 11.703
+.box d 0 41.703 195 10
+.box y 0 51.703 195 0
+.text 0 0 60 10
+.text 0 20 82.001 11
+.text 0 41.703 60 10
+<div class=c style="column-count: 2; width: 400px"><div class=a>block1</div><h3 class=s>spanner</h3><div class=z></div><div class=d>block3</div><div class=y></div></div>
+== an empty block at the edge of two columns
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.differs an empty block at the edge goes to the next column
+.box c 0 0 400 10
+.box a 0 0 195 10
+.box z 0 10 195 0
+.box d 205 0 195 10
+.box y 205 10 195 0
+.text 0 0 60 10
+.text 205 0 60 10
+<div class=c style="column-count: 2; width: 400px"><div class=a>block1</div><div class=z></div><div class=d>block3</div><div class=y></div></div>
+== an empty block with a thin height at the edge of two columns
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.differs an empty block at the edge goes to the next column
+.box c 0 0 400 10
+.box a 0 0 195 10
+.box z 0 10 195 0
+.box d 205 0 195 10
+.box y 205 10 195 0
+.text 0 0 60 10
+.text 205 0 60 10
+<div class=c style="column-count: 2; width: 400px; column-fill: auto; height: 10px"><div class=a>block1</div><div class=z></div><div class=d>block3</div><div class=y></div></div>
+== only an empty block before a spanner
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box c 0 0 400 41.703
+.box z 0 0 195 0
+.box s 0 10 400 11.703
+.box d 0 31.703 195 10
+.text 0 10 82.001 11
+.text 0 31.703 60 10
+<div class=c style="column-count: 2; width: 400px"><div class=z></div><h3 class=s>spanner</h3><div class=d>block3</div></div>
+== a row, the least width of an item with it
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div style="display: flex; width: 100px"><div class=i style="min-width: max-content; height: 200px"><span><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></span></div></div>
+== a column with a height, the item of 50% of it
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 100 100
+.box t 0 0 100 100
+<div style="display: flex; flex-direction: column; height: 200px"><div class=i style="width: max-content; height: 50%"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div></div>
+== a column without a height, the item of 50% of it
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 400 400
+.box t 0 0 400 400
+<div style="display: flex; flex-direction: column"><div class=i style="width: max-content; height: 50%"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div></div>
+== a column, an item that grows
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.differs max-content of an item is taken before it grows
+.box i 0 0 300 300
+.box t 0 0 300 300
+<div style="display: flex; flex-direction: column; height: 300px"><div class=i style="width: max-content; height: 200px; flex-grow: 1"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div></div>
+== a column, an item with a basis
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 400 400
+.box t 0 0 400 400
+<div style="display: flex; flex-direction: column; height: 300px"><div class=i style="width: max-content; flex: none; flex-basis: 100px"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div></div>
+== a column, items at the start
+.css html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } h3 { column-span: all; margin: 10px 0 } canvas { background: green }
+.box i 0 0 200 200
+.box t 0 0 200 200
+<div style="display: flex; flex-direction: column; align-items: flex-start"><div class=i style="height: 200px"><canvas class=t style="display: block; height: 100%" width=400 height=400></canvas></div></div>

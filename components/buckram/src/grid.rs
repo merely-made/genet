@@ -25,7 +25,7 @@ pub use input::{
     GridPlacement, GridTemplate, MaxTrackBreadth, MinTrackBreadth, NamedArea, RepeatCount,
     Repetition, TemplateEntry, TrackSize,
 };
-pub use item::ItemBox;
+pub use item::{ItemBox, ItemRatio};
 pub(crate) use layout::resolve_self;
 pub use layout::{GridAxis, GridChild, GridLayout, GridOutcome, GridRequest, layout_grid};
 pub use lines::{LinePair, MAX_GRID_TRACKS, PerAxis};

@@ -1,0 +1,761 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px }
+== wrapping flex row 90px high, ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 70 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== wrapping flex row 90px high, width, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== wrapping flex row 90px high, height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== wrapping flex row 90px high, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== wrapping flex row 90px high, min-width
+.box x 0 0 200 90
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== wrapping flex row 90px high, smaller than the content
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== wrapping flex row 90px high, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== wrapping flex row 90px high, smaller than the content, hidden
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== flex row at least 90px high, ratio
+.box x 0 0 200 90
+.box a 0 0 50 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== flex row at least 90px high, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 70 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row at least 90px high, width
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex row at least 90px high, height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex row at least 90px high, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== flex row at least 90px high, height, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row at least 90px high, max-height
+.box x 0 0 200 90
+.box a 0 0 50 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex row at least 90px high, small max-height
+.box x 0 0 200 90
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== flex row at least 90px high, small max-width, no ratio
+.box x 0 0 200 90
+.box a 0 0 16 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="max-width: 16px">xx xx</div></div>
+== flex row at least 90px high, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex row at least 90px high, max-width
+.box x 0 0 200 90
+.box a 0 0 50 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex row at least 90px high, smaller than the content
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; min-height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex row, auto ratio, padding, border-box
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex row, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row, small max-width
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== flex row, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex row, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex row, smaller than the content, hidden
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== flex row, start, ratio
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== flex row, start, ratio, padding
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; padding: 5px 10px">xx xx</div></div>
+== flex row, start, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex row, start, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row, start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex row, start, small max-width
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== flex row, start, small max-width, no ratio
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="max-width: 16px">xx xx</div></div>
+== flex row, start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex row, start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex row, start, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex row, start, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== flex row 90px high, ratio
+.box x 0 0 200 90
+.box a 0 0 180 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== flex row 90px high, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 180 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row 90px high, width
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex row 90px high, width, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 80 90
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex row 90px high, height, padding
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== flex row 90px high, max-height
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex row 90px high, min-height
+.box x 0 0 200 90
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex row 90px high, min-width
+.box x 0 0 200 90
+.box a 0 0 220 90
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== flex row 90px high, smaller than the content, hidden
+.box x 0 0 200 90
+.box a 0 0 30 90
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== wrapping flex row, width, auto ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== wrapping flex row, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== wrapping flex row, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== wrapping flex row, small max-height
+.box x 0 0 200 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== wrapping flex row, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== wrapping flex row, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== wrapping flex row, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== wrapping flex row, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== wrapping flex row, smaller than the content, no minimum
+.box x 0 0 200 3
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-wrap: wrap"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== flex column, ratio, padding, border-box
+.box x 0 0 200 100
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex column, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex column, height
+.box x 0 0 200 30
+.box a 0 0 200 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex column, height, padding, border-box
+.box x 0 0 200 30
+.box a 0 0 200 30
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex column, small max-width
+.box x 0 0 200 8
+.box a 0 0 16 8
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; max-width: 16px">xx xx</div></div>
+== flex column, min-width
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; min-width: 220px">xx xx</div></div>
+== flex column, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex column, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex column, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex column, start, ratio
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== flex column, start, auto ratio, padding, border-box
+.box x 0 0 200 35
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex column, start, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex column, start, height
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 30px">xx xx</div></div>
+== flex column, start, height, padding
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== flex column, start, max-height
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-height: 30px">xx xx</div></div>
+== flex column, start, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; min-height: 110px">xx xx</div></div>
+== flex column, start, max-width
+.box x 0 0 200 25
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex column, start, width and max-height
+.box x 0 0 200 20
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div></div>
+== flex column, start, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div></div>
+== flex column, start, smaller than the content
+.box x 0 0 200 20
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start"><div class="a" style="aspect-ratio: 10; width: 30px">xx xx</div></div>
+== flex column 90px high, ratio
+.box x 0 0 200 90
+.box a 0 0 200 100
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 2">xx xx</div></div>
+== flex column 90px high, auto ratio, padding, border-box
+.box x 0 0 200 90
+.box a 0 0 200 100
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div></div>
+== flex column 90px high, width
+.box x 0 0 200 90
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 2; width: 80px">xx xx</div></div>
+== flex column 90px high, height, padding
+.box x 0 0 200 90
+.box a 0 0 200 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div></div>
+== flex column 90px high, small max-height
+.box x 0 0 200 90
+.box a 0 0 200 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 2; max-height: 10px">xx xx</div></div>
+== flex column 90px high, small max-width, no ratio
+.box x 0 0 200 90
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="max-width: 16px">xx xx</div></div>
+== flex column 90px high, max-width
+.box x 0 0 200 90
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 2; max-width: 60px">xx xx</div></div>
+== flex column 90px high, smaller than the content, no minimum
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div></div>
+== flex column 90px high, smaller than the content, hidden
+.box x 0 0 200 90
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; height: 90px"><div class="a" style="aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div></div>
+== growing in a row, ratio
+.box x 0 0 200 50
+.box a 0 0 100 50
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, ratio, padding
+.box x 0 0 200 55
+.box a 0 0 110 55
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; padding: 5px 10px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, ratio, padding, border-box
+.box x 0 0 200 55
+.box a 0 0 110 55
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, auto ratio, padding, border-box
+.box x 0 0 200 55
+.box a 0 0 110 55
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, width
+.box x 0 0 200 57.5
+.box a 0 0 115 57.5
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; width: 80px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, width, padding, border-box
+.box x 0 0 200 57.5
+.box a 0 0 115 57.5
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, height, padding
+.box x 0 0 200 40
+.box a 0 0 115 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, max-height
+.box x 0 0 200 30
+.box a 0 0 100 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; max-height: 30px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, small max-width, no ratio
+.box x 0 0 200 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; max-width: 16px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, min-height
+.box x 0 0 200 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; min-height: 110px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, max-width
+.box x 0 0 200 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; max-width: 60px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, width and max-height
+.box x 0 0 200 20
+.box a 0 0 115 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a row, height and max-width
+.box x 0 0 200 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== shrinking in a row, ratio
+.box x 0 0 80 20
+.box a 0 0 33.328 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, ratio, padding
+.box x 0 0 80 30
+.box a 0 0 45 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; padding: 5px 10px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, ratio, padding, border-box
+.box x 0 0 80 30
+.box a 0 0 45 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, auto ratio, padding, border-box
+.box x 0 0 80 30
+.box a 0 0 45 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, width
+.box x 0 0 80 21.328
+.box a 0 0 42.672 21.328
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, width, padding, border-box
+.box x 0 0 80 30
+.box a 0 0 47.688 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, width, auto ratio, padding, border-box
+.box x 0 0 80 30
+.box a 0 0 47.688 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: auto 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, height
+.box x 0 0 80 30
+.box a 0 0 60 30
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; height: 30px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, height, padding, border-box
+.box x 0 0 80 30
+.box a 0 0 60 30
+.text 10 5 20 10 | 10 15 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, small max-height
+.box x 0 0 80 10
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-height: 10px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, small max-width
+.box x 0 0 80 20
+.box a 0 0 16 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-width: 16px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, min-width
+.box x 0 0 80 110
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; min-width: 220px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, width and max-height
+.box x 0 0 80 20
+.box a 0 0 42.672 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, height and max-width
+.box x 0 0 80 60
+.box a 0 0 80 60
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== shrinking in a row, smaller than the content, hidden
+.box x 0 0 80 10
+.box a 0 0 24 2.391
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; align-items: flex-start; width: 80px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div><b class="b" style="flex: 0 1 auto; width: 70px; height: 10px"></b></div>
+== growing in a column, ratio
+.box x 0 0 200 200
+.box a 0 0 215 107.5
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, auto ratio, padding, border-box
+.box x 0 0 200 200
+.box a 0 0 225 112.5
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: auto 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, width
+.box x 0 0 200 200
+.box a 0 0 80 115
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; width: 80px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, height
+.box x 0 0 200 200
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 30px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, height, padding
+.box x 0 0 200 200
+.box a 0 0 230 115
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 30px; padding: 5px 10px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, height, padding, border-box
+.box x 0 0 200 200
+.box a 0 0 220 110
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 30px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, small max-height
+.box x 0 0 200 200
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; max-height: 10px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, small max-width, no ratio
+.box x 0 0 200 200
+.box a 0 0 16 105
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; max-width: 16px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, min-width
+.box x 0 0 200 200
+.box a 0 0 300 150
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; min-width: 220px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, width and max-height
+.box x 0 0 200 200
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, height and max-width
+.box x 0 0 200 200
+.box a 0 0 80 125
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, smaller than the content, no minimum
+.box x 0 0 200 200
+.box a 0 0 30 96.5
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 10; width: 30px; min-height: 0">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== growing in a column, smaller than the content, hidden
+.box x 0 0 200 200
+.box a 0 0 30 96.5
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 200px"><div class="a" style="flex: 1 0 auto; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div><b class="b" style="flex: 1 0 auto; width: 50px; height: 10px"></b></div>
+== shrinking in a column, ratio
+.box x 0 0 200 40
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, ratio, padding
+.box x 0 0 200 40
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; padding: 5px 10px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, ratio, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 70 35
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, width
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, width, padding, border-box
+.box x 0 0 200 40
+.box a 0 0 80 40
+.text 10 5 20 10 | 40 5 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px; padding: 5px 10px; box-sizing: border-box">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, max-height
+.box x 0 0 200 40
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-height: 30px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, small max-height
+.box x 0 0 200 40
+.box a 0 0 20 10
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-height: 10px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, small max-width
+.box x 0 0 200 40
+.box a 0 0 16 8
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-width: 16px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, min-height
+.box x 0 0 200 40
+.box a 0 0 220 110
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; min-height: 110px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, max-width
+.box x 0 0 200 40
+.box a 0 0 50 25
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; max-width: 60px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, width and max-height
+.box x 0 0 200 40
+.box a 0 0 80 20
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; width: 80px; max-height: 20px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, height and max-width
+.box x 0 0 200 40
+.box a 0 0 53.344 26.672
+.text 0 0 20 10 | 30 0 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 2; height: 60px; max-width: 80px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, smaller than the content
+.box x 0 0 200 40
+.box a 0 0 30 20
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 10; width: 30px">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== shrinking in a column, smaller than the content, hidden
+.box x 0 0 200 40
+.box a 0 0 30 3
+.text 0 0 20 10 | 0 10 20 10
+<div class="x" style="display: flex; flex-direction: column; align-items: flex-start; height: 40px"><div class="a" style="flex: 0 1 auto; aspect-ratio: 10; width: 30px; overflow: hidden">xx xx</div><b class="b" style="flex: 0 1 auto; width: 50px; height: 30px"></b></div>
+== grow in a row
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 200 200
+<div style="display:flex;width:200px"><canvas class=a width=100 height=100 style="flex-grow:1"></canvas></div>
+== grow in a row, start
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 200 200
+<div style="display:flex;width:200px;align-items:flex-start"><canvas class=a width=100 height=100 style="flex-grow:1"></canvas></div>
+== grow in a row, height set
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 200 100
+<div style="display:flex;width:200px"><canvas class=a width=100 height=100 style="flex-grow:1;height:100px"></canvas></div>
+== grow in a row of a set height
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 200 120
+<div style="display:flex;width:200px;height:120px"><canvas class=a width=100 height=100 style="flex-grow:1"></canvas></div>
+== content basis with a width
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 72 24
+.box b 72 0 240 80
+<div id=row><canvas class=a width=72 height=24 style="flex:0 0 content;width:240px"></canvas><canvas class=b width=72 height=24 style="flex:0 0 auto;width:240px"></canvas></div>
+== content basis with a width, no height
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 72 24
+<div id=row style="height:auto"><canvas class=a width=72 height=24 style="flex:0 0 content;width:240px"></canvas></div>
+== content basis with a width, stretched
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 240 80
+<div id=row style="align-items:normal"><canvas class=a width=72 height=24 style="flex:0 0 content;width:240px"></canvas></div>
+== content basis, div with ratio
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 72 24
+<div id=row><div class=a style="aspect-ratio:3;flex:0 0 content;width:240px"><div style="width:72px;height:24px"></div></div></div>
+== content basis, both sizes
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 120 40
+.box b 120 0 240 40
+<div id=row><canvas class=a width=72 height=24 style="flex:0 0 content;width:240px;height:40px"></canvas><canvas class=b width=72 height=24 style="flex:0 0 auto;width:240px;height:40px"></canvas></div>
+== content basis in a column with a height
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 72 24
+.box b 0 24 720 240
+<div style="display:flex;flex-direction:column;width:80px;height:320px;align-items:flex-start"><canvas class=a width=72 height=24 style="flex:0 0 content;height:240px"></canvas><canvas class=b width=72 height=24 style="flex:0 0 auto;height:240px"></canvas></div>
+== content basis in a column with a height, stretched
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 80 26.656
+<div style="display:flex;flex-direction:column;width:80px;height:320px"><canvas class=a width=72 height=24 style="flex:0 0 content;height:240px"></canvas></div>
+== grow in a column
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 960 320
+<div style="display:flex;flex-direction:column;width:80px;height:320px;align-items:flex-start"><canvas class=a width=72 height=24 style="flex-grow:1"></canvas></div>
+== shrink in a column
+.css #row { display: flex; width: 320px; height: 80px; align-items: flex-start }
+.box a 0 0 40 20
+<div style="display:flex;flex-direction:column;width:300px;height:20px;align-items:flex-start"><canvas class=a width=120 height=60 style="min-height:0"></canvas></div>

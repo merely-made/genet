@@ -58,7 +58,7 @@ pub use image_resources::{DocumentImageSources, ImagePixels, ImageSourceLookup, 
 pub use intersection::{Intersection, IntersectionFrame, MarginValue, Margins, ZERO_MARGINS};
 pub use invalidation::{AttributeSnapshot, ElementSnapshot, IncrementalStyle, RestyleStats};
 pub use layout::{
-    BlockAlgorithmCounts, BorrowedLayoutRoute, BorrowedLayoutWork, BoxSpliceRefusal, FragmentEdges,
+    BorrowedLayoutRoute, BorrowedLayoutWork, BoxSpliceRefusal, FragmentEdges,
     LayoutError, LiveryLayout, ScrollBatchDelta, content_box_size, estimated_used_value_context,
     fragment_edges, hit_test, hit_test_all_with_scroll, hit_test_with_scroll, layout,
     layout_with_text_system, resolve_container_query_styles,

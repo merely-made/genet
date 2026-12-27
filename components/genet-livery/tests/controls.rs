@@ -76,6 +76,19 @@ fn a_select_that_contains_its_size_ignores_its_options() {
     assert_eq!((contained, height), (empty, empty_height));
 }
 
+#[test]
+fn a_drop_down_keeps_room_for_its_longest_option_and_its_arrow() {
+    let list = "<select><option>m</option><option>mmmmm</option></select>";
+    let (automatic, height, ..) = shape(list, "");
+    for keyword in ["max-content", "min-content", "fit-content"] {
+        let sized = format!("select {{ width: {keyword}; height: {keyword} }}");
+        assert_eq!(shape(list, &sized).0, automatic, "{keyword}");
+        assert_eq!(shape(list, &sized).1, height, "{keyword}");
+        let limited = format!("select {{ width: 5px; min-width: {keyword} }}");
+        assert_eq!(shape(list, &limited).0, automatic, "{keyword}");
+    }
+}
+
 fn letter() -> f32 {
     let (.., from, to, count) = shape("<button>mmmmm</button>", "");
     (to - from) / (count - 1) as f32
@@ -162,7 +175,6 @@ fn flex_and_grid_containers_stretch_every_control() {
         "<input type=checkbox>",
         "<input type=radio>",
         "<input type=range>",
-        "<input type=color>",
         "<textarea></textarea>",
         "<select><option>a</select>",
         "<button>a</button>",
@@ -205,14 +217,6 @@ fn a_control_that_is_not_stretched_keeps_its_own_size() {
                 "<input type=range style='height:50%;min-height:0'>",
                 (129.0, 50.0),
             ),
-            (
-                "<input size=8 style='position:absolute;left:0;right:0'>",
-                (80.0, 30.0),
-            ),
-            (
-                "<select style='position:absolute;left:0;right:0'></select>",
-                (24.0, 30.0),
-            ),
         ] {
             assert_eq!(inside(container, body), size, "{body} in {container}");
         }
@@ -221,6 +225,43 @@ fn a_control_that_is_not_stretched_keeps_its_own_size() {
     assert_eq!(inside("", sideways), (16.0, 129.0));
     let contained = "<input type=checkbox style='contain: size'>";
     assert_eq!(inside("", contained), (0.0, 0.0));
+}
+
+#[test]
+fn a_control_between_two_edges_fills_the_space_between_them() {
+    let placed = |control: &str, edges: &str| {
+        let style = format!("position: absolute; {edges}");
+        let body = control.replacen('>', &format!(" style='{style}'>"), 1);
+        inside("position: relative; height: 100px", &body)
+    };
+    for control in [
+        "<input size=8>",
+        "<select></select>",
+        "<textarea></textarea>",
+        "<button>ab</button>",
+        "<input type=submit>",
+        "<input type=range>",
+        "<input type=checkbox>",
+    ] {
+        assert_eq!(placed(control, "inset: 10px").1, 80.0, "{control}");
+        assert_eq!(
+            placed(control, "left: 0; right: 40px").0,
+            160.0,
+            "{control}"
+        );
+    }
+    let one_axis = placed("<input size=8>", "left: 0; right: 0");
+    assert_eq!(one_axis, (200.0, 30.0));
+}
+
+#[test]
+fn a_colour_well_keeps_the_size_of_its_style_sheet() {
+    let well = "<input type=color>";
+    for container in ["display: grid", "display: flex", "position: relative"] {
+        assert_eq!(inside(container, well), (50.0, 27.0), "{container}");
+    }
+    let automatic = "<input type=color style='width: auto; height: auto'>";
+    assert_eq!(inside("display: grid", automatic), (200.0, 100.0));
 }
 
 #[test]

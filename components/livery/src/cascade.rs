@@ -5,7 +5,7 @@ use crate::custom::{CustomDeclaration, CustomDeclaredValue, CustomProperties, co
 use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
     BorderWidth, ColorScheme, ColumnCount, ColumnWidth, FlexBasis, FlexDirection, FlexFactor,
-    FlexWrap, Image, ListStylePosition, ListStyleType,
+    FlexWrap, Image, ListStylePosition, ListStyleType, Size,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
@@ -351,7 +351,11 @@ fn expand_flex(block: &mut DeclarationBlock, value: &str, important: bool) {
     let parts = split_components(value);
     let parsed = match parts.as_slice() {
         [keyword] if keyword.eq_ignore_ascii_case("none") => {
-            Some((FlexFactor::ZERO, FlexFactor::ZERO, FlexBasis::Auto))
+            Some((
+                FlexFactor::ZERO,
+                FlexFactor::ZERO,
+                FlexBasis::Width(Size::Auto),
+            ))
         },
         parts => parse_flex_components(parts),
     };
@@ -534,26 +538,6 @@ fn expand_columns(block: &mut DeclarationBlock, value: &str, important: bool) {
     push_longhand(block, "column-count", count, important);
 }
 
-fn expand_white_space(block: &mut DeclarationBlock, value: &str, important: bool) {
-    let (collapse, wrap) = match value.trim().to_ascii_lowercase().as_str() {
-        "normal" => ("collapse", "wrap"),
-        "nowrap" => ("collapse", "nowrap"),
-        "pre" => ("preserve", "nowrap"),
-        "pre-wrap" => ("preserve", "wrap"),
-        "pre-line" => ("preserve-breaks", "wrap"),
-        _ => {
-            block.errors.push(DeclarationError {
-                name: "white-space".to_owned(),
-                value: value.to_owned(),
-                kind: DeclarationErrorKind::InvalidValue,
-            });
-            return;
-        },
-    };
-    push_longhand(block, "white-space-collapse", collapse, important);
-    push_longhand(block, "text-wrap-mode", wrap, important);
-}
-
 fn expand_typed_shorthand(
     block: &mut DeclarationBlock,
     shorthand: ShorthandId,
@@ -563,6 +547,18 @@ fn expand_typed_shorthand(
     let longhands = match shorthand {
         ShorthandId::Animation => value.parse().ok().map(animation::longhands),
         ShorthandId::Transition => value.parse().ok().map(transition::longhands),
+        ShorthandId::WhiteSpace => value.parse().ok().map(|parts: crate::values::WhiteSpaceParts| {
+            vec![
+                (
+                    PropertyId::WhiteSpaceCollapse,
+                    PropertyValue::WhiteSpaceCollapse(parts.collapse),
+                ),
+                (
+                    PropertyId::TextWrapMode,
+                    PropertyValue::TextWrapMode(parts.wrap),
+                ),
+            ]
+        }),
         ShorthandId::Background => value.parse().ok().map(background::longhands),
         ShorthandId::BackgroundPosition => value.parse().ok().map(background::places),
         _ => font::expand(shorthand, value),
@@ -702,8 +698,6 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
             | ShorthandId::PlaceSelf
     ) {
         alignment::expand(block, shorthand, value, important);
-    } else if shorthand == ShorthandId::WhiteSpace {
-        expand_white_space(block, value, important);
     } else if matches!(
         shorthand,
         ShorthandId::Font
@@ -711,6 +705,7 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
             | ShorthandId::FontSynthesis
             | ShorthandId::Animation
             | ShorthandId::Transition
+            | ShorthandId::WhiteSpace
             | ShorthandId::Background
             | ShorthandId::BackgroundPosition
     ) {

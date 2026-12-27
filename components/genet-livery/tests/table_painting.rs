@@ -68,6 +68,68 @@ fn a_column_group_draws_its_background_once() {
 }
 
 #[test]
+fn rows_and_columns_draw_their_backgrounds_inside_their_cells() {
+    let css = "table { border-spacing: 10px } td { padding: 0; width: 20px; height: 20px } \
+               .r { background: red } .b { background: blue }";
+    let cells = "<tr><td></td><td></td></tr><tr><td></td><td></td></tr>";
+    let gap = |length| (WHITE, length);
+    for (body, at_10, at_30) in [
+        (
+            format!("<table><tbody class=r>{cells}</tbody></table>"),
+            vec![gap(10), (RED, 20), gap(10), (RED, 20)],
+            vec![],
+        ),
+        (
+            format!("<table><col><col class=r>{cells}</table>"),
+            vec![gap(40), (RED, 20)],
+            vec![],
+        ),
+        (
+            "<table><tr class=r><td><td rowspan=2></td></tr><tr class=b><td></td></tr></table>"
+                .to_owned(),
+            vec![gap(10), (RED, 20), gap(10), (RED, 20)],
+            vec![gap(40), (RED, 20)],
+        ),
+        (
+            "<table><tr class=r><td><td style='visibility: hidden'></td><td></td></tr></table>"
+                .to_owned(),
+            vec![gap(10), (RED, 20), gap(40), (RED, 20)],
+            vec![],
+        ),
+        (
+            "<table><tr class=r><td></td></tr><tr><td></td><td></td></tr></table>".to_owned(),
+            vec![gap(10), (RED, 20)],
+            vec![],
+        ),
+    ] {
+        let picture = Picture::drawn(&body, css);
+        assert_eq!(colors(&picture, 15), at_10, "{body}");
+        assert_eq!(colors(&picture, 35), at_30, "{body}");
+    }
+}
+
+#[test]
+fn an_image_on_a_row_runs_on_from_cell_to_cell() {
+    let picture = Picture::drawn(
+        "<table><tr><td></td><td></td><td></td></tr></table>",
+        "table { border-spacing: 10px } td { padding: 0; width: 20px; height: 20px } \
+         tr { background: linear-gradient(90deg, red 45px, blue 45px) }",
+    );
+    assert_eq!(
+        colors(&picture, 15),
+        [
+            (WHITE, 10),
+            (RED, 20),
+            (WHITE, 10),
+            (RED, 15),
+            (BLUE, 5),
+            (WHITE, 10),
+            (BLUE, 20)
+        ]
+    );
+}
+
+#[test]
 fn a_collapsed_column_takes_its_background_along() {
     let picture = Picture::drawn(
         "<table><col style='visibility: collapse; background: red'><col>\

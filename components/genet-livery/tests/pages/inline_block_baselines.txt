@@ -1,0 +1,363 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+== plain lines
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+<span class="m"></span><div class="b">x<br>x</div>
+== scrolling block after a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 10 5 10
+.box b 5 0 100 20
+.box s 5 10 100 10
+.text 5 0 10 10
+<span class="m"></span><div class="b">x<div class="h s t"></div></div>
+== scrolling block with a line, bottom margin
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 27 5 10
+.box b 5 0 100 37
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="margin-bottom: 7px">x<br>x</div></div>
+== scrolling block and a line after it
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 35 5 10
+.box b 5 0 100 47
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+.text 5 37 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="margin-bottom: 7px">x<br>x</div>x</div>
+== scrolling block and an empty block after it
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 27 5 10
+.box b 5 0 100 47
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="margin-bottom: 7px">x<br>x</div><div class="t"></div></div>
+== scrolling block inside a scrolling block
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 37 5 10
+.box b 5 0 100 47
+.box s 5 10 100 30
+.box q 5 10 100 30
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="margin-bottom: 7px"><div class="h q" style="height: 30px">x<br>x</div></div></div>
+== scrolling block inside a block with padding
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 40 5 10
+.box b 5 0 100 53
+.box s 5 13 100 30
+.box q 5 10 100 43
+.text 5 0 10 10
+.text 5 13 10 10
+.text 5 23 10 10
+<span class="m"></span><div class="b">x<div class="q" style="padding: 3px 0"><div class="h s" style="margin-bottom: 7px; height: 30px">x<br>x</div></div></div>
+== scrolling block with a fixed height lower than its lines
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 5 5 10
+.box b 5 0 100 15
+.box s 5 10 100 5
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="height: 5px">x<br>x</div></div>
+== negative bottom margin
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 13 5 10
+.box b 5 0 100 23
+.box s 5 10 100 25
+.text 5 0 10 10
+.text 5 10 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="height: 25px; margin-bottom: -12px">x</div></div>
+== clip is no scroller
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 42
+.box s 5 10 100 25
+.text 5 0 10 10
+.text 5 10 10 10
+<span class="m"></span><div class="b">x<div class="s" style="overflow: clip; height: 25px; margin-bottom: 7px">x</div></div>
+== flex row with two lines
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 20
+.box s 5 2 100 20
+.text 5 2 10 10
+.text 15 2 10 10
+.text 15 12 10 10
+<span class="m"></span><div class="b"><div class="s" style="display: flex"><div>x</div><div>x<br>x</div></div></div>
+== flex row after a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 30
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 15 10 10 10
+.text 15 20 10 10
+<span class="m"></span><div class="b">x<div class="s" style="display: flex"><div>x</div><div>x<br>x</div></div></div>
+== flex column
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 40
+.box s 5 10 100 30
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+.text 5 30 10 10
+<span class="m"></span><div class="b">x<div class="s" style="display: flex; flex-direction: column"><div>x</div><div>x<br>x</div></div></div>
+== flex with an empty item first
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 10 5 10
+.box b 5 0 100 30
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 10 10 10 10
+.text 10 20 10 10
+<span class="m"></span><div class="b">x<div class="s" style="display: flex"><div class="t" style="width: 5px"></div><div>x<br>x</div></div></div>
+== flex without items
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 20
+.box s 5 12 100 10
+.text 5 2 10 10
+<span class="m"></span><div class="b">x<div class="s t" style="display: flex"></div></div>
+== flex that scrolls
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 47
+.box s 5 10 100 30
+.text 5 0 10 10
+.text 5 10 10 10
+.text 15 10 10 10
+.text 15 20 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="display: flex; height: 30px; margin-bottom: 7px"><div>x</div><div>x<br>x</div></div></div>
+== grid with two rows
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 40
+.box s 5 10 100 30
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+.text 5 30 10 10
+<span class="m"></span><div class="b">x<div class="s" style="display: grid"><div>x</div><div>x<br>x</div></div></div>
+== grid that scrolls
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 57
+.box s 5 10 100 40
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 25 10 10
+.text 5 35 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="display: grid; height: 40px; margin-bottom: 7px"><div>x</div><div>x<br>x</div></div></div>
+== table after a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 30
+.box s 5 12 10 20
+.text 5 2 10 10
+.text 5 12 10 10
+.text 5 22 10 10
+<span class="m"></span><div class="b">x<table class="s" style="border-spacing: 0"><td style="padding: 0">x<br>x</td></table></div>
+== table alone
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 10 5 10
+.box b 5 0 100 20
+.box s 5 0 10 20
+.text 5 0 10 10
+.text 5 10 10 10
+<span class="m"></span><div class="b"><table class="s" style="border-spacing: 0"><td style="padding: 0">x<br>x</td></table></div>
+== columns
+.differs the last baseline of columns is that of their lowest last line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 18 5 10
+.box b 5 0 100 30
+.box s 5 10 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+.text 55 10 10 10
+<span class="m"></span><div class="b">x<div class="s" style="columns: 2; column-gap: 0">x<br>x<br>x</div></div>
+== columns inside the box itself
+.differs the last baseline of columns is that of their lowest last line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 8 5 10
+.box b 5 0 100 20
+.text 5 0 10 10
+.text 5 10 10 10
+.text 55 0 10 10
+<span class="m"></span><div class="b" style="columns: 2; column-gap: 0">x<br>x<br>x</div>
+== textarea as a block
+.differs a control that is a block gives its line to the box around it
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 33 5 10
+.box b 5 0 100 43
+.box s 5 10 36 26
+.text 5 0 10 10
+<span class="m"></span><div class="b">x<textarea class="s" style="display: block; height: 20px; width: 30px; margin: 0 0 7px"></textarea></div>
+== text field as a block
+.differs a control that is a block gives its line to the box around it
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 17.5 5 10
+.box b 5 0 100 43
+.box s 5 10 38 26
+.text 5 0 10 10
+<span class="m"></span><div class="b">x<input class="s" style="display: block; height: 20px; width: 30px; margin: 0 0 7px"></div>
+== button as a block
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 18 5 10
+.box b 5 0 100 47
+.box s 5 10 26 30
+.text 5 0 10 10
+.text 13 20 10 10
+<span class="m"></span><div class="b">x<button class="s" style="display: block; height: 30px; margin: 0 0 7px; font: inherit">x</button></div>
+== picture as a block
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 37
+.box s 5 12 20 20
+.text 5 2 10 10
+<span class="m"></span><div class="b">x<canvas class="s" width="20" height="20" style="display: block; margin: 0 0 7px"></canvas></div>
+== inline flex with a scrolling item
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 30
+.box s 5 2 100 30
+.text 5 2 10 10
+.text 5 12 10 10
+<span class="m"></span><div class="b" style="display: inline-grid"><div class="h s" style="height: 30px">x<br>x</div></div>
+== inline grid, second item scrolls
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 40
+.box s 5 12 100 30
+.text 5 2 10 10
+.text 5 12 10 10
+.text 5 22 10 10
+<span class="m"></span><div class="b" style="display: inline-grid"><div>x</div><div class="h s" style="height: 30px">x<br>x</div></div>
+== inline-block in an inline-block with a scroller
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 34 5 10
+.box b 5 0 100 46
+.box s 5 10 10 30
+.box q 5 10 10 34
+.text 5 0 10 10
+.text 5 10 10 10
+.text 5 20 10 10
+<span class="m"></span><div class="b">x<br><div class="q" style="display: inline-block"><div class="h s" style="height: 30px; margin-bottom: 4px">x<br>x</div></div></div>
+== float after a line
+.differs a positioned box or a float in the middle of a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 30
+.box s 5 2 10 30
+.text 15 2 10 10
+.text 5 2 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="float: left; height: 30px">x</div></div>
+== positioned after a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 10
+.box s 5 12 10 30
+.text 5 2 10 10
+.text 5 12 10 10
+<span class="m"></span><div class="b">x<div class="h s" style="position: absolute; height: 30px">x</div></div>
+== vertical block after a line
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 0 5 10
+.box b 5 2 100 40
+.box s 5 12 10 30
+.text 5 2 10 10
+.text 5 12 10 10
+<span class="m"></span><div class="b">x<div class="s" style="writing-mode: vertical-rl; height: 30px">x</div></div>
+== align-content in the box
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 28 5 10
+.box b 5 0 100 40
+.text 5 30 10 10
+<span class="m"></span><div class="b" style="height: 40px; align-content: end">x</div>
+== list item with a scroller
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box m 0 17 5 10
+.box b 5 0 100 27
+.box s 5 10 100 10
+.text 5 0 10 10
+.text 5 10 10 10
+<span class="m"></span><div class="b">x<ul class="s" style="overflow: auto; margin: 0 0 7px; padding: 0; list-style: none"><li>x</ul></div>
+== flex item with a scroller, baseline aligned
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box x 0 0 10 20
+.box y 10 0 10 34
+.box b 0 0 100 34
+.box s 10 0 10 30
+.text 0 0 10 10
+.text 0 10 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+<div class="b" style="display: flex; align-items: baseline"><div class="x">x<br>x</div><div class="y"><div class="h s" style="height: 30px; margin-bottom: 4px">x<br>x</div></div></div>
+== flex item with a scroller after a line, last baseline
+.differs last baseline is not aligned yet
+.css .m { display: inline-block; width: 5px; height: 10px } .b { display: inline-block; width: 100px } .h { overflow: hidden } .t { height: 10px }
+.box x 0 10 10 20
+.box y 10 0 10 44
+.box b 0 0 100 44
+.box s 10 10 10 30
+.text 0 10 10 10
+.text 0 20 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+.text 10 20 10 10
+<div class="b" style="display: flex; align-items: last baseline"><div class="x">x<br>x</div><div class="y">x<div class="h s" style="height: 30px; margin-bottom: 4px">x<br>x</div></div></div>
+== inline-block whose child scrolls, empty
+.box x 0 0 300 50
+.box o 0 0 30 50
+.box i 0 0 30 30
+.text 30 22 20 10
+<div class="x"><div class="o" style="display: inline-block; padding-bottom: 20px"><div class="i" style="width: 30px; height: 30px; overflow: hidden"></div></div>XX</div>
+== inline-block whose child scrolls, with text
+.box x 0 0 300 50
+.box o 0 0 30 50
+.box i 0 0 30 30
+.text 0 0 20 10
+.text 30 22 20 10
+<div class="x"><div class="o" style="display: inline-block; padding-bottom: 20px"><div class="i" style="width: 30px; height: 30px; overflow: hidden">XX</div></div>XX</div>
+== inline-block whose child scrolls, with text and margin
+.box x 0 0 300 80
+.box o 0 0 30 80
+.box i 0 0 30 30
+.text 0 0 20 10
+.text 30 52 20 10
+<div class="x"><div class="o" style="display: inline-block; padding-bottom: 20px"><div class="i" style="width: 30px; height: 30px; overflow: hidden; margin-bottom: 30px">XX</div></div>XX</div>
+== inline-block whose inline-block scrolls, with text and margin
+.box x 0 0 300 82
+.box o 0 0 30 82
+.box i 0 0 30 30
+.text 0 0 20 10
+.text 30 52 20 10
+<div class="x"><div class="o" style="display: inline-block; padding-bottom: 20px"><div class="i" style="display: inline-block; width: 30px; height: 30px; overflow: hidden; margin-bottom: 30px">XX</div></div>XX</div>
+== inline-block whose child scrolls before a line
+.box x 0 0 300 60
+.box o 0 0 30 60
+.box i 0 0 30 30
+.text 0 0 20 10
+.text 0 30 20 10
+.text 30 30 20 10
+<div class="x"><div class="o" style="display: inline-block; padding-bottom: 20px"><div class="i" style="width: 30px; height: 30px; overflow: hidden">XX</div>cc</div>XX</div>
+== flex row with a scrolling child of an item
+.box x 0 0 300 50
+.box o 0 0 30 50
+.box i 0 0 30 30
+.text 0 0 20 10
+.text 30 0 20 10
+<div class="x" style="display: flex; align-items: baseline"><div class="o" style="padding-bottom: 20px"><div class="i" style="width: 30px; height: 30px; overflow: hidden">XX</div></div><div>XX</div></div>

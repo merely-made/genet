@@ -1,7 +1,14 @@
 use css_flow::LogicalAxis;
 
-use super::lines::{LinePair, PerAxis};
+use super::lines::{LinePair, PerAxis, other_axis};
 use crate::block::{BlockBoxSizing, BlockSizeValue, FlowLength, FlowLengthAuto};
+use crate::{BoxRatio, PhysicalSize};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemRatio {
+    pub ratio: BoxRatio,
+    pub inline_is_horizontal: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ItemBox {
@@ -12,7 +19,7 @@ pub struct ItemBox {
     pub padding: PerAxis<LinePair<FlowLength>>,
     pub border: PerAxis<LinePair<f32>>,
     pub box_sizing: BlockBoxSizing,
-    pub aspect_ratio: Option<f32>,
+    pub ratio: Option<ItemRatio>,
     pub replaced: bool,
     pub compressible: bool,
     pub scroll_container: PerAxis<bool>,
@@ -32,7 +39,7 @@ impl Default for ItemBox {
             padding: PerAxis::default(),
             border: PerAxis::default(),
             box_sizing: BlockBoxSizing::ContentBox,
-            aspect_ratio: None,
+            ratio: None,
             replaced: false,
             compressible: false,
             scroll_container: PerAxis::default(),
@@ -48,22 +55,22 @@ pub(crate) fn resolve_size(value: BlockSizeValue, basis: Option<f32>) -> Option<
     value.resolve_definite(basis)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ItemArea {
+    pub size: PerAxis<Option<f32>>,
+    pub margins: PerAxis<f32>,
+}
+
 pub(crate) fn is_sizing_keyword(value: BlockSizeValue) -> bool {
-    matches!(
-        value,
-        BlockSizeValue::MinContent | BlockSizeValue::MaxContent | BlockSizeValue::FitContent(_)
-    )
+    value.is_keyword()
 }
 
-pub(crate) fn uses_percentage(value: BlockSizeValue) -> bool {
-    matches!(value, BlockSizeValue::Length(length) | BlockSizeValue::FitContent(length) if length.percentage != 0.0)
-}
-
-pub(crate) fn apply_ratio(size: PerAxis<Option<f32>>, ratio: Option<f32>) -> PerAxis<Option<f32>> {
-    match (ratio, size.inline, size.block) {
-        (Some(ratio), Some(inline), None) => PerAxis::new(Some(inline), Some(inline / ratio)),
-        (Some(ratio), None, Some(block)) => PerAxis::new(Some(block * ratio), Some(block)),
-        _ => size,
+pub(crate) fn follows_area(value: BlockSizeValue) -> bool {
+    match value {
+        BlockSizeValue::Length(length) | BlockSizeValue::FitContentWithin(length) => {
+            length.has_percentage()
+        },
+        value => value == BlockSizeValue::Stretch,
     }
 }
 
@@ -77,6 +84,32 @@ pub(crate) fn add(value: Option<f32>, extra: f32) -> Option<f32> {
 }
 
 impl ItemBox {
+    pub(crate) fn by_ratio(
+        &self,
+        axis: LogicalAxis,
+        across: f32,
+        padding_border: PerAxis<f32>,
+    ) -> Option<f32> {
+        let ItemRatio {
+            ratio,
+            inline_is_horizontal,
+        } = self.ratio?;
+        let edges = if inline_is_horizontal {
+            PhysicalSize {
+                width: padding_border.inline,
+                height: padding_border.block,
+            }
+        } else {
+            PhysicalSize {
+                width: padding_border.block,
+                height: padding_border.inline,
+            }
+        };
+        let across = (across - padding_border.copied(other_axis(axis))).max(0.0);
+        let horizontal = (axis == LogicalAxis::Inline) == inline_is_horizontal;
+        Some(ratio.content_size(horizontal, across, edges) + padding_border.copied(axis))
+    }
+
     pub(crate) fn padding_border(&self, inline_basis: Option<f32>) -> PerAxis<f32> {
         let sum = |axis: LogicalAxis| {
             let padding = self.padding.get(axis);
@@ -99,20 +132,19 @@ impl ItemBox {
     pub(crate) fn border_box(
         &self,
         values: PerAxis<BlockSizeValue>,
-        basis: PerAxis<Option<f32>>,
+        area: ItemArea,
         adjustment: PerAxis<f32>,
     ) -> PerAxis<Option<f32>> {
-        let resolved = apply_ratio(
-            PerAxis::new(
-                resolve_size(values.inline, basis.inline),
-                resolve_size(values.block, basis.block),
-            ),
-            self.aspect_ratio,
-        );
-        PerAxis::new(
-            add(resolved.inline, adjustment.inline),
-            add(resolved.block, adjustment.block),
-        )
+        let along = |axis: LogicalAxis| {
+            let basis = area.size.copied(axis);
+            match values.copied(axis) {
+                BlockSizeValue::Stretch => {
+                    basis.map(|basis| (basis - area.margins.copied(axis)).max(0.0))
+                },
+                value => add(resolve_size(value, basis), adjustment.copied(axis)),
+            }
+        };
+        PerAxis::new(along(LogicalAxis::Inline), along(LogicalAxis::Block))
     }
 
     pub(crate) fn margins(

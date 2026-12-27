@@ -203,6 +203,16 @@ fn cells_line_up_on_their_baselines() {
             [0.0, 26.0],
         ),
         (
+            "table / row / cell has 10 on 20 / cell has 14 on 14",
+            &[20.0],
+            [0.0, 6.0],
+        ),
+        (
+            "table / row / cell has 0 on 20 / cell has 0 on 30",
+            &[10.0],
+            [10.0, 0.0],
+        ),
+        (
             "table / row 40 / cell has 20 middle / cell has 10 bottom",
             &[40.0],
             [10.0, 30.0],

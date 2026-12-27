@@ -152,11 +152,11 @@ interpolates_inside! {
     BackgroundSizeComponent { Value not_negative }
     ColumnWidth { Length not_negative }
     ComputedColor { Absolute }
-    FlexBasis { Value not_negative }
+    FlexBasis { Width }
     Gap { Length not_negative }
     Inset { Value }
     Margin { Value }
-    Size { Value not_negative, FitContent not_negative }
+    Size { Value not_negative, FitContentWithin not_negative }
     TextDecorationThickness { Length }
     TextUnderlineOffset { Length }
 }

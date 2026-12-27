@@ -1,3 +1,5 @@
+use css_flow::LogicalAxis;
+
 use crate::{BlockBoxSizing, BlockSizeValue, BlockStyle, FlowAxes, FlowLength, LinePair, PerAxis};
 
 use super::{TableCell, TableGrid};
@@ -16,8 +18,8 @@ impl TableAxisStyle {
     pub fn of(style: &BlockStyle, flow: FlowAxes) -> PerAxis<Self> {
         let size = |value| match value {
             BlockSizeValue::Length(length)
-                if length.percentage != 0.0
-                    && (length.px != 0.0 || style.has_nonlinear_lengths) =>
+                if length.has_percentage()
+                    && (length.only_percentage().is_none() || style.has_nonlinear_lengths) =>
             {
                 BlockSizeValue::Auto
             },
@@ -101,9 +103,7 @@ impl TableAxisStyle {
 
 pub(super) fn percentage(value: BlockSizeValue) -> Option<f32> {
     match value {
-        BlockSizeValue::Length(length) if length.px == 0.0 && length.percentage > 0.0 => {
-            Some(length.percentage)
-        },
+        BlockSizeValue::Length(length) => length.only_percentage().filter(|share| *share > 0.0),
         _ => None,
     }
 }
@@ -129,6 +129,7 @@ pub enum TableCellAlignment {
 pub struct TableCellStyle {
     pub sizes: PerAxis<TableAxisStyle>,
     pub alignment: TableCellAlignment,
+    pub is_unsafe: bool,
     pub contents_follow_height: bool,
 }
 
@@ -156,7 +157,7 @@ impl CollapsedTracks {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableStyles {
     pub table: PerAxis<TableAxisStyle>,
-    pub inline_margins: FlowLength,
+    pub margins: PerAxis<LinePair<FlowLength>>,
     pub spacing: PerAxis<f32>,
     pub is_fixed: bool,
     pub percentages_widen: bool,
@@ -169,14 +170,31 @@ pub struct TableStyles {
 }
 
 impl TableStyles {
+    pub(super) fn border_box(
+        &self,
+        axis: LogicalAxis,
+        value: BlockSizeValue,
+        containing: PerAxis<Option<f32>>,
+        edges: f32,
+    ) -> Option<f32> {
+        let basis = containing.copied(axis);
+        if value != BlockSizeValue::Stretch {
+            return self.table.get(axis).border_box(value, basis, edges);
+        }
+        let margins = self.outside(axis, containing.inline.unwrap_or(0.0));
+        basis.map(|basis| (basis - margins).max(edges))
+    }
+
+    pub(super) fn outside(&self, axis: LogicalAxis, containing: f32) -> f32 {
+        let margins = self.margins.get(axis);
+        margins.start.resolve(containing) + margins.end.resolve(containing)
+    }
+
     pub(super) fn sizes_by_first_row(&self) -> bool {
         self.is_fixed
             && !matches!(
                 self.table.inline.preferred,
-                BlockSizeValue::Auto
-                    | BlockSizeValue::None
-                    | BlockSizeValue::MaxContent
-                    | BlockSizeValue::FitContent(_)
+                BlockSizeValue::Auto | BlockSizeValue::None | BlockSizeValue::MaxContent
             )
     }
 }

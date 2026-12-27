@@ -26,7 +26,6 @@ fn rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
         &InteractionStates::default(),
     );
     let fragments = layout(&document, &styles, 800.0, 600.0).expect("layout");
-    eprintln!("block algorithms: {:?}", fragments.block_algorithm_counts());
     ids.iter()
         .map(|name| {
             let id = find(&document, document.document(), name).expect(name);
@@ -334,14 +333,6 @@ fn relative_table_parts_move_their_positioned_descendants() {
             "{label}: the positioned descendant resolves from the translated table part; part={part:?}, absolute={absolute:?}"
         );
     }
-}
-
-#[test]
-fn plain_in_flow_table_block_algorithm_census() {
-    let html = "<html><body style=\"margin:0\">\
-        <div id=\"parent\"><table><tr><td>cell</td></tr></table><div id=\"sibling\">after</div></div>\
-        </body></html>";
-    let _ = rects(html, &["parent", "sibling"]);
 }
 
 #[test]

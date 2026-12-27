@@ -1,4 +1,4 @@
-use buckram::{AlgorithmNodeId, AlgorithmTree, BoxId, FragmentTree, GridGeometry};
+use buckram::{AlgorithmNodeId, AlgorithmTree, BoxId, FragmentTree};
 
 use crate::layout::TextMeasure;
 
@@ -22,20 +22,6 @@ pub(super) fn record_boxes<C>(
             fragments.record_grid_geometry(*box_id, geometry.clone());
         }
     }
-}
-
-pub(super) fn collect(tree: &Tree, root: AlgorithmNodeId) -> Vec<(BoxId, GridGeometry)> {
-    let mut out = Vec::new();
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        if let Some(box_id) = *tree.source(node)
-            && let Some(geometry) = tree.grid_geometry(node)
-        {
-            out.push((box_id, geometry));
-        }
-        stack.extend(tree.children(node).iter().copied());
-    }
-    out
 }
 
 #[cfg(test)]

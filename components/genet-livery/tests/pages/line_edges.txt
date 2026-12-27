@@ -1,0 +1,482 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } i, b { font-style: normal; font-weight: normal } .P { padding: 0 5px } .L { padding-left: 5px } .E { padding-right: 5px } .n { width: min-content } .m { width: max-content } .s { float: left } .I { display: inline-block }
+== opening edge moves with its word
+.box x 0 0 70 20
+.box e 0 10 40 10
+.text 0 0 30 10
+.text 5 10 30 10
+<div class=x style="width: 70px">xxx <b class="e P">xxx</b></div>
+== opening edge alone does not fit
+.box x 0 0 43 20
+.box e 0 10 40 10
+.text 0 0 30 10
+.text 5 10 30 10
+<div class=x style="width: 43px">xxx <b class="e P">xxx</b></div>
+== closing edge does not fit
+.box x 0 0 35 20
+.box e 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 35px"><b class="e P">xxx</b> xxx</div>
+== closing edge does not fit after a word
+.box x 0 0 72 30
+.box e 0 10 35 10
+.text 0 0 30 10
+.text 0 10 30 10
+.text 0 20 30 10
+<div class=x style="width: 72px">xxx <b class="e E">xxx</b> xxx</div>
+== closing edge after a space at the end of the line
+.box x 0 0 40 20
+.box e 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 40px"><b class="e P">xxx </b>xxx</div>
+== closing edge after a space that does not fit
+.box x 0 0 35 20
+.box e 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 35px"><b class="e P">xxx </b>xxx</div>
+== closing edge after a space, text follows
+.box x 0 0 90 10
+.box e 0 0 50 10
+.text 5 0 30 10
+.text 50 0 30 10
+<div class=x style="width: 90px"><b class="e P">xxx </b>xxx</div>
+== shrink to fit with a space before the closing edge
+.box x 0 0 40 10
+.box e 0 0 40 10
+.text 5 0 30 10
+<div class="x s"><b class="e P">xxx </b></div>
+== inline block with a space before the closing edge
+.box x 0 0 40 10
+.box e 0 0 40 10
+.text 5 0 30 10
+<div><span class="x I"><b class="e P">xxx </b></span></div>
+== space before the opening edge at the line's end
+.box x 0 0 30 20
+.box e 0 10 40 10
+.text 0 0 30 10
+.text 5 10 30 10
+<div class=x style="width: 30px">xxx <b class="e P">xxx</b></div>
+== nested edges
+.box x 0 0 72 30
+.box e 0 10 40 10
+.box f 5 10 30 10
+.text 0 0 30 10
+.text 10 10 20 10
+.text 0 20 30 10
+<div class=x style="width: 72px">xxx <b class="e P"><i class="f P">xx</i></b> xxx</div>
+== nested closing edges that do not fit
+.box x 0 0 45 20
+.box e 0 0 50 10
+.box f 5 0 40 10
+.text 10 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 45px"><b class="e P"><i class="f P">xxx</i></b> xxx</div>
+== opening edge after a closing edge
+.box x 0 0 45 10
+.box e 0 0 40 10
+.box f 40 0 40 10
+.text 5 0 30 10
+.text 45 0 30 10
+<div class=x style="width: 45px"><b class="e P">xxx</b><i class="f P">xxx</i></div>
+== two padded words with a space between
+.box x 0 0 85 20
+.box e 0 0 40 10
+.box f 0 10 40 10
+.text 5 0 30 10
+.text
+.text 5 10 30 10
+<div class=x style="width: 85px"><b class="e P">xxx</b> <i class="f P">xxx</i></div>
+== two padded words that fit exactly
+.box x 0 0 90 10
+.box e 0 0 40 10
+.box f 50 0 40 10
+.text 5 0 30 10
+.text
+.text 55 0 30 10
+<div class=x style="width: 90px"><b class="e P">xxx</b> <i class="f P">xxx</i></div>
+== padded span over two lines
+.box x 0 0 45 20
+.text 5 0 30 10 | 0 10 30 10
+<div class=x style="width: 45px"><b class="e P">xxx xxx</b></div>
+== margins at the edges
+.box x 0 0 75 20
+.box e 3 10 30 10
+.text 0 0 30 10
+.text 3 10 30 10
+.text 46 10 10 10
+<div class=x style="width: 75px">xxx <b class="e" style="margin: 0 3px">xxx</b> x</div>
+== negative closing margin
+.differs a negative margin makes room, Chromium breaks before it
+.box x 0 0 65 20
+.box e 0 10 30 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 65px">xxx <b class="e" style="margin-right: -5px">xxx</b></div>
+== min-content with padded words
+.box x 0 0 40 30
+.box e 0 10 40 10
+.text 0 0 10 10
+.text 5 10 30 10
+.text 0 20 20 10
+<div class="n x">x <b class="e P">xxx</b> xx</div>
+== min-content with nested edges
+.box x 0 0 70 20
+.box e 0 10 50 10
+.text 0 0 10 10
+.text 10 10 30 10
+.text 50 10 20 10
+<div class="n x">x <b class="e P"><i class="f P">xxx</i></b>xx</div>
+== max-content with padded words
+.box x 0 0 90 10
+.box e 20 0 40 10
+.text 0 0 10 10
+.text 25 0 30 10
+.text 70 0 20 10
+<div class="m x">x <b class="e P">xxx</b> xx </div>
+== inline block beside a closing edge
+.box x 0 0 55 20
+.box e 0 0 35 20
+.box a 0 10 20 10
+.text 5 0 30 10
+.text 0 10 20 10
+<div class=x style="width: 55px"><b class="e P">xxx <span class="a I">xx</span></b></div>
+== inline block that fits without the closing edge
+.box x 0 0 65 20
+.box e 0 0 35 20
+.box a 0 10 20 10
+.text 5 0 30 10
+.text 0 10 20 10
+<div class=x style="width: 65px"><b class="e P">xxx <span class="a I">xx</span></b></div>
+== break inside a word with padding
+.box x 0 0 33 40
+.box e 0 10 25 20
+.text 0 0 20 10
+.text 5 10 20 10 | 0 20 10 10
+.text 15 20 10 10 | 0 30 10 10
+<div class=x style="width: 33px; overflow-wrap: anywhere">xx<b class="e P">xxx</b>xx</div>
+== forced break right before a closing edge
+.box x 0 0 200 10
+.box e 0 0 40 10
+.box y 0 10 200 10
+.text 5 0 30 10
+.text 0 10 10 10
+<div class=x><b class="e P">xxx<br></b></div><div class=y>y</div>
+== forced break right after an opening edge
+.box x 0 0 200 20
+.box e 0 0 35 20
+.box y 0 20 200 10
+.text 0 10 30 10
+.text 0 20 10 10
+<div class=x><b class="e P"><br>xxx</b></div><div class=y>y</div>
+== nowrap span with padding
+.box x 0 0 60 20
+.box e 0 10 50 10
+.text 0 0 30 10
+.text 5 10 20 10 | 35 10 10 10
+<div class=x style="width: 60px">xxx <b class="e P" style="white-space: nowrap">xx x</b></div>
+== pre-wrap spaces before a closing edge
+.box x 0 0 42 20
+.box e 0 0 60 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 42px; white-space: pre-wrap"><b class="e P">xxx  </b>xxx</div>
+== spaces around an empty padded span
+.box x 0 0 70 20
+.box e 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 70px">xxx <b class="e P"></b> xxx</div>
+== empty padded span at a full line's end
+.box x 0 0 35 20
+.box e 30 0 10 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 35px">xxx<b class="e P"></b> xxx</div>
+== empty span after a full line and a space
+.box x 0 0 30 20
+.box e 30 0 0 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class=x style="width: 30px">xxx <b class="e"></b>xxx</div>
+== hanging spaces in pre-wrap
+.box x 0 0 30 30
+.text 0 0 30 10 | 0 10 20 10 | 0 20 10 10
+<div class=x style="width: 30px; white-space: pre-wrap">xxx   xx   x</div>
+== hanging spaces in pre-wrap before a break
+.box x 0 0 30 30
+.text 0 0 30 10
+.text 0 10 20 10 | 0 20 10 10
+<div class=x style="width: 30px; white-space: pre-wrap">xxx   <br>xx   x</div>
+== centered line with trailing space and closing edge
+.box x 0 0 60 20
+.box e 10 0 40 10
+.text 15 0 30 10
+.text 15 10 30 10
+<div class=x style="width: 60px; text-align: center"><b class="e P">xxx </b>xxx</div>
+== right aligned line with trailing space and closing edge
+.box x 0 0 60 20
+.box e 20 0 40 10
+.text 25 0 30 10
+.text 30 10 30 10
+<div class=x style="width: 60px; text-align: right"><b class="e P">xxx </b>xxx</div>
+== collapsed space between two spans
+.box x 0 0 200 10
+.box e 0 0 40 10
+.box f 40 0 30 10
+.text 5 0 20 10
+.text 45 0 20 10
+<div class=x style="width: 200px"><b class="e P">xx </b><i class="f P"> xx</i></div>
+== right to left with padded words
+.box x 0 0 72 30
+.box e 37 10 35 10
+.text 42 0 30 10
+.text 37 10 30 10
+.text 42 20 30 10
+<div class=x style="width: 72px; direction: rtl">xxx <b class="e E">xxx</b> xxx</div>
+== wide atomic in a padded span
+.box x 0 0 60 30
+.box e 0 10 50 10
+.box a 5 10 40 10
+.text 0 0 20 10
+.text 5 10 10 10
+.text 0 20 20 10
+<div class=x style="width: 60px">xx <b class="e P"><span class="a I" style="width: 40px">x</span></b> xx</div>
+== empty padded span after two words, space overflows
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 70 0 10 10
+.text 0 0 30 10 | 40 0 30 10
+.text 0 10 30 10
+<div style="width: 75px">xxx xxx <b class="b P"></b>xxx</div>
+== empty padded span after two words, space fits
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 70 0 10 10
+.text 0 0 30 10 | 40 0 30 10
+.text 0 10 30 10
+<div style="width: 85px">xxx xxx <b class="b P"></b>xxx</div>
+== empty padded span after two words, all fits before the last word
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 70 0 10 10
+.text 0 0 30 10 | 40 0 30 10
+.text 0 10 30 10
+<div style="width: 95px">xxx xxx <b class="b P"></b>xxx</div>
+== empty padded span after a word without a space
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 30 10 10 10
+.text 0 0 30 10 | 0 10 30 10
+.text 0 20 30 10
+<div style="width: 75px">xxx xxx<b class="b P"></b> xxx</div>
+== closing edge after a space overflows, earlier break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 30 0 40 10
+.text 0 0 20 10
+.text 35 0 30 10
+.text 0 10 30 10
+<div style="width: 67px">xx <b class="b P">xxx </b>xxx</div>
+== closing edge after a space overflows, space fits
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 30 0 40 10
+.text 0 0 20 10
+.text 35 0 30 10
+.text 0 10 30 10
+<div style="width: 77px">xx <b class="b P">xxx </b>xxx</div>
+== closing edge overflows, earlier break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 10 40 10
+.text 0 0 20 10
+.text 5 10 30 10
+.text 0 20 30 10
+<div style="width: 67px">xx <b class="b P">xxx</b> xxx</div>
+== nested closing edges overflow, earlier break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 10 50 10
+.box c 5 10 40 10
+.text 0 0 20 10
+.text 10 10 30 10
+.text 0 20 30 10
+<div style="width: 72px">xx <b class="b P"><b class="c P">xxx</b></b> xxx</div>
+== empty padded span inside a padded span at the end of the line
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 0 50 10
+.box c 35 0 10 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div style="width: 45px"><b class="b P">xxx <b class="c P"></b></b>xxx</div>
+== empty padded span inside a padded span at the start of a line
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 10 50 10
+.box c 5 10 10 10
+.text 0 0 30 10
+.text 15 10 30 10
+<div style="width: 45px">xxx <b class="b P"><b class="c P"></b>xxx</b></div>
+== inline-block then closing edge then inline-block
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 2 30 10
+.box i 5 0 20 10
+.box j 0 12 20 10
+<div style="width: 45px"><b class="b P"><i class="i I"></i></b><i class="j I"></i></div>
+== a word break opportunity first
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 10 20
+.text 0 10 40 10
+<div class="x" style="width: 10px"><wbr>xxxx</div>
+== a zero width space first
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 10 20
+.text 0 10 40 10
+<div class="x" style="width: 10px">&#8203;xxxx</div>
+== a zero width space between
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 45 20
+.text 0 0 40 10 | 0 10 20 10
+<div class="x" style="width: 45px">xx&#8203;xx&#8203;xx</div>
+== wbr between
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 45 20
+.text 0 0 20 10
+.text 20 0 20 10
+.text 0 10 20 10
+<div class="x" style="width: 45px">xx<wbr>xx<wbr>xx</div>
+== wbr in nowrap
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 45 20
+.text 0 0 20 10
+.text 20 0 20 10
+.text 0 10 20 10
+<div class="x" style="width: 45px; white-space: nowrap">xx<wbr>xx<wbr>xx</div>
+== wbr with a padded span
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 45 20
+.box b 0 0 25 20
+.text 0 0 20 10
+.text 0 10 20 10
+.text 25 10 20 10
+<div class="x" style="width: 45px">xx<b class="b P"><wbr>xx</b><wbr>xx</div>
+== abs before a wrapped word
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 30 0 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 45px">xxx <i class="i A"></i>xxx</div>
+== abs before a wrapped word, no space fits
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 30px">xxx <i class="i A"></i>xxx</div>
+== abs before the space
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 30 0 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div style="width: 45px">xxx<i class="i A"></i> xxx</div>
+== abs in the middle of a word that wraps
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 10 10 5 5
+.text 0 0 30 10 | 0 10 10 10
+.text 10 10 20 10
+<div style="width: 45px">xxx x<i class="i A"></i>xx</div>
+== abs at the end after a space
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 30 0 5 5
+.text 0 0 30 10
+<div style="width: 45px">xxx <i class="i A"></i></div>
+== abs after an inline-block that wraps
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 20 10 5 5
+.box j 0 10 20 10
+.text 0 0 30 10
+<div style="width: 45px">xxx <i class="j I"></i><i class="i A"></i></div>
+== abs inside a padded span that wraps
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 5 10 5 5
+.box b 0 10 40 10
+.text 0 0 30 10
+.text 5 10 30 10
+<div style="width: 45px">xxx <b class="b P"><i class="i A"></i>xxx</b></div>
+== abs at the end inside a padded span
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 35 0 5 5
+.box b 0 0 40 10
+.text 5 0 30 10
+.text 0 10 30 10
+<div style="width: 45px"><b class="b P">xxx<i class="i A"></i></b> xxx</div>
+== abs after a break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div>xxx<br><i class="i A"></i>xxx</div>
+== abs before a break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 30 0 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div>xxx<i class="i A"></i><br>xxx</div>
+== abs after a last break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box i 0 10 5 5
+.box x 0 0 200 10
+.text 0 0 30 10
+<div class="x">xxx<br><i class="i A"></i></div>
+== abs alone
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box i 0 0 5 5
+.box x 0 0 200 0
+<div class="x"><i class="i A"></i></div>
+== abs centred
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 45 0 5 5
+.text 15 0 30 10
+<div style="width: 60px; text-align: center">xxx<i class="i A"></i></div>
+== abs right aligned with a space
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.differs the static position of a box in the middle of a line
+.box i 60 0 5 5
+.text 30 0 30 10
+<div style="width: 60px; text-align: right">xxx <i class="i A"></i></div>
+== abs in pre-wrap after spaces
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box i 0 10 5 5
+.text 0 0 30 10
+.text 0 10 30 10
+<div class="w" style="width: 45px">xxx  <i class="i A"></i>xxx</div>
+== empty span after a last break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 200 10
+.box b 0 10 0 0
+.text 0 0 30 10
+<div class="x">xxx<br><b class="b"></b></div>
+== empty padded span after a last break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box x 0 0 200 20
+.box b 0 10 10 10
+.text 0 0 30 10
+<div class="x">xxx<br><b class="b P"></b></div>
+== boxes of preserved spaces at the end of a line
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 0 70 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class="w" style="width: 45px"><b class="b">xxx    </b>xxx</div>
+== boxes of preserved spaces before a break
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 0 70 10
+.text 0 0 30 10
+.text 0 10 30 10
+<div class="w" style="width: 45px"><b class="b">xxx    </b><br>xxx</div>
+== boxes of preserved spaces, word after in the same span
+.css .I { width: 20px; height: 10px } .A { position: absolute; width: 5px; height: 5px } .w { white-space: pre-wrap }
+.box b 0 0 70 20
+.text 0 0 30 10 | 0 10 30 10
+<div class="w" style="width: 45px"><b class="b">xxx    xxx</b></div>

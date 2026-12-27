@@ -216,3 +216,20 @@ fn hidden_generated_text_keeps_layout_but_is_not_named_or_visible() {
         .unwrap();
     assert_eq!(doc.generated_text(id).0, "");
 }
+
+#[test]
+fn a_box_with_generated_text_paints_its_border_once() {
+    let mut doc = document(
+        "<b class=label></b><b class=label>text</b>",
+        ".label { display: inline-block; border: 2px solid; padding: 3px; } .label::before { content: 'a' }",
+    );
+    let paint = doc.frame(320, 200).unwrap();
+    let borders = paint.commands().iter().filter_map(|command| match command {
+        PaintCmd::DrawBorder(item) => Some(item.placement.bounds.min.x),
+        _ => None,
+    });
+    let borders = borders.collect::<Vec<_>>();
+    assert_eq!(borders.len(), 2, "{borders:?}");
+    assert_eq!(borders[0], 0.0);
+    assert!(borders[1] > 10.0, "{borders:?}");
+}

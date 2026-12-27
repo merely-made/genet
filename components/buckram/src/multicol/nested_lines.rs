@@ -74,6 +74,18 @@ impl BlockColumnLayout {
     }
 }
 
+impl BlockColumnLayout {
+    pub(crate) fn tallest_column(&self) -> f32 {
+        if !self.sections.is_empty() {
+            return self.plan.block_size;
+        }
+        match &self.content {
+            ColumnContent::Blocks(runs) => self.plan.tallest(|index| runs[index].end),
+            ColumnContent::Lines { lines, .. } => self.plan.tallest(|index| lines[index].1),
+        }
+    }
+}
+
 fn cloned_fixed_breaks(content: f32, outer: f32, decoration: f32) -> Vec<f32> {
     let space = outer - decoration;
     let full = ((content / space).ceil() as usize)

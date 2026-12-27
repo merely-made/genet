@@ -1,6 +1,6 @@
 use css_flow::LogicalAxis;
 
-use super::item::{GridItem, apply_ratio, clamp, is_sizing_keyword, or_zero};
+use super::item::{GridItem, ItemArea, clamp, or_zero};
 use super::lines::{LinePair, PerAxis};
 use super::measure::{Available, ItemMeasure, SizeQuery};
 use super::tracks::GridTrack;
@@ -132,26 +132,6 @@ pub struct PlacedItem {
     pub area: PerAxis<LinePair<f32>>,
 }
 
-fn resolved_alignment(item: &GridItem, axis: LogicalAxis, inherent: Option<f32>) -> SelfAlignment {
-    let alignment = item.alignment.copied(axis);
-    if alignment.position != SelfPosition::Normal {
-        return alignment;
-    }
-    let boxed = &item.boxed;
-    let sized = inherent.is_some()
-        || is_sizing_keyword(boxed.size.copied(axis))
-        || boxed.replaced
-        || (axis == LogicalAxis::Block && boxed.aspect_ratio.is_some());
-    SelfAlignment {
-        position: if sized {
-            SelfPosition::Start
-        } else {
-            SelfPosition::Stretch
-        },
-        ..alignment
-    }
-}
-
 pub(crate) fn place_item(
     measure: &mut impl ItemMeasure,
     item: &GridItem,
@@ -163,19 +143,7 @@ pub(crate) fn place_item(
         area.block.end - area.block.start,
     );
     let basis = PerAxis::new(Some(area_size.inline), Some(area_size.block));
-    let pb = boxed.padding_border(basis.inline);
-    let adjustment = boxed.sizing_adjustment(basis.inline);
-    let inherent = boxed.border_box(boxed.size, basis, adjustment);
-    let min = boxed.border_box(boxed.min_size, basis, adjustment);
-    let min = PerAxis::new(
-        Some(min.inline.unwrap_or(pb.inline).max(pb.inline)),
-        Some(min.block.unwrap_or(pb.block).max(pb.block)),
-    );
-    let max = boxed.border_box(boxed.max_size, basis, adjustment);
-    let alignment = PerAxis::new(
-        resolved_alignment(item, LogicalAxis::Inline, inherent.inline),
-        resolved_alignment(item, LogicalAxis::Block, inherent.block),
-    );
+    let alignment = item.alignment;
     let margins = PerAxis::new(
         boxed.margins(LogicalAxis::Inline, basis.inline),
         boxed.margins(LogicalAxis::Block, basis.inline),
@@ -191,62 +159,49 @@ pub(crate) fn place_item(
     let keyword_space = |axis: LogicalAxis| match boxed.size.copied(axis) {
         BlockSizeValue::MinContent => Some(Available::MinContent),
         BlockSizeValue::MaxContent => Some(Available::MaxContent),
-        BlockSizeValue::FitContent(limit) => {
+        BlockSizeValue::FitContent => Some(Available::Definite(room.copied(axis))),
+        BlockSizeValue::FitContentWithin(limit) => {
             Some(Available::Definite(or_zero(limit, basis.copied(axis))))
         },
         _ => None,
     };
-    let stretched = |axis: LogicalAxis| {
-        let margin = margins.get(axis);
-        (margin.start.is_some()
-            && margin.end.is_some()
-            && alignment.get(axis).position == SelfPosition::Stretch)
-            .then(|| room.copied(axis))
+    let own_area = ItemArea {
+        size: basis,
+        margins: PerAxis::new(
+            fixed(LogicalAxis::Inline),
+            fixed(LogicalAxis::Block) + item.baseline_shim,
+        ),
     };
-
-    let inline = inherent
-        .inline
-        .or_else(|| match keyword_space(LogicalAxis::Inline) {
-            Some(space) => Some(measure.measure(
-                item.index,
-                LogicalAxis::Inline,
-                SizeQuery {
-                    known: PerAxis::default(),
-                    basis,
-                    available: PerAxis::new(space, Available::Definite(room.block)),
-                    content_sized: PerAxis::default(),
-                },
-            )),
-            None => stretched(LogicalAxis::Inline),
-        })
-        .map(|size| clamp(size, min.inline, max.inline));
-    let size = apply_ratio(PerAxis::new(inline, inherent.block), boxed.aspect_ratio);
-    let block = size
-        .block
-        .or_else(|| match keyword_space(LogicalAxis::Block) {
-            Some(space) => Some(measure.measure(
-                item.index,
-                LogicalAxis::Block,
-                SizeQuery {
-                    known: PerAxis::new(size.inline, None),
-                    basis,
-                    available: PerAxis::new(
-                        Available::Definite(size.inline.unwrap_or(room.inline)),
-                        space,
-                    ),
-                    content_sized: PerAxis::default(),
-                },
-            )),
-            None => stretched(LogicalAxis::Block),
-        });
+    let (sizes, [min, max]) = item.known_sizes(measure, own_area);
+    let mut known = sizes;
+    if known.inline.is_none()
+        && let Some(space) = keyword_space(LogicalAxis::Inline)
+    {
+        let query = SizeQuery {
+            known: PerAxis::default(),
+            basis,
+            available: PerAxis::new(space, Available::Definite(room.block)),
+            content_sized: PerAxis::default(),
+        };
+        let size = measure.measure(item.index, LogicalAxis::Inline, query);
+        known.inline = Some(clamp(size, min.inline, max.inline));
+    }
+    if known.block.is_none()
+        && let Some(space) = keyword_space(LogicalAxis::Block)
+    {
+        let inline = known.inline.unwrap_or(room.inline);
+        let query = SizeQuery {
+            known: PerAxis::new(known.inline, None),
+            basis,
+            available: PerAxis::new(Available::Definite(inline), space),
+            content_sized: PerAxis::default(),
+        };
+        let size = measure.measure(item.index, LogicalAxis::Block, query);
+        known.block = Some(clamp(size, min.block, max.block));
+    }
     let content_sized = PerAxis::new(
-        inherent.inline.is_none() && keyword_space(LogicalAxis::Inline).is_some(),
-        size.block.is_none() && keyword_space(LogicalAxis::Block).is_some(),
-    );
-    let size = apply_ratio(PerAxis::new(size.inline, block), boxed.aspect_ratio);
-    let known = PerAxis::new(
-        size.inline.map(|size| clamp(size, min.inline, max.inline)),
-        size.block.map(|size| clamp(size, min.block, max.block)),
+        sizes.inline.is_none() && known.inline.is_some(),
+        sizes.block.is_none() && known.block.is_some(),
     );
     let output = measure.layout(
         item.index,
@@ -324,12 +279,7 @@ mod tests {
 
     fn aligned(position: ContentPosition) -> Vec<f32> {
         let mut tracks = vec![gutter(), track(10.0), gutter(), track(10.0), gutter()];
-        align_tracks(
-            100.0,
-            5.0,
-            &mut tracks,
-            ContentAlignment::of(position),
-        );
+        align_tracks(100.0, 5.0, &mut tracks, ContentAlignment::of(position));
         tracks
             .iter()
             .skip(1)

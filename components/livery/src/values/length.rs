@@ -1,4 +1,8 @@
+mod linear;
+
 use std::{fmt, str::FromStr};
+
+pub use linear::LinearLength;
 
 use cssparser::Token;
 
@@ -782,110 +786,28 @@ impl MathLengthPercentage {
         value.unwrap_or(0.0)
     }
 
-    fn evaluate(
+    fn evaluate(self, resolve: impl FnMut(MathOperand) -> Option<EvaluatedMath>) -> Option<f32> {
+        evaluated_value(self.run(EvaluatedMath::None, resolve, applied)?)
+    }
+
+    fn run<T: Copy>(
         self,
-        mut resolve: impl FnMut(MathOperand) -> Option<EvaluatedMath>,
-    ) -> Option<f32> {
-        let mut stack = [EvaluatedMath::None; MAX_MATH_TOKENS];
+        nothing: T,
+        mut resolve: impl FnMut(MathOperand) -> Option<T>,
+        apply: impl Fn(MathOperation, &[T]) -> Option<T>,
+    ) -> Option<T> {
+        let mut stack = [nothing; MAX_MATH_TOKENS];
         let mut len = 0;
         for token in self.tokens() {
-            match token {
-                MathToken::Operand(index) => {
-                    if len == stack.len() {
-                        return None;
-                    }
-                    stack[len] = resolve(self.operand(usize::from(index)))?;
-                    len += 1;
-                },
-                MathToken::Operation(operation) => {
-                    let arity = MathToken::Operation(operation).arity();
-                    if len < arity {
-                        return None;
-                    }
-                    let start = len - arity;
-                    let result = match operation {
-                        MathOperation::Clamp => {
-                            let minimum = evaluated_bound(stack[start], f32::NEG_INFINITY)?;
-                            let value = evaluated_value(stack[start + 1])?;
-                            let maximum = evaluated_bound(stack[start + 2], f32::INFINITY)?;
-                            EvaluatedMath::Value(greater(lesser(value, maximum), minimum))
-                        },
-                        MathOperation::Round => {
-                            let strategy = evaluated_strategy(stack[start])?;
-                            let value = evaluated_value(stack[start + 1])?;
-                            let step = evaluated_value(stack[start + 2])?;
-                            EvaluatedMath::Value(rounded(strategy, value, step))
-                        },
-                        MathOperation::Sin
-                        | MathOperation::Cos
-                        | MathOperation::Tan
-                        | MathOperation::Asin
-                        | MathOperation::Acos
-                        | MathOperation::Atan
-                        | MathOperation::Sqrt
-                        | MathOperation::Ln
-                        | MathOperation::Exp
-                        | MathOperation::Abs
-                        | MathOperation::Sign => {
-                            let value = evaluated_value(stack[start])?;
-                            EvaluatedMath::Value(match operation {
-                                MathOperation::Sin => value.sin(),
-                                MathOperation::Cos => value.cos(),
-                                MathOperation::Tan => value.tan(),
-                                MathOperation::Asin => value.asin(),
-                                MathOperation::Acos => value.acos(),
-                                MathOperation::Atan => value.atan(),
-                                MathOperation::Sqrt => value.sqrt(),
-                                MathOperation::Ln => value.ln(),
-                                MathOperation::Exp => value.exp(),
-                                MathOperation::Abs => value.abs(),
-                                MathOperation::Sign if value == 0.0 => value,
-                                MathOperation::Sign => value.signum(),
-                                _ => unreachable!(),
-                            })
-                        },
-                        operation => {
-                            let left = evaluated_value(stack[start])?;
-                            let right = evaluated_value(stack[start + 1])?;
-                            let value = match operation {
-                                MathOperation::Add => left + right,
-                                MathOperation::Subtract => left - right,
-                                MathOperation::Multiply => left * right,
-                                MathOperation::Divide => left / right,
-                                MathOperation::Min => lesser(left, right),
-                                MathOperation::Max => greater(left, right),
-                                MathOperation::Mod => modulus(left, right),
-                                MathOperation::Rem => left % right,
-                                MathOperation::Atan2 => left.atan2(right),
-                                MathOperation::Pow => left.powf(right),
-                                MathOperation::Hypot => left.hypot(right),
-                                MathOperation::Log => left.log(right),
-                                MathOperation::Clamp
-                                | MathOperation::Round
-                                | MathOperation::Sin
-                                | MathOperation::Cos
-                                | MathOperation::Tan
-                                | MathOperation::Asin
-                                | MathOperation::Acos
-                                | MathOperation::Atan
-                                | MathOperation::Sqrt
-                                | MathOperation::Ln
-                                | MathOperation::Exp
-                                | MathOperation::Abs
-                                | MathOperation::Sign => unreachable!(),
-                            };
-                            EvaluatedMath::Value(value)
-                        },
-                    };
-                    stack[start] = result;
-                    len = start + 1;
-                },
-            }
+            let start = usize::checked_sub(len, token.arity())?;
+            let value = match token {
+                MathToken::Operand(index) => resolve(self.operand(usize::from(index)))?,
+                MathToken::Operation(operation) => apply(operation, &stack[start..len])?,
+            };
+            *stack.get_mut(start)? = value;
+            len = start + 1;
         }
-        if len != 1 {
-            return None;
-        }
-        evaluated_value(stack[0])
+        (len == 1).then_some(stack[0])
     }
 
     fn expression_string(self) -> Option<String> {
@@ -975,6 +897,83 @@ pub(in crate::values) fn within_layout(value: f32) -> f32 {
     } else {
         value.clamp(-LARGEST_LAYOUT_LENGTH, LARGEST_LAYOUT_LENGTH)
     }
+}
+
+fn applied(operation: MathOperation, values: &[EvaluatedMath]) -> Option<EvaluatedMath> {
+    Some(match operation {
+        MathOperation::Clamp => {
+            let minimum = evaluated_bound(values[0], f32::NEG_INFINITY)?;
+            let value = evaluated_value(values[1])?;
+            let maximum = evaluated_bound(values[2], f32::INFINITY)?;
+            EvaluatedMath::Value(greater(lesser(value, maximum), minimum))
+        },
+        MathOperation::Round => {
+            let strategy = evaluated_strategy(values[0])?;
+            let value = evaluated_value(values[1])?;
+            let step = evaluated_value(values[2])?;
+            EvaluatedMath::Value(rounded(strategy, value, step))
+        },
+        MathOperation::Sin
+        | MathOperation::Cos
+        | MathOperation::Tan
+        | MathOperation::Asin
+        | MathOperation::Acos
+        | MathOperation::Atan
+        | MathOperation::Sqrt
+        | MathOperation::Ln
+        | MathOperation::Exp
+        | MathOperation::Abs
+        | MathOperation::Sign => {
+            let value = evaluated_value(values[0])?;
+            EvaluatedMath::Value(match operation {
+                MathOperation::Sin => value.sin(),
+                MathOperation::Cos => value.cos(),
+                MathOperation::Tan => value.tan(),
+                MathOperation::Asin => value.asin(),
+                MathOperation::Acos => value.acos(),
+                MathOperation::Atan => value.atan(),
+                MathOperation::Sqrt => value.sqrt(),
+                MathOperation::Ln => value.ln(),
+                MathOperation::Exp => value.exp(),
+                MathOperation::Abs => value.abs(),
+                MathOperation::Sign if value == 0.0 => value,
+                MathOperation::Sign => value.signum(),
+                _ => unreachable!(),
+            })
+        },
+        operation => {
+            let left = evaluated_value(values[0])?;
+            let right = evaluated_value(values[1])?;
+            let value = match operation {
+                MathOperation::Add => left + right,
+                MathOperation::Subtract => left - right,
+                MathOperation::Multiply => left * right,
+                MathOperation::Divide => left / right,
+                MathOperation::Min => lesser(left, right),
+                MathOperation::Max => greater(left, right),
+                MathOperation::Mod => modulus(left, right),
+                MathOperation::Rem => left % right,
+                MathOperation::Atan2 => left.atan2(right),
+                MathOperation::Pow => left.powf(right),
+                MathOperation::Hypot => left.hypot(right),
+                MathOperation::Log => left.log(right),
+                MathOperation::Clamp
+                | MathOperation::Round
+                | MathOperation::Sin
+                | MathOperation::Cos
+                | MathOperation::Tan
+                | MathOperation::Asin
+                | MathOperation::Acos
+                | MathOperation::Atan
+                | MathOperation::Sqrt
+                | MathOperation::Ln
+                | MathOperation::Exp
+                | MathOperation::Abs
+                | MathOperation::Sign => unreachable!(),
+            };
+            EvaluatedMath::Value(value)
+        },
+    })
 }
 
 fn lesser(left: f32, right: f32) -> f32 {

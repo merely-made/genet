@@ -688,6 +688,7 @@ where
         self.custom.get(&id)
     }
 
+    #[cfg(test)]
     pub(crate) fn get_mut(&mut self, id: Id) -> Option<&mut ComputedValues> {
         self.invalidate_used_colors();
         self.values.get_mut(&id)

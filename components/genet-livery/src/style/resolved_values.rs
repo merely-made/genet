@@ -2,8 +2,8 @@ use livery::{
     ShorthandId,
     values::{
         AnimationDuration, AutoColor, BorderWidth, ColumnWidth, Display, FlexBasis, Inset, Length,
-        LengthPercentage, LengthUnit, LineHeight, Margin, OutlineOffset, OutlineStyle, Spacing,
-        Transform,
+        LengthPercentage, LengthUnit, LineHeight, Margin, OutlineOffset, OutlineStyle, Size,
+        Spacing, Transform,
     },
 };
 
@@ -281,11 +281,15 @@ fn computed_value_css(value: PropertyValue) -> String {
 
 fn computed_flex_basis_css(value: PropertyValue) -> String {
     match value {
-        PropertyValue::FlexBasis(FlexBasis::Value(LengthPercentage::Zero)) => "0px".to_owned(),
-        PropertyValue::FlexBasis(FlexBasis::Value(LengthPercentage::Length(Length {
-            value,
-            unit: LengthUnit::Px,
-        }))) => used_px(value),
+        PropertyValue::FlexBasis(FlexBasis::Width(Size::Value(LengthPercentage::Zero))) => {
+            "0px".to_owned()
+        },
+        PropertyValue::FlexBasis(FlexBasis::Width(Size::Value(LengthPercentage::Length(
+            Length {
+                value,
+                unit: LengthUnit::Px,
+            },
+        )))) => used_px(value),
         value => computed_value_css(value),
     }
 }

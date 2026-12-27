@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kurbo::Affine;
 
-use super::*;
+use super::{shaped::FontRun, *};
 use crate::paint::affine;
 
 /// The values an instance of a variable font is drawn with, by axis.
@@ -94,15 +94,17 @@ fn named(hash: u64) -> FontInstanceKey {
     FontInstanceKey::new(IdNamespace((hash >> 32) as u32), hash as u32)
 }
 
+pub(super) fn axes(variations: &[parley::FontVariation]) -> Axes {
+    let by_tag = variations
+        .iter()
+        .map(|axis| (axis.tag.to_bytes(), axis.value))
+        .collect::<BTreeMap<_, _>>();
+    by_tag.into_iter().collect()
+}
+
 impl TextSystem {
-    pub(super) fn intern_font<B: parley::Brush>(
-        &mut self,
-        run: &parley::Run<'_, B>,
-    ) -> FontInstanceKey {
-        let font = run.font();
-        let axes = (run.axes().iter())
-            .map(|axis| (axis.tag.to_bytes(), axis.value))
-            .collect::<BTreeMap<_, _>>();
+    pub(super) fn intern_font(&mut self, run: &FontRun) -> FontInstanceKey {
+        let FontRun { font, axes, .. } = run;
         let bits = axes.iter().map(|(tag, value)| (*tag, value.to_bits()));
         let identity = (font.data.id(), font.index, bits.collect::<Vec<_>>());
         if let Some(key) = self.font_instances.keys.get(&identity) {
@@ -119,13 +121,12 @@ impl TextSystem {
         let on_axes = (identity.2.iter())
             .flat_map(|(tag, value)| tag.iter().copied().chain(value.to_le_bytes()));
         let key = named(hash_on(*hash, on_axes));
-        let axes = axes.into_iter().collect::<Axes>();
-        self.letters.learn(key, font, &axes);
+        self.letters.learn(key, font, axes);
         self.fonts.entry(key).or_insert_with(|| FontResource {
             key,
             data: Arc::clone(data),
             index: font.index,
-            axes,
+            axes: axes.clone(),
         });
         self.font_instances.keys.insert(identity, key);
         key

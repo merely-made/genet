@@ -7,7 +7,6 @@ use std::{fmt::Write, fs, path::Path};
 const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 const WINDOW: (u32, u32) = (800, 600);
 const TOLERANCE: f32 = 0.51;
-const LINE_TOLERANCE: f32 = 0.8;
 
 type Node = <StaticDocument as LayoutDom>::NodeId;
 type Run = [f32; 4];
@@ -103,7 +102,7 @@ fn lay_out(page: &Page) -> LiveryDocument<StaticDocument> {
         page.css
     );
     let device = Device::screen(WINDOW.0 as f32, WINDOW.1 as f32);
-    let mut document = LiveryDocument::new(dom, StyleSet::cambium(&[&css]), device);
+    let mut document = LiveryDocument::new(dom, StyleSet::page(&[&css]), device);
     document.set_font_resource("a.ttf", AHEM.to_vec());
     document.frame(WINDOW.0, WINDOW.1).expect("a layout");
     document
@@ -117,8 +116,12 @@ fn found_box(document: &LiveryDocument<StaticDocument>, id: &str) -> Option<Run>
     };
     let node = node?;
     let layout = document.retained_layout().expect("a layout");
-    let Some(parts) = layout.inline_box_fragments(node) else {
-        return document.fragment_rect(node);
+    let parts: Vec<PhysicalRect> = match layout.inline_box_fragments(node) {
+        Some(parts) => parts.to_vec(),
+        None => layout
+            .outer_box_fragments(node)
+            .map(|part| **part)
+            .collect(),
     };
     let edges = |part: &PhysicalRect| [part.x, part.y, part.x + part.width, part.y + part.height];
     let solid = parts
@@ -182,14 +185,6 @@ fn same_box(found: Option<Run>, wanted: Option<Run>) -> bool {
     }
 }
 
-fn same_run(found: &Run, wanted: &Run) -> bool {
-    let middle = wanted[1] + wanted[3] / 2.0;
-    (found[0] - wanted[0]).abs() <= TOLERANCE
-        && (found[2] - wanted[2]).abs() <= TOLERANCE
-        && middle >= found[1] - LINE_TOLERANCE
-        && middle <= found[1] + found[3] + LINE_TOLERANCE
-}
-
 fn differences(page: &Page) -> String {
     let document = lay_out(page);
     let mut out = String::new();
@@ -203,10 +198,8 @@ fn differences(page: &Page) -> String {
     for (index, wanted) in page.texts.iter().enumerate() {
         let found = texts.get(index).map_or(&[][..], Vec::as_slice);
         let same = found.len() == wanted.len()
-            && found
-                .iter()
-                .zip(wanted)
-                .all(|(found, wanted)| same_run(found, wanted));
+            && (found.iter().zip(wanted))
+                .all(|(found, wanted)| same_box(Some(*found), Some(*wanted)));
         if !same {
             let _ = writeln!(out, "    text {index}: found {found:?}, wanted {wanted:?}");
         }
@@ -263,4 +256,64 @@ macro_rules! pages {
     };
 }
 
-pages!(table_boxes, table_columns, table_rows);
+pages!(
+    aligned_blocks,
+    balanced_columns,
+    beside_floats,
+    blocks,
+    centered_dialogs,
+    clearance,
+    clipped_axes,
+    collapsed_spaces,
+    containment,
+    controls,
+    empty_elements,
+    fixed_tables,
+    flex_items,
+    flex_widths,
+    float_widths,
+    indents,
+    inline_block_baselines,
+    inline_blocks,
+    inline_boxes,
+    intrinsic_white_space,
+    item_limits,
+    justified_lines,
+    keyword_heights,
+    least_heights,
+    line_breaks,
+    line_directions,
+    line_edges,
+    negative_margins,
+    open_columns,
+    orthogonal_boxes,
+    percentages,
+    positioned_in_inlines,
+    positioned_in_tables,
+    positioned_percentages,
+    positioned_sizes,
+    quirks_images,
+    quirks_lines,
+    ratio_boxes,
+    ratio_flex_items,
+    ratio_keywords,
+    repeated_columns,
+    replaced_boxes,
+    reviewed_boxes,
+    reviewed_tables,
+    right_to_left_blocks,
+    root_boxes,
+    spaced_floats,
+    split_columns,
+    split_inlines,
+    stretched_sizes,
+    table_boxes,
+    table_columns,
+    table_rows,
+    tables,
+    tabs,
+    unusual_lines,
+    vertical_padding,
+    wrapped_flex_lines,
+    wrapping_columns,
+);

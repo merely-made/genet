@@ -1,8 +1,10 @@
 use css_flow::LogicalAxis;
 
 use super::item::{ItemBox, clamp};
+use super::item_box::{add, resolve_size};
 use super::lines::{LinePair, PerAxis};
 use super::measure::Available;
+use crate::block::BlockSizeValue;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ContainerFrame {
@@ -12,6 +14,7 @@ pub struct ContainerFrame {
     pub known: PerAxis<Option<f32>>,
     pub available: PerAxis<Available>,
     pub use_preferred_size: bool,
+    pub limits: PerAxis<LinePair<Option<f32>>>,
     pub scrollbar: PerAxis<LinePair<f32>>,
     pub size_containment: PerAxis<bool>,
 }
@@ -78,10 +81,23 @@ pub(crate) fn constants(frame: &ContainerFrame) -> Constants {
         padding_border_sides.block.start + padding_border_sides.block.end,
     );
     let adjustment = boxed.sizing_adjustment(frame.padding_basis);
-    let min = boxed.border_box(boxed.min_size, frame.parent, adjustment);
-    let max = boxed.border_box(boxed.max_size, frame.parent, adjustment);
+    let border_box = |values: PerAxis<BlockSizeValue>| {
+        let along = |axis: LogicalAxis| {
+            let size = resolve_size(values.copied(axis), frame.parent.copied(axis));
+            add(size, adjustment.copied(axis))
+        };
+        PerAxis::new(along(LogicalAxis::Inline), along(LogicalAxis::Block))
+    };
+    let mut min = border_box(boxed.min_size);
+    let mut max = border_box(boxed.max_size);
+    for axis in [LogicalAxis::Inline, LogicalAxis::Block] {
+        let given = frame.limits.get(axis);
+        for (limit, given) in [(&mut min, given.start), (&mut max, given.end)] {
+            *limit.get_mut(axis) = given.or(limit.copied(axis));
+        }
+    }
     let preferred = if frame.use_preferred_size {
-        boxed.border_box(boxed.size, frame.parent, adjustment)
+        border_box(boxed.size)
     } else {
         PerAxis::default()
     };

@@ -90,7 +90,9 @@ impl ReplayPlane {
     /// The box, if it can be laid out without anything around it.
     pub(in crate::layout) fn alone(&self, root: BoxId) -> Option<Alone> {
         let replay = self.boxes.get(&root)?;
-        replay.rounding?;
+        if replay.rounding?.is_exact() {
+            return None;
+        }
         Some(Alone {
             root,
             node: replay.node.clone()?,

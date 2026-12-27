@@ -1,0 +1,87 @@
+css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px }
+== small text in a high line
+.box x 0 0 200 20
+.box b 0 9 5 5
+.text 0 9 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="font-size: 5px; line-height: 5px">x</span></div>
+== small text in a high line in quirks mode
+.quirks
+.box x 0 0 200 5
+.box b 0 0 5 5
+.text 0 0 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="font-size: 5px; line-height: 5px">x</span></div>
+== only a small box
+.box x 0 0 200 20
+.box b 0 8 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="display: inline-block; width: 5px; height: 5px"></span></div>
+== only a small box in quirks mode
+.quirks
+.box x 0 0 200 5
+.box b 0 0 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="display: inline-block; width: 5px; height: 5px"></span></div>
+== a box and a space
+.box x 0 0 200 20
+.box b 0 8 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="display: inline-block; width: 5px; height: 5px"></span> </div>
+== a box and a space in quirks mode
+.quirks
+.box x 0 0 200 5
+.box b 0 0 5 5
+<div class="x" style="line-height: 20px"><span class="b" style="display: inline-block; width: 5px; height: 5px"></span> </div>
+== a break alone
+.box x 0 0 200 20
+.box b 0 9 0 5
+<div class="x" style="line-height: 20px"><span class="b" style="font-size: 5px; line-height: 5px"><br></span></div>
+== a break alone in quirks mode
+.quirks
+.box x 0 0 200 5
+.box b 0 0 0 5
+<div class="x" style="line-height: 20px"><span class="b" style="font-size: 5px; line-height: 5px"><br></span></div>
+== text and a small span
+.box x 0 0 200 20
+.box b 10 9 5 5
+.text 0 5 10 10
+.text 10 9 5 5
+<div class="x" style="line-height: 20px">a<span class="b" style="font-size: 5px; line-height: 5px">x</span></div>
+== text and a small span in quirks mode
+.quirks
+.box x 0 0 200 20
+.box b 10 9 5 5
+.text 0 5 10 10
+.text 10 9 5 5
+<div class="x" style="line-height: 20px">a<span class="b" style="font-size: 5px; line-height: 5px">x</span></div>
+== a padded empty span
+.box x 0 0 200 20
+.box b 0 5 6 10
+<div class="x" style="line-height: 20px"><span class="b" style="padding: 0 3px; line-height: 7px"></span></div>
+== a padded empty span in quirks mode
+.quirks
+.box x 0 0 200 7
+.box b 0 -2 6 10
+<div class="x" style="line-height: 20px"><span class="b" style="padding: 0 3px; line-height: 7px"></span></div>
+== nested spans
+.box x 0 0 200 30
+.box b 0 10 10 10
+.box c 0 10 10 10
+.text 0 10 10 10
+<div class="x" style="line-height: 20px"><i class="c" style="line-height: 30px"><span class="b" style="line-height: 5px">x</span></i></div>
+== nested spans in quirks mode
+.quirks
+.box x 0 0 200 5
+.box b 0 -3 10 10
+.box c 0 -3 10 10
+.text 0 -3 10 10
+<div class="x" style="line-height: 20px"><i class="c" style="line-height: 30px"><span class="b" style="line-height: 5px">x</span></i></div>
+== a list item
+.box x 0 0 200 20
+.box b 40 9 5 5
+.box c 40 0 160 20
+.text 40 9 5 5
+<ul class="x" style="line-height: 20px; margin: 0; padding: 0 0 0 40px"><li class="c"><span class="b" style="line-height: 5px; font-size: 5px">x</span></li></ul>
+== a list item in quirks mode
+.quirks
+.box x 0 0 200 20
+.box b 40 9 5 5
+.box c 40 0 160 20
+.text 40 9 5 5
+<ul class="x" style="line-height: 20px; margin: 0; padding: 0 0 0 40px"><li class="c"><span class="b" style="line-height: 5px; font-size: 5px">x</span></li></ul>

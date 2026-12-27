@@ -1,0 +1,253 @@
+css: html, body { margin: 0 } body { font: 10px/10px a }
+== block, width
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: block; width: 46px"><span class="s"></span></div></div></div>
+== block, max-width
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: block; max-width: 46px"><span class="s"></span></div></div></div>
+== block, max-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: block; width: max-content"><span class="s"></span></div></div></div>
+== block, min-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: block; width: min-content"><span class="s"></span></div></div></div>
+== block, fit-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: block; width: fit-content"><span class="s"></span></div></div></div>
+== flex, width
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: flex; width: 46px"><span class="s"></span></div></div></div>
+== flex, max-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: flex; width: max-content"><span class="s"></span></div></div></div>
+== flex, fit-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: flex; width: fit-content"><span class="s"></span></div></div></div>
+== grid, width
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: grid; width: 46px"><span class="s"></span></div></div></div>
+== grid, max-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: grid; width: max-content"><span class="s"></span></div></div></div>
+== grid, fit-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: grid; width: fit-content"><span class="s"></span></div></div></div>
+== flow root, max-content
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: flow-root; width: max-content"><span class="s"></span></div></div></div>
+== table, width
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: table; width: 46px"><span class="s"></span></div></div></div>
+== flex, margins
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 79 0 46 5
+.box s 79 0 46 5
+<div dir="rtl" class="o"><div class="p"><div class="x" style="display: flex; width: 46px; margin: 0 5px 0 9px"><span class="s"></span></div></div></div>
+== flex in a flex column
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 84 0 46 5
+.box s 84 0 46 5
+<div dir="rtl" class="o"><div class="p" style="display: flex; flex-direction: column"><div class="x" style="display: flex; width: 46px"><span class="s"></span></div></div></div>
+== flex beside a float
+.css html, body { margin: 0 } body { font: 10px/1 a; width: 400px } .o { width: 400px } .p { padding-inline-start: 270px } .s { display: block; width: 46px; height: 5px }
+.box x 64 0 46 5
+.box s 64 0 46 5
+<div dir="rtl" class="o"><div class="p"><div style="float: right; width: 20px; height: 20px"></div><div class="x" style="display: flex; width: 46px"><span class="s"></span></div></div></div>
+== alone
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box b 700 0 100 10
+<div class=b></div>
+== beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.box p 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== beside a flex box
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.box p 790 10 10 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: flex"><p class=p>x</p></div>
+== min() width, alone
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: min(100px, 100%) }
+.box b 700 0 100 10
+<div class=b></div>
+== min() width beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: min(100px, 100%) }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.box p 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== max() width with a percentage that wins
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: max(100px, 50%) }
+.box b 400 0 400 10
+<div class=b></div>
+== clamp() width in a grid item
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: clamp(20px, 25%, 100px) }
+.box g 0 0 800 10
+.box b 750 0 50 10
+<div class=g style="display: grid; grid-template-columns: 200px 100px"><div class=c><div class=b></div></div></div>
+== fixed block in a grid item
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box g 0 0 800 10
+.box c 600 0 200 10
+.box b 700 0 100 10
+<div class=g style="display: grid; grid-template-columns: 200px 100px"><div class=c><div class=b></div></div></div>
+== fixed block in a flex item
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box g 0 0 800 10
+.box c 500 0 300 10
+.box b 700 0 100 10
+<div class=g style="display: flex"><div class=c style="width: 300px"><div class=b></div></div></div>
+== fixed block in a flex column
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box g 0 0 800 10
+.box b 700 0 100 10
+<div class=g style="display: flex; flex-direction: column"><div class=b></div></div>
+== fixed grid beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box g 600 0 200 10
+.box h 0 10 800 10
+.box p 600 0 200 10
+.box q 0 10 800 10
+.text 790 0 10 10
+.text 790 10 10 10
+<div class=g style="display: grid; width: 200px"><p class=p>x</p></div><div class=h style="display: grid"><p class=q>x</p></div>
+== fixed flex box beside a flex box
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box g 600 0 200 10
+.box h 0 10 800 10
+.box p 790 0 10 10
+.box q 790 10 10 10
+.text 790 0 10 10
+.text 790 10 10 10
+<div class=g style="display: flex; width: 200px"><p class=p>x</p></div><div class=h style="display: flex"><p class=q>x</p></div>
+== margins, beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { margin: 0 30px 0 50px }
+.box b 670 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== auto margin on the right, beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { margin-right: auto }
+.box b 0 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== auto margin on the left, beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { margin-left: auto }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== centred, beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { margin: 0 auto }
+.box b 350 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== max-width beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: auto; max-width: 100px }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== an ltr block in an rtl page beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b dir=ltr style="direction: ltr"></div><div class=g style="display: grid"><p class=p>x</p></div>
+== an ltr parent in an rtl page beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box o 0 0 800 10
+.box b 0 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=o style="direction: ltr"><div class=b></div></div><div class=g style="display: grid"><p class=p>x</p></div>
+== a table beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box t 700 0 100 16
+.box g 0 16 800 10
+.text 787 3 10 10
+.text 790 16 10 10
+<table class=t style="width: 100px; height: 10px"><tr><td>x</td></tr></table><div class=g style="display: grid"><p class=p>x</p></div>
+== a flow root and a float beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box f 750 0 50 10
+.box b 650 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=f style="float: right; width: 50px; height: 10px"></div><div class=b style="display: flow-root"></div><div class=g style="display: grid"><p class=p>x</p></div>
+== an image beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box i 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<canvas class=i width=100 height=10 style="display: block"></canvas><div class=g style="display: grid"><p class=p>x</p></div>
+== a wide block beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css .b { width: 900px }
+.box b -100 0 900 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b></div><div class=g style="display: grid"><p class=p>x</p></div>
+== a relative box beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.box b 710 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<div class=b style="position: relative; left: 10px"></div><div class=g style="display: grid"><p class=p>x</p></div>
+== a button beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css button { display: block; width: 100px; height: 20px; padding: 0; border: 0; margin: 0; font: 10px/10px a }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<button class=b></button><div class=g style="display: grid"><p class=p>x</p></div>
+== an input beside a grid
+.css :root { direction: rtl;  } html, body, div, p { display: block; margin: 0 } body { font: 10px/10px a } .b { width: 100px; height: 10px; background: #cc0000 }
+.css input { display: block; padding: 0; border: 0; margin: 0 }
+.box b 700 0 100 10
+.box g 0 10 800 10
+.text 790 10 10 10
+<input class=b><div class=g style="display: grid"><p class=p>x</p></div>

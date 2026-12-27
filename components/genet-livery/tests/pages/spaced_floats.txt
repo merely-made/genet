@@ -1,0 +1,104 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .t { margin-bottom: 10px } .f { float: left } .b { width: 20px; height: 20px }
+== auto
+.box t 0 10 120 0
+.box x 100 10 20 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><div class="f x"><div class="b"></div></div></div>
+== stretch
+.box t 0 10 120 0
+.box x 0 110 120 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== only the stretched one
+.box t 0 10 20 0
+.box x 0 10 20 20
+<div class="t" style="width: max-content"><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== float container
+.box t 0 0 120 120
+.box x 0 100 120 20
+<div class="t" style="float: left"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== inline-block container
+.box t 0 0 120 120
+.box x 0 100 120 20
+<div class="t" style="display: inline-block"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== positioned container
+.box t 0 0 120 120
+.box x 0 100 120 20
+<div class="t" style="position: absolute"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== min-content
+.box t 0 10 100 0
+.box x 0 110 100 20
+<div class="t" style="width: min-content"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== block with stretch
+.box t 0 0 120 20
+.box x 100 0 20 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><div class="x" style="width: stretch; display: flow-root"><div class="b"></div></div></div>
+== stretch with text
+.box t 0 10 140 0
+.box x 0 110 140 10
+.text 0 110 40 10
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><div class="f x" style="width: stretch">text</div></div>
+== stretch first
+.box t 0 10 120 0
+.box x 0 10 120 20
+<div class="t" style="width: max-content"><div class="f x" style="width: stretch"><div class="b"></div></div><div class="f" style="width: 100px; height: 100px"></div></div>
+== stretch, white space around
+.box t 0 10 120 0
+.box x 0 110 120 20
+<div class="t" style="width: max-content">
+<div class="f" style="width: 100px; height: 100px"></div>
+<div class="f x" style="width: stretch">
+<div class="b"></div>
+</div>
+</div>
+== auto, white space around
+.box t 0 10 120 0
+.box x 100 10 20 20
+<div class="t" style="width: max-content">
+<div class="f" style="width: 100px; height: 100px"></div>
+<div class="f x">
+<div class="b"></div>
+</div>
+</div>
+== stretch, white space between
+.box t 0 10 120 0
+.box x 0 110 120 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div> <div class="f x" style="width: stretch"><div class="b"></div></div></div>
+== text between floats
+.differs a positioned box or a float in the middle of a line
+.box t 0 0 140 10
+.box x 100 0 20 20
+.text 120 0 20 10
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div>ab<div class="f x"><div class="b"></div></div></div>
+== empty span between floats
+.box t 0 10 120 0
+.box x 100 10 20 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><span></span><div class="f x"><div class="b"></div></div></div>
+== empty block between floats
+.box t 0 10 100 0
+.box x 0 110 20 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div><div></div><div class="f x"><div class="b"></div></div></div>
+== white space before text
+.box t 0 0 160 10
+.box x 100 0 20 20
+.text
+.text 120 0 40 10
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div> <div class="f x"><div class="b"></div></div> text</div>
+== comment and white space, right float
+.box t 0 10 120 0
+.box x 100 10 20 20
+<div class="t" style="width: max-content"><div class="f" style="width: 100px; height: 100px"></div> <!-- c --> <div class="f x" style="float: right"><div class="b"></div></div></div>
+== table of floats
+.box t 0 0 80 20
+.box x 30 0 20 20
+<div class="t" style="display: table"> <div class="f" style="width: 30px; height: 10px"></div> <div class="f x"><div class="b"></div></div> <div class="f" style="width: 30px; height: 10px"></div> </div>
+== cell of floats
+.box t 0 0 56 26
+.box x 33 3 20 20
+<table class="t"><tr><td> <div class="f" style="width: 30px; height: 10px"></div> <div class="f x"><div class="b"></div></div> </td></tr></table>
+== flex item of floats
+.box t 0 0 50 20
+.box x 30 0 20 20
+<div style="display: flex"><div class="t"> <div class="f" style="width: 30px; height: 10px"></div> <div class="f x"><div class="b"></div></div> </div></div>
+== inline-block of floats
+.box t 0 0 50 20
+.box x 30 0 20 20
+<div class="t" style="display: inline-block"> <div class="f" style="width: 30px; height: 10px"></div> <div class="f x"><div class="b"></div></div> </div>

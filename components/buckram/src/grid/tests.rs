@@ -55,6 +55,15 @@ impl ItemMeasure for Texts {
         }
     }
 
+    fn keyword_limits(
+        &mut self,
+        item: usize,
+        axis: LogicalAxis,
+        query: SizeQuery,
+    ) -> [Option<f32>; 2] {
+        [Some(self.measure(item, axis, query)); 2]
+    }
+
     fn calc(&self, _: CalcSlot, _: f32) -> f32 {
         0.0
     }
@@ -78,6 +87,7 @@ fn frame(inline: Option<f32>) -> ContainerFrame {
             Available::MaxContent,
         ),
         use_preferred_size: true,
+        limits: PerAxis::default(),
         scrollbar: PerAxis::default(),
         size_containment: PerAxis::default(),
     }

@@ -262,6 +262,8 @@ parents (`BlockDeferral::BackendSizingMode`). Taffy's block fallback lays
 them out instead, blind to the item's writing mode, with percentages
 pre-resolved by Livery's Taffy style. Admitting grid items to Buckram's
 block formatter, with the grid area as their containing block, is G3 work.
+(Since 2026-12-26 every item goes through Buckram's block layout, and the block
+route through Taffy is gone.)
 Replaced items: the port lets `normal` act as `start` for every replaced
 item, where the spec says only for one with a natural ratio or a natural
 size in that axis (a broken image stretches).
@@ -301,25 +303,19 @@ slots hold the handlers under its CSP, sandbox and inactive-document policy.
 The css-grid reftest map and the css-grid, css-align and css-writing-modes
 testharness maps lose nothing to the merge.
 
-**F22. Grid items on Buckram's block layout (2026-12-16).** A grid
-container's block children, positioned ones included, now run in Buckram's
-block formatter with their own writing mode (`taffy_adapter/run/grid_item.rs`).
-The item's inline size is settled first in its own flow, then the block
-formatter runs at it. What it cannot answer still goes to Taffy, one query
-at a time and by name: ratio, replaced and size-contained boxes, nonlinear
-lengths, table wrappers, and intrinsic sizes of content the intrinsic query
-does not admit (percentage or limited inline sizes, auto-width floats). An
-item can therefore be measured by Taffy and laid out by Buckram; the node
-records only its last answer. Widening intrinsic admission closes that.
-Left open:
-- The atomic pre-pass, which sizes inline grids, stacks a line's
-  inline-blocks as blocks. `grid-size-with-orthogonal-child-001` passed only
-  because Taffy stacked them down the page whatever the writing mode; it now
-  fails, and the same test with a block-level grid passes.
-- `grid-with-orthogonal-child-within-flexbox`: a column sized before its
-  auto row gets one line from a vertical item. The second column pass that
-  Grid 2 section 12.1 asks for when a contribution changes does not reach the
-  grid's own intrinsic size.
+**F22. Grid items on Buckram's block layout (2026-12-16, changed
+2026-12-26).** A grid container's block children, positioned ones included,
+run in Buckram's block layout with their own writing mode. The item's inline
+size is settled first in its own flow, then the item is laid out at it. At
+first some questions still went to Taffy; with
+[one block algorithm](2026-12-07_buckram_remaining_plan.md) none does, and
+`grid-size-with-orthogonal-child-001` and
+`grid-with-orthogonal-child-within-flexbox` pass.
+Left open: the second column pass that Grid 2 section 12.1 asks for when a
+contribution changes does not reach the grid's own intrinsic size. A grid that
+fits its content is too narrow for an item whose width follows its height
+(`layout-algorithm/grid-intrinsic-size-dynamic-block-size`, and case 6 of
+`layout-algorithm/grid-spanning-items-orthogonal-flows-001`).
 
 **F23. Fable review of F22 (2026-12-16).** No blocker. Fixed: a size query
 on an item left its children's rectangles behind under a cached layout of a
@@ -378,6 +374,21 @@ those back, but it runs into a bug that main and this branch share: after text
 is shortened inside a box that shrinks to fit, such as an absolutely
 positioned box with automatic width, the blocks between the two keep their old
 width.
+
+**F26. Limits by content (2026-12-26).** `min-width: max-content` and the other
+keywords as limits of a grid item were taken for no limit. The grid now asks
+the item for them (`ItemMeasure::keyword_limits`), when it sizes tracks and
+when it places the item. An item with a ratio and a set height is at least as
+wide as its content. Compared with Chromium on 58 small pages, all the same
+(`genet-livery/tests/pages/{item_limits,ratio_keywords}.txt` keep them).
+
+**F27. Repeated tracks and open rows (2026-12-26).** `repeat(auto-fill, …)`
+counts its tracks against the grid's own size and limits also while the grid is
+only asked how wide its content is, with percentages and paddings taken in
+(`ContainerFrame.limits`). A height in percent of a row that has no size yet is
+automatic. A vertical item takes its first width from the nearest scroll box or
+the window, because its area has none yet
+(`genet-livery/tests/pages/{repeated_columns,orthogonal_boxes}.txt`).
 
 ## Target model
 

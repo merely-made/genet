@@ -12,12 +12,15 @@ impl AlgorithmCore {
         );
         let node = &mut self.nodes[id.index()];
         node.table_wrapper_inline_size = Some(size);
-        let size = BlockSizeValue::Length(FlowLength::px(size));
-        if node.block_style.flow.is_horizontal() {
-            node.block_style.size.width = size;
-        } else {
-            node.block_style.size.height = size;
-        }
-        node.cache.clear();
+        let horizontal = node.block_style.flow.is_horizontal();
+        self.set_size(id, horizontal, size);
+    }
+
+    pub fn set_table_wrapper_intrinsic_sizes(
+        &mut self,
+        id: AlgorithmNodeId,
+        sizes: IntrinsicSizes,
+    ) {
+        self.nodes[id.index()].table_wrapper_intrinsic_sizes = Some(sizes);
     }
 }

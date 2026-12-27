@@ -4,6 +4,7 @@ use taffy::{Cache, LayoutInput, LayoutOutput, Line, RunMode, SizingMode};
 struct Mode {
     sizing: SizingMode,
     margins_collapse: Line<bool>,
+    parent_height: Option<u32>,
 }
 
 impl From<&LayoutInput> for Mode {
@@ -11,6 +12,7 @@ impl From<&LayoutInput> for Mode {
         Self {
             sizing: input.sizing_mode,
             margins_collapse: input.vertical_margins_are_collapsible,
+            parent_height: input.parent_size.height.map(f32::to_bits),
         }
     }
 }
@@ -59,6 +61,10 @@ impl NodeCache {
         self.layout.clear();
         self.sizes.clear();
     }
+
+    pub(super) fn forget_layout(&mut self) {
+        self.layout.clear();
+    }
 }
 
 #[cfg(test)]
@@ -66,8 +72,47 @@ mod tests {
     use taffy::{Display, FlexDirection, Style};
 
     use super::super::*;
+    use crate::BoxRatio;
 
-    fn leaf_measurements(depth: usize, direction: FlexDirection) -> usize {
+    #[derive(Clone, Copy, Debug)]
+    enum Layer {
+        Row,
+        Column,
+        RowWithRatio,
+        Block,
+        ShrinkToFit,
+        Grid,
+    }
+
+    fn wrap(
+        tree: &mut AlgorithmTree<(), ()>,
+        layer: Layer,
+        child: AlgorithmNodeId,
+    ) -> AlgorithmNodeId {
+        let flex = |flex_direction| Style {
+            display: Display::Flex,
+            flex_direction,
+            ..Style::default()
+        };
+        let mut style = BlockStyle {
+            establishes_bfc: !matches!(layer, Layer::Block),
+            shrink_to_fit: matches!(layer, Layer::ShrinkToFit),
+            ..BlockStyle::default()
+        };
+        let (kind, backend) = match layer {
+            Layer::Row => (AlgorithmKind::Flex, flex(FlexDirection::Row)),
+            Layer::Column => (AlgorithmKind::Flex, flex(FlexDirection::Column)),
+            Layer::RowWithRatio => {
+                style.aspect_ratio = BoxRatio::new(2.0, style.box_sizing);
+                (AlgorithmKind::Flex, flex(FlexDirection::Row))
+            },
+            Layer::Block | Layer::ShrinkToFit => (AlgorithmKind::Block, Style::default()),
+            Layer::Grid => (AlgorithmKind::Grid, Style::default()),
+        };
+        tree.new_with_children_and_block_style(kind, style, backend, &[child], ())
+    }
+
+    fn leaf_measurements(depth: usize, layers: &[Layer]) -> usize {
         let mut tree = AlgorithmTree::<(), ()>::new();
         let mut node = tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(FlowAxes::HORIZONTAL_LTR, FlowAxes::HORIZONTAL_LTR),
@@ -76,12 +121,9 @@ mod tests {
             (),
         );
         for _ in 0..depth {
-            let style = Style {
-                display: Display::Flex,
-                flex_direction: direction,
-                ..Style::default()
-            };
-            node = tree.new_with_children(AlgorithmKind::Flex, style, &[node], ());
+            for layer in layers {
+                node = wrap(&mut tree, *layer, node);
+            }
         }
         let mut measured = 0;
         let space = AlgorithmSize::new(
@@ -96,10 +138,25 @@ mod tests {
     }
 
     #[test]
-    fn nested_flex_boxes_measure_their_leaf_a_fixed_number_of_times() {
-        for direction in [FlexDirection::Row, FlexDirection::Column] {
-            let shallow = leaf_measurements(4, direction);
-            assert_eq!(leaf_measurements(14, direction), shallow);
+    fn nested_boxes_measure_their_leaf_a_fixed_number_of_times() {
+        use Layer::{Block, Column, Grid, Row, RowWithRatio, ShrinkToFit};
+        let nestings: [&[Layer]; 12] = [
+            &[Row],
+            &[Column],
+            &[RowWithRatio],
+            &[Block],
+            &[ShrinkToFit],
+            &[Grid],
+            &[Row, Block],
+            &[Column, Block],
+            &[Row, Column],
+            &[ShrinkToFit, Block, Row],
+            &[Grid, Row],
+            &[Grid, Block, Column],
+        ];
+        for layers in nestings {
+            let shallow = leaf_measurements(4, layers);
+            assert_eq!(leaf_measurements(12, layers), shallow, "{layers:?}");
         }
     }
 }

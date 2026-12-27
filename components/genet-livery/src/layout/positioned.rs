@@ -1,4 +1,8 @@
+mod settle;
+
 use std::collections::VecDeque;
+
+pub(in crate::layout) use settle::*;
 
 use super::*;
 
@@ -70,7 +74,7 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
     boxes: &GeneratedBoxTree<D::NodeId>,
     styles: &StylePlane<D::NodeId>,
     dom: &D,
-    mut text_frame: Option<&mut TextFrame<D::NodeId>>,
+    text_frame: Option<&mut TextFrame<D::NodeId>>,
     initial_containing_size: PhysicalSize,
     only: Option<&HashSet<BoxId>>,
 ) where
@@ -113,6 +117,7 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
         })
         .collect::<Vec<_>>();
 
+    let mut moved = MovedText::default();
     for (box_id, node, style, roots) in placements {
         let basis =
             PercentageBasis::in_flow(boxes, styles, fragments, initial_containing_size, box_id);
@@ -128,11 +133,12 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
             text_offset.get_or_insert(physical);
             fragments.translate_subtree(root, physical);
         }
-        if let (Some(offset), Some(text)) = (text_offset, text_frame.as_deref_mut())
-            && (offset.x != 0.0 || offset.y != 0.0)
-        {
-            text.translate_subtree(dom, node, (offset.x, offset.y));
+        if let Some(offset) = text_offset.filter(|_| text_frame.is_some()) {
+            moved.add_subtree(dom, node, (offset.x, offset.y));
         }
+    }
+    if let Some(text) = text_frame {
+        text.shift(&moved);
     }
     fragments.flush_overflow();
 }
@@ -155,7 +161,7 @@ where
         computed.width
     };
     let definite = match block_size_value(block_axis, font_size) {
-        BlockSizeValue::Length(length) if length.percentage == 0.0 => true,
+        BlockSizeValue::Length(length) if !length.has_percentage() => true,
         BlockSizeValue::Length(_) => match css_box.parent() {
             None => true,
             Some(parent) => fragments
@@ -290,106 +296,29 @@ pub(in crate::layout) struct PositionedPlacement {
     pub(in crate::layout) geometry: buckram::PositionedBoxGeometry,
     pub(in crate::layout) has_contained_intrinsic_inline: bool,
     has_orthogonal_intrinsic: bool,
+    is_table: bool,
+    is_leaf: bool,
 }
 
 impl PositionedPlacement {
     pub(in crate::layout) fn target_rect(self) -> PhysicalRect {
+        let geometry = if self.is_leaf {
+            self.geometry
+        } else {
+            let laid_out = PhysicalSize {
+                width: self.current.width,
+                height: self.current.height,
+            };
+            self.geometry
+                .with_size(self.containing_flow.logical_size(laid_out))
+        };
         self.containing_flow.physical_rect(
-            self.geometry.logical_rect,
+            geometry.logical_rect,
             PhysicalSize {
                 width: self.containing_rect.width,
                 height: self.containing_rect.height,
             },
         )
-    }
-
-    pub(in crate::layout) fn inline_size_from_insets(self) -> bool {
-        if self.style.flow.is_horizontal() != self.containing_flow.is_horizontal() {
-            return false;
-        }
-        let inline_size = if self.style.flow.is_horizontal() {
-            self.style.size.width
-        } else {
-            self.style.size.height
-        };
-        let insets = self.containing_flow.logical_sides(self.style.inset);
-        matches!(inline_size, BlockSizeValue::Auto)
-            && !matches!(insets.inline_start, buckram::FlowLengthAuto::Auto)
-            && !matches!(insets.inline_end, buckram::FlowLengthAuto::Auto)
-    }
-
-    pub(in crate::layout) fn formatter_inline_size(self) -> Option<f32> {
-        let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
-        if orthogonal && !self.has_orthogonal_intrinsic {
-            return None;
-        }
-        let inline_size = if self.style.flow.is_horizontal() {
-            self.style.size.width
-        } else {
-            self.style.size.height
-        };
-        if !matches!(
-            inline_size,
-            BlockSizeValue::Auto
-                | BlockSizeValue::MinContent
-                | BlockSizeValue::MaxContent
-                | BlockSizeValue::FitContent(_)
-        ) {
-            return None;
-        }
-        let padding_border = self
-            .style
-            .logical_padding_border(self.containing_size.inline);
-        let (border_box, decoration) = if orthogonal {
-            (
-                self.geometry.logical_rect.block_size,
-                padding_border.block_start + padding_border.block_end,
-            )
-        } else {
-            (
-                self.geometry.logical_rect.inline_size,
-                padding_border.inline_start + padding_border.inline_end,
-            )
-        };
-        Some(match self.style.box_sizing {
-            BlockBoxSizing::ContentBox => (border_box - decoration).max(0.0),
-            BlockBoxSizing::BorderBox => border_box,
-        })
-    }
-
-    pub(in crate::layout) fn formatter_block_size(self) -> Option<f32> {
-        let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
-        if !(self.has_orthogonal_intrinsic || (!orthogonal && self.geometry.block_size_solved)) {
-            return None;
-        }
-        let measured = self
-            .style
-            .flow
-            .logical_size(PhysicalSize {
-                width: self.current.width,
-                height: self.current.height,
-            })
-            .block;
-        let border_box = if orthogonal {
-            self.geometry.logical_rect.inline_size
-        } else {
-            self.geometry.logical_rect.block_size
-        };
-        if (border_box - measured).abs() <= 0.01 {
-            return None;
-        }
-        let padding_border = self
-            .style
-            .logical_padding_border(self.containing_size.inline);
-        let decoration = if orthogonal {
-            padding_border.inline_start + padding_border.inline_end
-        } else {
-            padding_border.block_start + padding_border.block_end
-        };
-        Some(match self.style.box_sizing {
-            BlockBoxSizing::ContentBox => (border_box - decoration).max(0.0),
-            BlockBoxSizing::BorderBox => border_box,
-        })
     }
 }
 
@@ -602,9 +531,18 @@ where
     let font_size = font_size_px(&computed.font_size, LIVE_ROOT_FONT_SIZE);
     if pseudo.is_none() {
         let width = containing_rect.width;
+        let (asked_width, asked_height) = (computed.width, computed.height);
         controls::apply_natural_size(&mut computed, dom, styles, node, font_size, width, false);
+        let is_set = |inset| inset != livery::values::Inset::Auto;
+        if asked_width == CssSize::Auto && is_set(computed.left) && is_set(computed.right) {
+            computed.width = CssSize::Auto;
+        }
+        if asked_height == CssSize::Auto && is_set(computed.top) && is_set(computed.bottom) {
+            computed.height = CssSize::Auto;
+        }
     }
-    let style = to_block_style(boxes, styles, box_id, &computed, font_size);
+    let mut style = to_block_style(boxes, styles, box_id, &computed, font_size);
+    style.containing_flow = containing_flow;
     let replaced = positioned_replaced_input(dom, node, image_sources, &style);
     let containing_size = containing_flow.logical_size(PhysicalSize {
         width: containing_rect.width,
@@ -630,15 +568,19 @@ where
     } else {
         (contained_intrinsic_inline.or(root_intrinsic), None)
     };
+    let is_table = boxes[box_id].display.internal_table == Some(InternalTableRole::Wrapper);
+    let scrolls = crate::is_scroll_container(&computed);
     let geometry = buckram::solve_positioned_box(
         style,
         buckram::PositionedBoxInput {
             containing_size,
             static_rect,
+            static_edges: static_edges(boxes, box_id, containing_flow),
             measured_size,
-            intrinsic_inline,
-            orthogonal_intrinsic,
+            intrinsic: PerAxis::new(intrinsic_inline, orthogonal_intrinsic),
+            scrolls: PerAxis::new(scrolls, scrolls),
             replaced,
+            is_table,
         },
     );
     Some(PositionedPlacement {
@@ -653,6 +595,8 @@ where
         geometry,
         has_contained_intrinsic_inline: contained_intrinsic_inline.is_some(),
         has_orthogonal_intrinsic: orthogonal_intrinsic.is_some(),
+        is_table,
+        is_leaf: !fragments.has_children(root),
     })
 }
 
@@ -773,45 +717,21 @@ where
     let first = first.physical_rect();
     let last = last.physical_rect();
 
-    let percentage_basis = fragments
-        .get(*fragment_ids.first()?)
-        .and_then(TreeFragment::containing_fragment)
-        .and_then(|parent| fragments.get(parent))
-        .map_or(first.width, |parent| parent.physical_rect().width);
-    let decoration = PhysicalSides {
-        top: length_percentage_px(computed.padding_top.0, font_size, percentage_basis)
-            + border_width_px(
-                computed.border_top_style,
-                computed.border_top_width,
-                font_size,
-            ),
-        right: length_percentage_px(computed.padding_right.0, font_size, percentage_basis)
-            + border_width_px(
-                computed.border_right_style,
-                computed.border_right_width,
-                font_size,
-            ),
-        bottom: length_percentage_px(computed.padding_bottom.0, font_size, percentage_basis)
-            + border_width_px(
-                computed.border_bottom_style,
-                computed.border_bottom_width,
-                font_size,
-            ),
-        left: length_percentage_px(computed.padding_left.0, font_size, percentage_basis)
-            + border_width_px(
-                computed.border_left_style,
-                computed.border_left_width,
-                font_size,
-            ),
+    let padding_box = |rect: PhysicalRect| {
+        let inset = |style, width| border_width_px(style, width, font_size);
+        let top = inset(computed.border_top_style, computed.border_top_width);
+        let right = inset(computed.border_right_style, computed.border_right_width);
+        let bottom = inset(computed.border_bottom_style, computed.border_bottom_width);
+        let left = inset(computed.border_left_style, computed.border_left_width);
+        PhysicalRect {
+            x: rect.x + left,
+            y: rect.y + top,
+            width: (rect.width - left - right).max(0.0),
+            height: (rect.height - top - bottom).max(0.0),
+        }
     };
-    let content_rect = |rect: PhysicalRect| PhysicalRect {
-        x: rect.x + decoration.left,
-        y: rect.y + decoration.top,
-        width: (rect.width - decoration.left - decoration.right).max(0.0),
-        height: (rect.height - decoration.top - decoration.bottom).max(0.0),
-    };
-    let first = content_rect(first);
-    let last = content_rect(last);
+    let first = padding_box(first);
+    let last = padding_box(last);
     let edge = |side: PhysicalSide| {
         let fragment = if side == flow.inline_start() || side == flow.block_start() {
             first
@@ -835,55 +755,6 @@ where
         width: (right - left).max(0.0),
         height: (bottom - top).max(0.0),
     })
-}
-
-pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>(
-    tree: &mut AlgorithmTree<Context, Source>,
-    candidates: &[(BoxId, AlgorithmNodeId)],
-    placements: &[PositionedPlacement],
-    intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
-) -> bool {
-    let mut changed = false;
-    let mut placement_by_box: HashMap<BoxId, &PositionedPlacement> =
-        HashMap::with_capacity(placements.len());
-    for placement in placements {
-        placement_by_box
-            .entry(placement.box_id)
-            .or_insert(placement);
-    }
-    for (box_id, node) in candidates {
-        let Some(placement) = placement_by_box.get(box_id).copied() else {
-            continue;
-        };
-        let contained_root_is_admitted = placement.has_contained_intrinsic_inline
-            && matches!(tree.kind(*node), AlgorithmKind::Block | AlgorithmKind::Leaf);
-        if (intrinsic_sizes.contains_key(box_id)
-            || contained_root_is_admitted
-            || placement.inline_size_from_insets())
-            && let Some(size) = placement.formatter_inline_size()
-        {
-            if placement.style.flow.is_horizontal() {
-                tree.style_mut(*node).size.width = Dimension::length(size);
-            } else {
-                tree.style_mut(*node).size.height = Dimension::length(size);
-            }
-            tree.set_positioned_inline_size(*node, size);
-            changed = true;
-        }
-        if let Some(size) = placement.formatter_block_size() {
-            if placement.style.flow.is_horizontal() {
-                tree.style_mut(*node).size.height = Dimension::length(size);
-            } else {
-                tree.style_mut(*node).size.width = Dimension::length(size);
-            }
-            tree.set_positioned_block_size(*node, size);
-            changed = true;
-        }
-    }
-    if changed {
-        tree.clear_layout_cache();
-    }
-    changed
 }
 
 #[expect(
@@ -967,7 +838,7 @@ fn apply_positioned_candidates<D>(
     boxes: &GeneratedBoxTree<D::NodeId>,
     styles: &StylePlane<D::NodeId>,
     dom: &D,
-    mut text_frame: Option<&mut TextFrame<D::NodeId>>,
+    text_frame: Option<&mut TextFrame<D::NodeId>>,
     image_sources: &dyn crate::ImageSourceLookup,
     intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
     viewport: (f32, f32),
@@ -976,6 +847,7 @@ fn apply_positioned_candidates<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    let mut moved = MovedText::default();
     for candidate in candidates {
         let Some(placement) = positioned_placement(
             fragments,
@@ -1004,11 +876,14 @@ fn apply_positioned_candidates<D>(
         fragments.translate_subtree(placement.root, offset);
         if !matches!(boxes[placement.box_id].origin, BoxOrigin::Pseudo { .. })
             && let Some(node) = boxes[placement.box_id].origin.node()
-            && let Some(text) = text_frame.as_deref_mut()
+            && text_frame.is_some()
         {
-            text.translate_subtree(dom, node, (offset.x, offset.y));
+            moved.add_subtree(dom, node, (offset.x, offset.y));
         }
         fragments.set_containing_fragment(placement.root, placement.containing_fragment);
+    }
+    if let Some(text) = text_frame {
+        text.shift(&moved);
     }
     fragments.flush_overflow();
 }

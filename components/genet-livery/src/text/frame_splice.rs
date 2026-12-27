@@ -1,5 +1,35 @@
 use super::*;
 
+#[derive(Clone, Debug)]
+pub(crate) struct MovedText<Id>(HashMap<Id, (f32, f32)>);
+
+impl<Id> Default for MovedText<Id> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<Id: Copy + Eq + Hash> MovedText<Id> {
+    pub(crate) fn insert(&mut self, node: Id, offset: (f32, f32)) {
+        self.0.insert(node, offset);
+    }
+
+    pub(crate) fn add_subtree<D>(&mut self, dom: &D, root: Id, offset: (f32, f32))
+    where
+        D: LayoutDom<NodeId = Id>,
+    {
+        if offset == (0.0, 0.0) {
+            return;
+        }
+        let mut waiting = vec![root];
+        while let Some(node) = waiting.pop() {
+            let moved = self.0.entry(node).or_default();
+            *moved = (moved.0 + offset.0, moved.1 + offset.1);
+            waiting.extend(dom.flat_children(node));
+        }
+    }
+}
+
 impl<Id> TextFrame<Id>
 where
     Id: Copy + Eq + Hash,
@@ -12,25 +42,7 @@ where
     ) where
         D: LayoutDom<NodeId = Id>,
     {
-        self.painted_decorations.clear();
-        self.deferred_decorations.clear();
-        self.held_groups.clear();
-
-        let mut emptied = HashSet::new();
-        for source in replaced {
-            if let Some(group) = self.source_groups.remove(source) {
-                emptied.insert(group);
-            }
-            self.prepared_sources.remove(source);
-            self.prepared_controls.remove(source);
-            self.line_bounds.remove(source);
-            self.inline_fragments.remove(source);
-            self.inline_line_keys.remove(source);
-            self.cluster_sources.remove(source);
-            self.text_values.remove(source);
-            self.password_offsets.remove(source);
-            self.text_groups.remove(source);
-        }
+        let mut emptied = self.remove_sources(replaced);
         if !emptied.is_empty() {
             for group in self.source_groups.values() {
                 emptied.remove(group);
@@ -39,8 +51,6 @@ where
                 self.prepared_groups[group].clear();
             }
         }
-        self.text_clusters
-            .retain(|cluster| !replaced.contains(&cluster.source));
         self.text_order.retain(|source| !replaced.contains(source));
 
         let group_base = self.next_text_group;
@@ -62,10 +72,52 @@ where
         self.rebuild_used_fonts();
     }
 
+    fn remove_sources(&mut self, sources: &HashSet<Id>) -> HashSet<usize> {
+        let mut groups = HashSet::new();
+        for source in sources {
+            for place in OwnText::PLACES {
+                groups.extend(self.source_groups.remove(&(*source, place)));
+            }
+            self.prepared_sources.remove(source);
+            self.prepared_controls.remove(source);
+            self.line_bounds.remove(source);
+            self.inline_fragments.remove(source);
+            self.inline_line_keys.remove(source);
+            self.cluster_sources.remove(source);
+            self.text_values.remove(source);
+            self.password_offsets.remove(source);
+            self.text_groups.remove(source);
+        }
+        self.text_clusters
+            .retain(|cluster| !sources.contains(&cluster.source));
+        groups
+    }
+
+    pub(crate) fn replace_subtree_from(
+        &mut self,
+        fresh: &Self,
+        replaced: &HashSet<Id>,
+        text_source_order: Option<&[Id]>,
+    ) {
+        self.remove_sources(replaced);
+        self.drop_unused_groups();
+        self.append_all(fresh, replaced);
+        if let Some(order) = text_source_order {
+            self.set_source_order(order);
+        }
+    }
+
+    fn append_all(&mut self, fresh: &Self, entering: &HashSet<Id>) {
+        let group_base = self.next_text_group;
+        self.append_fresh(fresh, entering, group_base);
+        self.next_text_group = group_base.saturating_add(fresh.next_text_group);
+        self.rebuild_used_fonts();
+    }
+
     /// Every node the frame holds text for.
     pub(crate) fn sources(&self) -> impl Iterator<Item = Id> + '_ {
-        self.source_groups
-            .keys()
+        (self.source_groups.keys())
+            .map(|(source, _)| source)
             .chain(self.text_values.keys())
             .chain(self.line_bounds.keys())
             .chain(self.inline_fragments.keys())
@@ -79,37 +131,18 @@ where
     pub(crate) fn replace_and_move(
         &mut self,
         replaced: &HashSet<Id>,
-        moved: &HashMap<Id, (f32, f32)>,
+        moved: &MovedText<Id>,
         fresh: &Self,
     ) -> bool {
-        self.painted_decorations.clear();
-        self.deferred_decorations.clear();
-        self.held_groups.clear();
         let entering = fresh.sources().collect::<HashSet<_>>();
         let same_sources = replaced
             .iter()
             .all(|source| self.text_values.contains_key(source) == fresh.text_values.contains_key(source))
             && entering.iter().all(|source| replaced.contains(source));
-        for source in replaced {
-            self.source_groups.remove(source);
-            self.prepared_sources.remove(source);
-            self.prepared_controls.remove(source);
-            self.line_bounds.remove(source);
-            self.inline_fragments.remove(source);
-            self.inline_line_keys.remove(source);
-            self.cluster_sources.remove(source);
-            self.text_values.remove(source);
-            self.password_offsets.remove(source);
-            self.text_groups.remove(source);
-        }
-        self.text_clusters
-            .retain(|cluster| !replaced.contains(&cluster.source));
+        self.remove_sources(replaced);
         self.drop_unused_groups();
         self.shift(moved);
-        let group_base = self.next_text_group;
-        self.append_fresh(fresh, &entering, group_base);
-        self.next_text_group = group_base.saturating_add(fresh.next_text_group);
-        self.rebuild_used_fonts();
+        self.append_all(fresh, &entering);
         same_sources
     }
 
@@ -130,8 +163,16 @@ where
         }
     }
 
-    fn shift(&mut self, moved: &HashMap<Id, (f32, f32)>) {
-        if moved.is_empty() {
+    pub(crate) fn shift(&mut self, moved: &MovedText<Id>) {
+        let MovedText(moved) = moved;
+        let owns_text = |node: &Id| {
+            self.groups_of(*node).next().is_some()
+                || self.cluster_sources.contains(node)
+                || self.inline_fragments.contains_key(node)
+                || self.inline_line_keys.contains_key(node)
+                || self.line_bounds.contains_key(node)
+        };
+        if !moved.keys().any(owns_text) {
             return;
         }
         for prepared in self.prepared_groups.iter_mut().flatten() {
@@ -153,6 +194,7 @@ where
         for cluster in &mut self.text_clusters {
             if let Some(offset) = moved.get(&cluster.source) {
                 translate_fragment(&mut cluster.fragment, *offset);
+                translate_fragment(&mut cluster.area, *offset);
             }
         }
     }
@@ -166,9 +208,9 @@ where
     }
 
     fn append_fresh(&mut self, fresh: &Self, replaced: &HashSet<Id>, group_base: usize) {
-        let mut sources_by_group: Vec<Vec<Id>> = vec![Vec::new(); fresh.prepared_groups.len()];
+        let mut sources_by_group = vec![Vec::new(); fresh.prepared_groups.len()];
         for (source, group) in &fresh.source_groups {
-            if replaced.contains(source) {
+            if replaced.contains(&source.0) {
                 sources_by_group[*group].push(*source);
             }
         }
@@ -180,13 +222,13 @@ where
             self.prepared_groups.push(commands.clone());
             for source in sources {
                 self.source_groups.insert(source, group);
-                self.prepared_sources.insert(source);
-                if fresh.prepared_controls.contains(&source) {
-                    self.prepared_controls.insert(source);
-                }
             }
         }
         let fresh_only = |source: &Id| replaced.contains(source);
+        self.prepared_sources
+            .extend(fresh.prepared_sources.iter().copied().filter(fresh_only));
+        self.prepared_controls
+            .extend(fresh.prepared_controls.iter().copied().filter(fresh_only));
         self.line_bounds.extend(
             fresh
                 .line_bounds

@@ -119,36 +119,29 @@ in the test; the rows first measured at 1 did not move.
 
 ## Design
 
-In the line loop of `TextSystem::shape`, per line:
+In Livery's own line breaker (`text/lines.rs`, `text/line_box.rs`), per line:
 
 1. Collect the boxes on the line: the strut from the root style; one extent
    per inline box on the line, from its font's metrics
    (`TextSystem::box_metrics`, probed once per font) and used `line-height`;
    one per atomic inline from its margin box and baseline (an inline table
-   exports its first row's). A box is on the line when an item it owns is:
-   a glyph run, an atom, or one of its own edges; or when any of its text is
-   in the line's text range, which is how a box whose only content on the
-   line is a preserved newline or forced break is seen, since Parley gives
-   such a line no item. A forced break carries a source span for this.
-   Ascents and descents are rounded as the Findings describe.
+   exports its first row's). A box is on the line when something it owns is:
+   a character (a preserved newline or a forced break too), an atom, or one of
+   its own edges. Ascents and descents are rounded as the Findings describe.
 2. Place each box by `vertical-align` relative to its parent box's baseline,
    holding back each `top` and `bottom` box with its aligned subtree.
 3. Take the union of the placed extents as the line's space above and below
    the baseline, then place the held-back boxes against it, growing it if one
    is taller.
-4. The line box's height is above plus below. Its top is where Parley started
-   the line plus the drift the model's heights have added so far, so float
-   placement Parley did stays; its baseline is its top plus above.
-5. Emit every item at its CSS position: glyph runs translated from Parley's
-   baseline to their own, atoms at their baseline minus their baseline
-   offset. Every item's line fragment is the line box, which is what the
-   formatting context's height is the union of. A glyph run's painted
-   fragment, which its text node and the inline boxes around it report and
-   paint, is under `line-height: normal` its box's content area: the
-   rounded ascent and descent the box's extent was built from, about the
-   run's baseline. Under an explicit `line-height` it is still the line
-   box's height at the run's baseline offset, or Parley's extent where that
-   is taller (see Next).
+4. The line box's height is above plus below. Its top is the bottom of the line
+   before it, or lower where a float leaves no room; its baseline is its top
+   plus above.
+5. Place every item at its CSS position: glyph runs at their own baseline, atoms
+   at their baseline minus their baseline offset. Every item's line fragment is
+   the line box, which is what the formatting context's height is the union of.
+   The painted fragment of a glyph run or an inline element is its content area
+   under every `line-height` (ruling 379): the rounded ascent and descent of its
+   font, about its baseline.
 
 In quirks and limited-quirks mode an inline box counts only where it holds
 text or a forced break directly, or has inline-axis borders or padding; the
@@ -159,8 +152,7 @@ strict line height. The document mode comes from `LayoutDom::quirks_mode`.
 The corrections the model subsumes are deleted rather than layered on: the
 requested line height, edge leading, the table-baseline line special case,
 the empty-line shift, `vertical_align_shift`, and in `format_inline_group` the
-zero-`line-height` strut probe and the empty-line height override. Parley
-still breaks lines and shapes glyphs; only the vertical placement changed.
+zero-`line-height` strut probe and the empty-line height override.
 
 `vertical-align` is taken against the parent box: `sub` and `super` from the
 parent's font size, `text-top`, `text-bottom` and `middle` from the parent's
@@ -1050,3 +1042,19 @@ coordinator's commit release; its nine owned paths are seven Rust source/test
 files plus this plan and the index. The final raw manifest and source inventory
 live in the evidence home above. Primary ignored lock/config bytes are unchanged;
 all CPU work used the stable Genet target and all owned processes have exited.
+
+## The boxes of inline elements, 2026-12-26
+
+Livery places its lines itself since this date
+([line breaking](2026-10-02_livery_line_breaking_plan.md)), so the places named
+above in `text.rs` are now `text/line_box.rs` (line heights, `vertical-align`,
+the quirk) and `text/placement.rs` (glyphs and boxes).
+
+Ruling 379 holds for every inline element, not only for text fragments: an
+element has one box for each line it is on, as high as the content area of its
+own font, whatever stands in it. An inline-block or larger text inside it no
+longer makes its background taller, and neither does the line's height. The box
+ends where its content ends; the space that disappears at a line's end is not in
+it. `br` and `wbr` have a box without width. Chromium gives the same boxes on 45
+of 51 pages; the reasons for the others are in
+`genet-livery/tests/pages/inline_boxes.txt`.

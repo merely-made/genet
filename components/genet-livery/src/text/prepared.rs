@@ -1,343 +1,64 @@
+use std::sync::OnceLock;
+
+use super::atoms::{EdgeSide, separates_text};
+use super::collect::Collected;
+use super::shape_input::ShapeInput;
+use super::shape_style::line_central_baseline;
+use super::shaped::ShapedText;
 use super::*;
 
-mod parley_style;
-use livery::values::FontVariationSetting;
-use parley::AllowedSynthesis;
-use parley_style::orientation_code;
-pub(super) use parley_style::text_orientation;
-
-use super::fonts::Slant;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Family {
-    SansSerif,
-    SystemUi,
-    Source(String),
-}
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Property {
-    Size(u32),
-    Family(Family),
-    Weight(u32),
-    Style(Slant),
-    Width(u32),
-    Synthesis(AllowedSynthesis),
-    OpticalSizing(bool),
-    Variations(Vec<([u8; 4], u32)>),
-    LanguageSystem(Option<[u8; 4]>),
-    Brush([u32; 4], usize),
-    LineHeight(u8, u32),
-    Kerning(Option<bool>),
-    Features(Vec<([u8; 4], u16)>),
-    WordBreak(u8),
-    OverflowWrap(u8),
-    TextWrap(u8),
-    TabSize(u32),
-    LetterSpacing(u32),
-    WordSpacing(u32),
-    Orientation(u8),
-}
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Span {
-    pub range: Range<usize>,
-    pub properties: Vec<Property>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum SlotKind {
-    InFlow,
-    Empty,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Slot {
-    pub kind: SlotKind,
-    pub id: u64,
-    pub index: usize,
-    pub width: u32,
-    pub height: u32,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ShapeInput {
-    pub(super) text: String,
-    pub(super) defaults: Vec<Property>,
-    pub(super) spans: Vec<Span>,
-    pub(super) slots: Vec<Slot>,
-    pub(super) base_level: u8,
-    pub(super) central_baseline: bool,
-    pub(super) scale: u32,
-    pub(super) quantize: bool,
-}
-
-pub(super) enum PropertyRef<'a> {
-    Value(Property),
-    Family(&'a CssFontFamily),
-    Variations(&'a [FontVariationSetting]),
-    Features(&'a [FontFeature]),
-}
-impl PropertyRef<'_> {
-    fn matches(&self, value: &Property) -> bool {
-        match (self, value) {
-            (Self::Value(a), b) => a == b,
-            (Self::Family(a), Property::Family(b)) => match (a, b) {
-                (CssFontFamily::UserAgentDefault, Family::SansSerif)
-                | (CssFontFamily::SystemUi, Family::SystemUi) => true,
-                (CssFontFamily::Named(a) | CssFontFamily::List(a), Family::Source(b)) => {
-                    a.as_ref() == b
-                },
-                _ => false,
-            },
-            (Self::Variations(a), Property::Variations(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .zip(b)
-                        .all(|(a, b)| (a.tag, a.value.to_bits()) == *b)
-            },
-            (Self::Features(a), Property::Features(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .zip(b)
-                        .all(|(a, b)| (a.tag.to_bytes(), a.value) == *b)
-            },
-            _ => false,
-        }
-    }
-    pub(super) fn owned(self) -> Property {
-        match self {
-            Self::Value(value) => value,
-            Self::Family(family) => Property::Family(match family {
-                CssFontFamily::UserAgentDefault => Family::SansSerif,
-                CssFontFamily::SystemUi => Family::SystemUi,
-                CssFontFamily::Named(name) | CssFontFamily::List(name) => {
-                    Family::Source(name.to_string())
-                },
-            }),
-            Self::Variations(variations) => Property::Variations(
-                variations
-                    .iter()
-                    .map(|variation| (variation.tag, variation.value.to_bits()))
-                    .collect(),
-            ),
-            Self::Features(features) => Property::Features(
-                features
-                    .iter()
-                    .map(|f| (f.tag.to_bytes(), f.value))
-                    .collect(),
-            ),
-        }
-    }
-}
-
-fn visit_properties<'a>(
-    style: &'a ComputedValues,
-    source_index: usize,
-    features: &'a [FontFeature],
-    intrinsic: Option<IntrinsicSizeKind>,
-    tab: f32,
-    mut visit: impl FnMut(PropertyRef<'a>),
-) {
-    let size = super::super::paint::used_font_size(style);
-    fonts::visit(style, &mut visit);
-    let b = brush(style, source_index);
-    let height = match line_height(style) {
-        StyleProperty::LineHeight(v) => v,
-        _ => unreachable!(),
-    };
-    let (kind, height) = match height {
-        parley::LineHeight::MetricsRelative(v) => (0, v),
-        parley::LineHeight::FontSizeRelative(v) => (1, v),
-        parley::LineHeight::Absolute(v) => (2, v),
-    };
-    visit(PropertyRef::Value(Property::Brush(
-        b.color.map(f32::to_bits),
-        b.source_index,
-    )));
-    visit(PropertyRef::Value(Property::LineHeight(
-        kind,
-        height.to_bits(),
-    )));
-    visit(PropertyRef::Value(Property::Kerning(fonts::kerning(style))));
-    visit(PropertyRef::Features(features));
-    visit(PropertyRef::Value(Property::WordBreak(
-        match word_break(style) {
-            ParleyWordBreak::Normal => 0,
-            ParleyWordBreak::BreakAll => 1,
-            ParleyWordBreak::KeepAll => 2,
-        },
-    )));
-    visit(PropertyRef::Value(Property::OverflowWrap(
-        match overflow_wrap(style, intrinsic) {
-            ParleyOverflowWrap::Normal => 0,
-            ParleyOverflowWrap::Anywhere => 1,
-            ParleyOverflowWrap::BreakWord => 2,
-        },
-    )));
-    visit(PropertyRef::Value(Property::TextWrap(
-        match text_wrap_mode(style) {
-            ParleyTextWrapMode::Wrap => 0,
-            ParleyTextWrapMode::NoWrap => 1,
-        },
-    )));
-    visit(PropertyRef::Value(Property::TabSize(tab.to_bits())));
-    let letter = spacing_px(style.letter_spacing, size).unwrap_or(0.0);
-    let word = spacing_px(style.word_spacing, size).unwrap_or(0.0);
-    visit(PropertyRef::Value(Property::LetterSpacing(
-        letter.to_bits(),
-    )));
-    visit(PropertyRef::Value(Property::WordSpacing(word.to_bits())));
-    visit(PropertyRef::Value(Property::Orientation(orientation_code(
-        text_orientation(style),
-    ))));
-}
-
-pub(crate) fn line_central_baseline(root: &ComputedValues) -> bool {
-    text_orientation(root).uses_central_baseline()
-}
-
-pub(super) fn properties(
-    style: &ComputedValues,
-    source_index: usize,
-    features: &[FontFeature],
-    intrinsic: Option<IntrinsicSizeKind>,
-    tab: f32,
-) -> Vec<Property> {
-    let mut result = Vec::with_capacity(20);
-    visit_properties(style, source_index, features, intrinsic, tab, |p| {
-        result.push(p.owned())
-    });
-    result
-}
-
-fn properties_match(
-    expected: &[Property],
-    style: &ComputedValues,
-    source_index: usize,
-    features: &[FontFeature],
-    intrinsic: Option<IntrinsicSizeKind>,
-    tab: f32,
-) -> bool {
-    let mut iter = expected.iter();
-    let mut same = true;
-    visit_properties(style, source_index, features, intrinsic, tab, |p| {
-        same &= iter.next().is_some_and(|value| p.matches(value));
-    });
-    same && iter.next().is_none()
-}
-
-pub(super) fn slots<Id>(atoms: &[InlineAtom<Id>]) -> impl Iterator<Item = Slot> + '_ {
-    atoms
-        .iter()
-        .enumerate()
-        .filter(|(_, atom)| !atom.marker)
-        .map(|(index, atom)| Slot {
-            kind: if atom.empty_line {
-                SlotKind::Empty
-            } else {
-                SlotKind::InFlow
-            },
-            id: u64::try_from(index).unwrap_or(u64::MAX),
-            index: atom.index,
-            width: atom.line_width.to_bits(),
-            height: (if atom.edge { 0.0 } else { atom.line_box_height }).to_bits(),
-        })
-}
-
-impl ShapeInput {
-    pub(super) fn matches_current<Id>(
-        &self,
-        text: &str,
-        spans: &[SourceSpan<Id>],
-        atoms: &[InlineAtom<Id>],
-        root: &ComputedValues,
-        intrinsic: Option<IntrinsicSizeKind>,
-        resolved: &ResolvedShapeStyles,
-    ) -> bool {
-        let default = spans.first().map_or(root, |span| &span.style);
-        self.text == text
-            && self.base_level
-                == match root.direction {
-                    Direction::Ltr => 0,
-                    Direction::Rtl => 1,
-                }
-            && self.central_baseline == line_central_baseline(root)
-            && self.scale == 1.0f32.to_bits()
-            && self.quantize
-            && properties_match(
-                &self.defaults,
-                default,
-                0,
-                &resolved.default_features,
-                intrinsic,
-                resolved.default_tab_stop,
-            )
-            && self.spans.len() == spans.len()
-            && self
-                .spans
-                .iter()
-                .zip(spans)
-                .enumerate()
-                .all(|(i, (old, span))| {
-                    old.range == span.range
-                        && properties_match(
-                            &old.properties,
-                            &span.style,
-                            i,
-                            &resolved.span_features[i],
-                            intrinsic,
-                            resolved.span_tab_stops[i],
-                        )
-                })
-            && self.slots.iter().cloned().eq(slots(atoms))
-    }
-}
-
-impl ShapeInput {
-    pub(super) fn apply(&self, builder: &mut parley::RangedBuilder<'_, Brush>) {
-        builder.set_base_level(Some(self.base_level));
-        builder.push_default(StyleProperty::CentralBaseline(Some(self.central_baseline)));
-        for property in &self.defaults {
-            builder.push_default(property.parley());
-        }
-        for span in &self.spans {
-            for (index, property) in span.properties.iter().enumerate() {
-                if self.defaults.get(index) != Some(property) {
-                    builder.push(property.parley(), span.range.clone());
-                }
-            }
-        }
-        for slot in &self.slots {
-            builder.push_inline_box(InlineBox {
-                id: slot.id,
-                kind: match slot.kind {
-                    SlotKind::InFlow => InlineBoxKind::InFlow,
-                    SlotKind::Empty => InlineBoxKind::CustomOutOfFlow,
-                },
-                index: slot.index,
-                width: f32::from_bits(slot.width),
-                height: f32::from_bits(slot.height),
-            });
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests;
-
 pub(crate) struct PreparedInlineGroup {
-    pub(super) text: String,
+    input: Arc<ShapeInput>,
     pub(super) spans: Vec<SourceSpan<BoxId>>,
     pub(super) inline_styles: HashMap<BoxId, ComputedValues>,
     pub(super) events: Vec<GeometryEvent>,
     inline_owners: Vec<InlineOwner>,
-    pub(super) positioned_offsets: Vec<(BoxId, usize)>,
+    wraps_after_space: Vec<usize>,
+    text_sources: Arc<[TextSource<BoxId>]>,
     line_mode: Option<livery::values::WritingMode>,
     central_baseline: bool,
+    facts: OnceLock<ParagraphFacts>,
+    shaped: OnceLock<Arc<ShapedText>>,
 }
 
 pub(super) struct InlineOwner {
-    pub source: BoxId,
-    pub style: ComputedValues,
-    pub owners: Vec<BoxId>,
-    pub positioned: bool,
+    pub(super) source: BoxId,
+    pub(super) owners: Vec<BoxId>,
+    pub(super) starts: bool,
+    pub(super) ends: bool,
 }
+
+impl InlineOwner {
+    fn edges(
+        &self,
+        index: usize,
+        style: &ComputedValues,
+        opening: bool,
+        percentage_basis: f32,
+    ) -> impl Iterator<Item = InlineAtom<BoxId>> {
+        let is_own = if opening { self.starts } else { self.ends };
+        let is_shown =
+            is_own || style.box_decoration_break == livery::values::BoxDecorationBreak::Clone;
+        let side = EdgeSide {
+            opening,
+            is_cloned: !is_own,
+        };
+        is_shown
+            .then(|| {
+                InlineAtom::edges(
+                    self.source,
+                    &self.owners,
+                    index,
+                    style,
+                    side,
+                    percentage_basis,
+                )
+            })
+            .into_iter()
+            .flatten()
+    }
+}
+
 pub(super) enum GeometryEvent {
     Begin {
         slot: usize,
@@ -353,51 +74,21 @@ pub(super) enum GeometryEvent {
         style: ComputedValues,
         owners: Vec<BoxId>,
         index: usize,
+        sticks: bool,
+    },
+    Anchor {
+        source: BoxId,
+        index: usize,
+    },
+    Space {
+        source: BoxId,
+        owners: Vec<BoxId>,
+        index: usize,
     },
 }
 
 impl PreparedInlineGroup {
-    pub(crate) fn can_share_eager_key(&self, root: &ComputedValues) -> bool {
-        if !self.events.is_empty() {
-            return false;
-        }
-        let equivalent = |style: &ComputedValues| {
-            let min = overflow_wrap(style, Some(IntrinsicSizeKind::MinContent));
-            min == overflow_wrap(style, Some(IntrinsicSizeKind::MaxContent))
-                && min == overflow_wrap(style, None)
-        };
-        equivalent(self.spans.first().map_or(root, |span| &span.style))
-            && self.spans.iter().all(|span| equivalent(&span.style))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn test_empty_events(&self) -> bool {
-        self.events.is_empty()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn test_individual_event_rejections(
-        &mut self,
-        root: &ComputedValues,
-    ) -> (usize, usize, usize) {
-        let events = std::mem::take(&mut self.events);
-        let mut restored = Vec::new();
-        let mut counts = (0, 0, 0);
-        for event in events {
-            match &event {
-                GeometryEvent::Begin { .. } => counts.0 += 1,
-                GeometryEvent::End { .. } => counts.1 += 1,
-                GeometryEvent::Atomic { .. } => counts.2 += 1,
-            }
-            self.events.push(event);
-            assert!(!self.can_share_eager_key(root));
-            restored.push(self.events.pop().unwrap());
-        }
-        self.events = restored;
-        counts
-    }
-
-    pub(crate) fn collect<D: LayoutDom>(
+    pub(crate) fn collect<D>(
         dom: &D,
         styles: &StylePlane<D::NodeId>,
         boxes: &CssBoxTree<D::NodeId>,
@@ -405,129 +96,118 @@ impl PreparedInlineGroup {
         parent_style: &ComputedValues,
     ) -> Self
     where
+        D: LayoutDom,
         D::NodeId: Copy + Eq + Hash,
     {
-        let mut result = Self {
-            text: String::new(),
-            spans: Vec::new(),
-            inline_styles: HashMap::new(),
-            events: Vec::new(),
-            inline_owners: Vec::new(),
-            positioned_offsets: Vec::new(),
-            line_mode: None,
-            central_baseline: false,
-        };
-        let mut owners = Vec::new();
-        let mut collector = TapeCollector {
-            dom,
-            styles,
-            boxes,
-            owners: &mut owners,
-            text: &mut result.text,
-            spans: &mut result.spans,
-            inline_styles: &mut result.inline_styles,
-            events: &mut result.events,
-            inline_owners: &mut result.inline_owners,
-        };
-        for root in roots {
-            if !boxes[*root].positioning.is_in_flow() {
-                result
-                    .positioned_offsets
-                    .push((*root, collector.text.len()));
-            } else {
-                collector.collect(*root, parent_style);
-            }
+        let collected = Collected::of(dom, styles, boxes, roots, parent_style);
+        let input = ShapeInput::of(
+            &collected.text,
+            &collected.spans,
+            collected.cuts(),
+            parent_style,
+        );
+        Self {
+            input: Arc::new(input),
+            text_sources: text_sources(&collected.spans),
+            spans: collected.spans,
+            inline_styles: collected.inline_styles,
+            events: collected.events,
+            inline_owners: collected.inline_owners,
+            wraps_after_space: collected.wraps_after_space,
+            line_mode: Some(parent_style.writing_mode).filter(|mode| mode.is_vertical()),
+            central_baseline: line_central_baseline(parent_style),
+            facts: OnceLock::new(),
+            shaped: OnceLock::new(),
         }
-        result.line_mode = parent_style
-            .writing_mode
-            .is_vertical()
-            .then_some(parent_style.writing_mode);
-        result.central_baseline = line_central_baseline(parent_style);
-        result.style_first_letter(styles, boxes, roots);
-        result
+    }
+
+    pub(super) fn text(&self) -> &Arc<str> {
+        &self.input.text
+    }
+
+    pub(super) fn text_sources(&self) -> &Arc<[TextSource<BoxId>]> {
+        &self.text_sources
+    }
+
+    pub(super) fn input(&self) -> Arc<ShapeInput> {
+        Arc::clone(&self.input)
+    }
+
+    pub(super) fn shaped(&self) -> Option<Arc<ShapedText>> {
+        self.shaped.get().cloned()
+    }
+
+    pub(super) fn hold_shaped(&self, shaped: Arc<ShapedText>) {
+        self.shaped.get_or_init(|| shaped);
+    }
+
+    pub(super) fn paragraph<'a>(
+        &'a self,
+        style: &'a ComputedValues,
+        quirks: bool,
+    ) -> Paragraph<'a, BoxId> {
+        Paragraph {
+            text: self.text(),
+            spans: &self.spans,
+            inline_styles: &self.inline_styles,
+            style,
+            quirks,
+        }
+    }
+
+    pub(super) fn facts(&self, style: &ComputedValues, shaped: &ShapedText) -> &ParagraphFacts {
+        self.facts.get_or_init(|| {
+            let atomics = self
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    GeometryEvent::Atomic { owners, index, .. } => Some(paragraph::AtomicPlace {
+                        index: *index,
+                        owners,
+                    }),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            self.paragraph(style, false)
+                .facts(&atomics, &self.wraps_after_space, &shaped.segments)
+        })
     }
 
     pub(crate) fn supports_vertical_text(&self) -> bool {
         self.line_mode.is_some()
     }
-    pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {
-        self.events.iter().find_map(|event| match event {
-            GeometryEvent::Atomic { source, .. }
-                if fragments.atomic_box_rect(*source).is_none() =>
-            {
-                Some(*source)
-            },
+
+    pub(crate) fn atomics(&self) -> impl Iterator<Item = (BoxId, &ComputedValues)> {
+        self.events.iter().filter_map(|event| match event {
+            GeometryEvent::Atomic { source, style, .. } => Some((*source, style)),
             _ => None,
         })
     }
 
-    pub(crate) fn ready<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> bool {
-        fn independent(value: livery::values::LengthPercentage) -> bool {
-            use livery::values::LengthPercentage as L;
-            matches!(value, L::Zero | L::Length(_))
-        }
-        fn style_ready(style: &ComputedValues) -> bool {
-            use livery::values::Margin;
-            [
-                style.padding_left.0,
-                style.padding_right.0,
-                style.padding_top.0,
-                style.padding_bottom.0,
-            ]
-            .into_iter()
-            .all(independent)
-                && [
-                    style.margin_left,
-                    style.margin_right,
-                    style.margin_top,
-                    style.margin_bottom,
-                ]
-                .into_iter()
-                .all(|m| match m {
-                    Margin::Auto => true,
-                    Margin::Value(v) => independent(v),
-                })
-        }
-        self.events.iter().all(|event| match event {
-            GeometryEvent::Begin { slot, .. } | GeometryEvent::End { slot, .. } => {
-                style_ready(&self.inline_owners[*slot].style)
-            },
-            GeometryEvent::Atomic { source, style, .. } => {
-                fragments.atomic_box_rect(*source).is_some() && style_ready(style)
-            },
-        })
+    pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {
+        self.atomics()
+            .enumerate()
+            .find(|(index, (source, _))| fragments.atomic_box(*index, *source).is_none())
+            .map(|(_, (source, _))| source)
     }
-    pub(crate) fn materialize<Id, F: FragmentLookup<Id>>(
+
+    pub(super) fn materialize<Id, F: FragmentLookup<Id>>(
         &self,
         fragments: &F,
         width: f32,
         intrinsic_kind: Option<IntrinsicSizeKind>,
     ) -> Vec<InlineAtom<BoxId>> {
-        let mut m = GeometryMaterializer {
-            fragments,
-            owners: Vec::new(),
-            inline_boxes: Vec::new(),
-            percentage_basis: width,
-            intrinsic_kind,
-            index: 0,
-            line_mode: self.line_mode,
-            central_baseline: self.central_baseline,
-            marker: std::marker::PhantomData,
-        };
-        let mut stack = Vec::new();
+        let percentage_basis = if intrinsic_kind.is_some() { 0.0 } else { width };
+        let mut atoms = Vec::new();
+        let mut firsts = Vec::new();
+        let mut ordinal = 0;
         for event in &self.events {
             match event {
                 GeometryEvent::Begin { slot, index } => {
                     let owner = &self.inline_owners[*slot];
-                    m.index = *index;
-                    m.push_edge(owner.source, &owner.style, &owner.owners, true);
-                    m.push_positioned_start_marker(
-                        owner.source,
-                        &owner.style,
-                        &owner.owners,
-                        owner.positioned,
-                    );
-                    stack.push(m.inline_boxes.len());
+                    let style = &self.inline_styles[&owner.source];
+                    atoms.extend(owner.edges(*index, style, true, percentage_basis));
+                    firsts.push(atoms.len());
                 },
                 GeometryEvent::End {
                     slot,
@@ -535,32 +215,121 @@ impl PreparedInlineGroup {
                     text_empty,
                 } => {
                     let owner = &self.inline_owners[*slot];
-                    m.index = *index;
-                    let has_content =
-                        m.inline_boxes.len() > stack.pop().expect("balanced inline events");
-                    m.push_edge(owner.source, &owner.style, &owner.owners, false);
-                    if *text_empty && !has_content {
-                        m.push_empty_line_box(
-                            owner.source,
-                            &owner.style,
-                            &owner.owners,
-                            owner.positioned,
-                        );
+                    let style = &self.inline_styles[&owner.source];
+                    let first = firsts.pop().expect("balanced inline events");
+                    let is_empty = atoms[first..]
+                        .iter()
+                        .all(|atom| atom.kind == AtomKind::Space);
+                    if *text_empty && is_empty {
+                        let InlineOwner { source, owners, .. } = owner;
+                        atoms.push(InlineAtom::empty(*source, owners, *index, style));
                     }
+                    atoms.extend(owner.edges(*index, style, false, percentage_basis));
                 },
                 GeometryEvent::Atomic {
                     source,
                     style,
                     owners,
                     index,
+                    sticks,
                 } => {
-                    m.index = *index;
-                    m.owners.clone_from(owners);
-                    m.push_atomic_box(*source, style);
+                    if let Some(atomic) = fragments.atomic_box(ordinal, *source) {
+                        atoms.push(InlineAtom {
+                            sticks: *sticks,
+                            ..InlineAtom::atomic(
+                                *source,
+                                owners,
+                                *index,
+                                ordinal,
+                                style,
+                                self.atomic_size(atomic, intrinsic_kind),
+                                percentage_basis,
+                            )
+                        });
+                    }
+                    ordinal += 1;
                 },
+                GeometryEvent::Anchor { source, index } => {
+                    atoms.push(InlineAtom::anchor(*source, &[], *index));
+                },
+                GeometryEvent::Space {
+                    source,
+                    owners,
+                    index,
+                } => atoms.push(InlineAtom::space(*source, owners, *index)),
             }
         }
-        debug_assert!(stack.is_empty());
-        m.inline_boxes
+        atoms
+    }
+
+    fn atomic_size(
+        &self,
+        atomic: AtomicBox,
+        intrinsic_kind: Option<IntrinsicSizeKind>,
+    ) -> AtomicSize {
+        let (width, height) = if self.line_mode.is_some() {
+            (atomic.height, atomic.width)
+        } else {
+            (atomic.width, atomic.height)
+        };
+        AtomicSize {
+            fragment: Fragment {
+                width: intrinsic_kind
+                    .zip(atomic.contribution)
+                    .map_or(width, |(kind, contribution)| contribution.get(kind)),
+                height,
+                ..Fragment::default()
+            },
+            baseline: atomic.baseline,
+            mode: self
+                .line_mode
+                .unwrap_or(livery::values::WritingMode::HorizontalTb),
+            central_baseline: self.central_baseline,
+        }
     }
 }
+
+impl Collected {
+    fn cuts(&self) -> impl Iterator<Item = usize> {
+        self.events.iter().filter_map(|event| {
+            let (index, separates) = match event {
+                GeometryEvent::Begin { slot, index } => (index, self.separates(*slot, true)),
+                GeometryEvent::End { slot, index, .. } => (index, self.separates(*slot, false)),
+                GeometryEvent::Atomic { index, .. } => (index, true),
+                GeometryEvent::Anchor { index, .. } | GeometryEvent::Space { index, .. } => {
+                    (index, false)
+                },
+            };
+            separates.then_some(*index)
+        })
+    }
+
+    fn separates(&self, slot: usize, opening: bool) -> bool {
+        separates_text(
+            &self.inline_styles[&self.inline_owners[slot].source],
+            opening,
+        )
+    }
+}
+
+fn text_sources(spans: &[SourceSpan<BoxId>]) -> Arc<[TextSource<BoxId>]> {
+    let mut sources: Vec<TextSource<BoxId>> = Vec::new();
+    for span in spans {
+        let (SpanKind::Text, Some(source)) = (span.kind, span.source) else {
+            continue;
+        };
+        match sources.last_mut() {
+            Some(last) if last.source == source && last.range.end == span.range.start => {
+                last.range.end = span.range.end;
+            },
+            _ => sources.push(TextSource {
+                source,
+                range: span.range.clone(),
+            }),
+        }
+    }
+    sources.into()
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

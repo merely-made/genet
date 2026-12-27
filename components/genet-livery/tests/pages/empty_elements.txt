@@ -1,0 +1,199 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px } i, b { font-style: normal; font-weight: normal } .L { line-height: 30px } .R { position: relative } .P { padding: 0 1px }
+== text br empty span
+.box x 0 0 200 10
+.box e 0 10 0 0
+.box y 0 10 200 10
+.text 0 0 40 10
+.text 0 10 10 10
+<div class=x>text<br><i class=e></i></div><div class=y>y</div>
+== text br empty span with line height
+.box x 0 0 200 10
+.box e 0 10 0 0
+.box y 0 10 200 10
+.text 0 0 40 10
+.text 0 10 10 10
+<div class=x>text<br><i class="e L"></i></div><div class=y>y</div>
+== text br positioned empty span
+.box x 0 0 200 10
+.box e 0 10 0 0
+.box y 0 10 200 10
+.text 0 0 40 10
+.text 0 10 10 10
+<div class=x>text<br><i class="e R"></i></div><div class=y>y</div>
+== only empty span
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e"></i></div><div class=y>y</div>
+== only empty span with line height
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e L"></i></div><div class=y>y</div>
+== only positioned empty span with line height
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e L R"></i></div><div class=y>y</div>
+== only empty span with padding
+.box x 0 0 200 10
+.box e 0 0 2 10
+.box y 0 10 200 10
+.text 0 10 10 10
+<div class=x><i class="e P"></i></div><div class=y>y</div>
+== only empty span with padding and line height
+.box x 0 0 200 30
+.box e 0 10 2 10
+.box y 0 30 200 10
+.text 0 30 10 10
+<div class=x><i class="e P L"></i></div><div class=y>y</div>
+== nested empty spans with line height
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><b class=L><i class="e"></i></b></div><div class=y>y</div>
+== text and empty span with line height
+.box x 0 0 200 30
+.box e 20 10 0 10
+.box y 0 30 200 10
+.text 0 10 20 10
+.text 20 10 20 10
+.text 0 30 10 10
+<div class=x>te<i class="e L"></i>xt</div><div class=y>y</div>
+== empty span with line height then text
+.box x 0 0 200 30
+.box e 0 10 0 10
+.box y 0 30 200 10
+.text 0 10 40 10
+.text 0 30 10 10
+<div class=x><i class="e L"></i>text</div><div class=y>y</div>
+== empty span with line height after text at the end
+.box x 0 0 200 30
+.box e 40 10 0 10
+.box y 0 30 200 10
+.text 0 10 40 10
+.text 0 30 10 10
+<div class=x>text<i class="e L"></i></div><div class=y>y</div>
+== wrapped text then empty span with line height
+.box x 0 0 40 40
+.box e 40 20 0 10
+.box y 0 40 200 10
+.text 0 0 40 10 | 0 20 40 10
+.text 0 40 10 10
+<div class=x style="width: 40px">text text<i class="e L"></i></div><div class=y>y</div>
+== wrapped text then space and empty span with line height
+.box x 0 0 40 40
+.box e 40 20 0 10
+.box y 0 40 200 10
+.text 0 0 40 10 | 0 20 40 10
+.text 0 40 10 10
+<div class=x style="width: 40px">text text <i class="e L"></i></div><div class=y>y</div>
+== empty span between breaks
+.box x 0 0 200 50
+.box e 0 20 0 10
+.box y 0 50 200 10
+.text 0 0 40 10
+.text 0 40 40 10
+.text 0 50 10 10
+<div class=x>text<br><i class="e L"></i><br>text</div><div class=y>y</div>
+== two breaks
+.box x 0 0 200 20
+.box y 0 20 200 10
+.text 0 0 40 10
+.text 0 20 10 10
+<div class=x>text<br><br></div><div class=y>y</div>
+== empty span and a collapsed space
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text
+.text
+.text 0 0 10 10
+<div class=x> <i class="e L"></i> </div><div class=y>y</div>
+== empty span and an absolute box
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.box a 0 0 5 5
+.text 0 0 10 10
+<div class="x R"><i class="e L"></i><b class=a style="position: absolute; width: 5px; height: 5px"></b></div><div class=y>y</div>
+== empty span and a float
+.differs a positioned box or a float in the middle of a line
+.box x 0 0 200 0
+.box e 5 0 0 0
+.box y 0 0 200 10
+.box a 0 0 5 5
+.text 5 0 10 10
+<div class="x"><i class="e L"></i><b class=a style="float: left; width: 5px; height: 5px"></b></div><div class=y>y</div>
+== empty span with line height in a list of margins
+.box x 0 7 200 0
+.box e 0 7 0 0
+.box y 0 7 200 10
+.text 0 7 10 10
+<div class=x style="margin: 7px 0"><i class="e L"></i></div><div class=y style="margin: 5px 0">y</div>
+== empty span with a vertical margin
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e" style="margin: 7px 0"></i></div><div class=y>y</div>
+== empty span with a side margin
+.box x 0 0 200 10
+.box e 7 0 0 10
+.box y 0 10 200 10
+.text 0 10 10 10
+<div class=x><i class="e" style="margin: 0 7px"></i></div><div class=y>y</div>
+== empty span with a zero sum of side margins
+.box x 0 0 200 10
+.box e 7 0 0 10
+.box y 0 10 200 10
+.text 0 10 10 10
+<div class=x><i class="e" style="margin-left: 7px; margin-right: -7px"></i></div><div class=y>y</div>
+== empty span with a vertical border
+.differs the border of an empty element on a line without height
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e" style="border-top: 3px solid"></i></div><div class=y>y</div>
+== empty inline block
+.box x 0 0 200 10
+.box e 0 8 0 0
+.box y 0 10 200 10
+.text 0 10 10 10
+<div class=x><i class="e" style="display: inline-block"></i></div><div class=y>y</div>
+== quirks only empty span with line height
+.quirks
+.box x 0 0 200 0
+.box e 0 0 0 0
+.box y 0 0 200 10
+.text 0 0 10 10
+<div class=x><i class="e L"></i></div><div class=y>y</div>
+== quirks text and empty span with line height
+.quirks
+.box x 0 0 200 10
+.box e 20 0 0 10
+.box y 0 10 200 10
+.text 0 0 20 10
+.text 20 0 20 10
+.text 0 10 10 10
+<div class=x>te<i class="e L"></i>xt</div><div class=y>y</div>
+== pre-wrap space and empty span
+.box x 0 0 200 30
+.box e 10 10 0 10
+.box y 0 30 200 10
+.text
+.text 0 30 10 10
+<div class=x style="white-space: pre-wrap"> <i class="e L"></i></div><div class=y>y</div>
+== empty span with line height in an inline block
+.box x 10 8 0 0
+.box e 10 8 0 0
+.box y 0 10 200 10
+.text 0 0 10 10
+.text 10 0 10 10
+.text 0 10 10 10
+<div>a<i class=x style="display: inline-block"><i class="e L"></i></i>b</div><div class=y>y</div>

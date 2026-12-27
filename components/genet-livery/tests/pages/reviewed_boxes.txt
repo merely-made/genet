@@ -1,0 +1,354 @@
+css: * { scrollbar-width: none } html, body { margin: 0 } body { font: 10px/1 a; width: 300px }
+== ratio, a height in percent of nothing
+.differs the content is the least height, as in Firefox
+.box h 0 0 30 15
+.box body 0 0 300 15
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="h" style="width: 30px; height: 80%; aspect-ratio: 2/1">xxxx x xx xxxxxxx</div>
+== ratio, a height in min() of nothing
+.differs the content is the least height, as in Firefox
+.box h 0 0 30 15
+.box body 0 0 300 15
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="h" style="width: 30px; height: min(40px, 80%); aspect-ratio: 2/1">xxxx x xx xxxxxxx</div>
+== ratio, a height in calc() of nothing
+.differs the content is the least height, as in Firefox
+.box h 0 0 30 15
+.box body 0 0 300 15
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="h" style="width: 30px; height: calc(80% + 10px); aspect-ratio: 2/1">xxxx x xx xxxxxxx</div>
+== ratio, height auto
+.box h 0 0 30 40
+.box body 0 0 300 40
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="h" style="width: 30px; aspect-ratio: 2/1">xxxx x xx xxxxxxx</div>
+== ratio, a least height in percent of nothing
+.box h 0 0 30 15
+.box body 0 0 300 15
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="h" style="width: 30px; min-height: 10%; aspect-ratio: 2/1">xxxx x xx xxxxxxx</div>
+== ratio, a least height in percent of something
+.box o 0 0 300 100
+.box h 0 0 30 15
+.box body 0 0 300 100
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="o" style="height: 100px"><div class="h" style="width: 30px; min-height: 10%; aspect-ratio: 2/1">xxxx x xx xxxxxxx</div></div>
+== ratio, a height in percent of something
+.box o 0 0 300 100
+.box h 0 0 30 10
+.box body 0 0 300 100
+.text 0 0 40 10 | 0 10 10 10 | 0 20 20 10 | 0 30 70 10
+<div class="o" style="height: 100px"><div class="h" style="width: 30px; height: 10%; aspect-ratio: 2/1">xxxx x xx xxxxxxx</div></div>
+== ratio, a child in max() of nothing
+.box d 0 0 40 80
+.box g 0 0 40 100
+.box body 0 0 300 80
+<div class="d" style="width: 40px; min-height: 10%; aspect-ratio: 1/2"><div class="g" style="height: max(100px, 30%)"></div></div>
+== ratio, a child in max(), no least height
+.box d 0 0 40 100
+.box g 0 0 40 100
+.box body 0 0 300 100
+<div class="d" style="width: 40px; aspect-ratio: 1/2"><div class="g" style="height: max(100px, 30%)"></div></div>
+== ratio, a child in percent
+.box d 0 0 40 80
+.box g 0 0 40 24
+.box body 0 0 300 80
+<div class="d" style="width: 40px; aspect-ratio: 1/2"><div class="g" style="height: 30%"></div></div>
+== ratio, a child in percent, much
+.box d 0 0 40 120
+.box g 0 0 40 120
+.box body 0 0 300 120
+<div class="d" style="width: 40px; aspect-ratio: 1/2"><div class="g" style="height: 150%"></div></div>
+== ratio, a last margin
+.box u 0 0 30 10
+.box w 0 0 30 5
+.box body 0 0 300 10
+<div class="u" style="width: 30px; aspect-ratio: 3/1"><div class="w" style="height: 5px; margin: 0 0 20px"></div></div>
+== ratio, a last margin and a sibling after
+.box u 0 0 30 10
+.box w 0 0 30 5
+.box v 0 10 300 5
+.box body 0 0 300 15
+<div class="u" style="width: 30px; aspect-ratio: 3/1"><div class="w" style="height: 5px; margin: 0 0 20px"></div></div><div class="v" style="height: 5px"></div>
+== ratio, a first margin
+.box u 0 20 30 10
+.box w 0 20 30 5
+.box body 0 20 300 10
+<div class="u" style="width: 30px; aspect-ratio: 3/1"><div class="w" style="height: 5px; margin: 20px 0 0"></div></div>
+== ratio, a first and last margin, content higher
+.box u 0 20 30 15
+.box w 0 20 30 15
+.box v 0 35 300 5
+.box body 0 20 300 20
+<div class="u" style="width: 30px; aspect-ratio: 3/1"><div class="w" style="height: 15px; margin: 20px 0"></div></div><div class="v" style="height: 5px"></div>
+== ratio, an empty child with margins
+.box u 0 20 30 10
+.box w 0 20 30 0
+.box body 0 20 300 10
+<div class="u" style="width: 30px; aspect-ratio: 3/1"><div class="w" style="margin: 20px 0"></div></div>
+== ratio, an empty child with margins, text before
+.box u 0 0 80 40
+.box w 0 50 80 0
+.box body 0 0 300 40
+.text 0 0 20 10 | 30 0 20 10 | 60 0 10 10 | 0 10 10 10 | 0 20 70 10
+<div class="u" style="width: 80px; aspect-ratio: 2/1">xx xx x x xxxxxxx<div class="w" style="margin: 20px 0"></div></div>
+== ratio, a last margin in a flow root
+.box u 0 0 30 25
+.box w 0 0 30 5
+.box body 0 0 300 25
+<div class="u" style="width: 30px; aspect-ratio: 3/1; display: flow-root"><div class="w" style="height: 5px; margin: 0 0 20px"></div></div>
+== ratio, a last margin and padding
+.box u 0 0 30 26
+.box w 0 0 30 5
+.box body 0 0 300 26
+<div class="u" style="width: 30px; aspect-ratio: 3/1; padding-bottom: 1px"><div class="w" style="height: 5px; margin: 0 0 20px"></div></div>
+== a flow root beside a float that is too wide
+.differs the box goes below the float, as in Firefox
+.box c -12 0 312 12
+.box d 0 0 0 0
+.box body 0 0 300 0
+<div class="c" style="width: 312px; height: 12px; float: right"></div><div class="d" style="overflow: auto"></div>
+== the same with a height
+.differs the box goes below the float, as in Firefox
+.box c -12 0 312 12
+.box d 0 0 0 5
+.box body 0 0 300 5
+<div class="c" style="width: 312px; height: 12px; float: right"></div><div class="d" style="overflow: auto; height: 5px"></div>
+== the same with content
+.differs the box goes below the float, as in Firefox
+.box c -12 0 312 12
+.box d 0 0 0 10
+.box body 0 0 300 10
+.text 0 0 10 10
+<div class="c" style="width: 312px; height: 12px; float: right"></div><div class="d" style="overflow: auto">x</div>
+== a flow root beside a float as wide as the line
+.box c 0 0 300 12
+.box d 0 0 0 0
+.box body 0 0 300 0
+<div class="c" style="width: 300px; height: 12px; float: right"></div><div class="d" style="overflow: auto"></div>
+== the same with a height, as wide
+.box c 0 0 300 12
+.box d 0 0 0 5
+.box body 0 0 300 5
+<div class="c" style="width: 300px; height: 12px; float: right"></div><div class="d" style="overflow: auto; height: 5px"></div>
+== a flow root beside a float to the left that is too wide
+.differs the box goes below the float, as in Firefox
+.box c 0 0 312 12
+.box d 312 0 0 5
+.box body 0 0 300 5
+<div class="c" style="width: 312px; height: 12px; float: left"></div><div class="d" style="overflow: auto; height: 5px"></div>
+== a flow root beside a float to the left as wide as the line
+.box c 0 0 300 12
+.box d 300 0 0 5
+.box body 0 0 300 5
+<div class="c" style="width: 300px; height: 12px; float: left"></div><div class="d" style="overflow: auto; height: 5px"></div>
+== a grid in a grid, its greatest width in calc()
+.box b 0 0 240 20
+.box d 0 0 140 20
+.box e 0 0 140 20
+.box body 0 0 300 20
+.text 0 0 40 10 | 50 0 70 10 | 0 10 20 10
+<div class="b" style="display: grid; width: 240px; justify-items: start"><div class="d" style="max-width: calc(50% + 20px); display: grid"><div class="e">xxxx xxxxxxx xx</div></div></div>
+== a block in a grid, its greatest width in calc()
+.box b 0 0 240 20
+.box d 0 0 140 20
+.box e 0 0 140 20
+.box body 0 0 300 20
+.text 0 0 40 10 | 50 0 70 10 | 0 10 20 10
+<div class="b" style="display: grid; width: 240px; justify-items: start"><div class="d" style="max-width: calc(50% + 20px)"><div class="e">xxxx xxxxxxx xx</div></div></div>
+== a flex box in a float, its greatest width in calc()
+.box b 0 0 150 30
+.box d 0 0 55 30
+.box e 0 0 70 30
+.box body 0 0 300 0
+.text 0 0 40 10 | 0 10 70 10 | 0 20 20 10
+<div class="b" style="float: left"><div class="d" style="max-width: calc(30% + 10px); display: flex"><div class="e">xxxx xxxxxxx xx</div></div></div>
+== a block in a float, its greatest width in calc()
+.box b 0 0 150 30
+.box d 0 0 55 30
+.box e 0 0 55 30
+.box body 0 0 300 0
+.text 0 0 40 10 | 0 10 70 10 | 0 20 20 10
+<div class="b" style="float: left"><div class="d" style="max-width: calc(30% + 10px)"><div class="e">xxxx xxxxxxx xx</div></div></div>
+== a flex box with a least width of max-content
+.box b 0 0 30 10
+.box d 0 0 30 10
+.box body 0 0 300 10
+.text 0 0 10 10 | 20 0 10 10
+<div class="b" style="width: 30px"><div class="d" style="width: calc(100% - 20px); min-width: max-content; max-width: 100%; display: flex">x x</div></div>
+== a block with a least width of max-content
+.box b 0 0 30 10
+.box d 0 0 30 10
+.box body 0 0 300 10
+.text 0 0 10 10 | 20 0 10 10
+<div class="b" style="width: 30px"><div class="d" style="width: calc(100% - 20px); min-width: max-content; max-width: 100%">x x</div></div>
+== a flex box in max() of nothing
+.box o 0 0 300 0
+.box g 0 0 300 0
+.box body 0 0 300 0
+<div class="o"><div class="g" style="display: flex; height: max(40px, 30%)"></div></div>
+== a grid in max() of nothing
+.box o 0 0 300 0
+.box g 0 0 300 0
+.box body 0 0 300 0
+<div class="o"><div class="g" style="display: grid; height: max(40px, 30%)"></div></div>
+== a block in max() of nothing
+.box o 0 0 300 0
+.box g 0 0 300 0
+.box body 0 0 300 0
+<div class="o"><div class="g" style="height: max(40px, 30%)"></div></div>
+== a flex item in max() of nothing
+.box o 0 0 300 0
+.box g 0 0 300 0
+.box body 0 0 300 0
+<div class="o" style="display: flex; flex-direction: column"><div class="g" style="display: flex; height: max(40px, 30%)"></div></div>
+== a flex item block in max() of nothing
+.box o 0 0 300 0
+.box g 0 0 300 0
+.box body 0 0 300 0
+<div class="o" style="display: flex; flex-direction: column"><div class="g" style="height: max(40px, 30%)"></div></div>
+== columns, a flow with a line
+.box f 0 0 300 50
+.box g 5 15 140 20
+.box i 5 35 290 10
+.box body 0 0 300 50
+<div class="f" style="padding: 5px; columns: 2; column-fill: auto"><div class="g" style="padding: 5px 0; margin: 10px 0 -15px"><div class="h" style="display: inline-block"></div></div><div class="i" style="column-span: all; height: 10px"></div></div>
+== empty columns that fit their content
+.box d 0 0 20 0
+.box body 0 0 300 0
+<div class="d" style="width: fit-content; column-count: 3; column-gap: 10px"></div>
+== ratio flex box, a child in percent
+.differs flex boxes with a ratio are at least as high as their content
+.box a 0 0 100 300
+.box b 0 0 0 300
+.box body 0 0 300 300
+<div class="a" style="width: 100px; aspect-ratio: 1/2; display: flex"><div class="b" style="height: 150%"></div></div>
+== ratio column flex box, high content
+.box a 0 0 100 125
+.box b 0 0 100 125
+.box body 0 0 300 125
+<div class="a" style="width: 100px; aspect-ratio: 1; display: flex; flex-direction: column"><div class="b" style="height: 125px; flex: none"></div></div>
+== ratio row flex box, high content
+.box a 0 0 100 125
+.box b 0 0 10 125
+.box body 0 0 300 125
+<div class="a" style="width: 100px; aspect-ratio: 1; display: flex"><div class="b" style="height: 125px; width: 10px"></div></div>
+== ratio grid, high content
+.box a 0 0 100 125
+.box b 0 0 10 125
+.box body 0 0 300 125
+<div class="a" style="width: 100px; aspect-ratio: 1; display: grid"><div class="b" style="height: 125px; width: 10px"></div></div>
+== ratio flex box, an item with a ratio
+.box a 0 0 300 200
+.box b 0 0 400 200
+.box body 0 0 300 200
+<div class="a" style="aspect-ratio: auto 3/2; display: flex"><div class="b" style="aspect-ratio: 2/1"></div></div>
+== empty columns keep their margins
+.box d 0 10 300 0
+.box e 0 20 300 5
+.box body 0 10 300 15
+<div class="d" style="columns: 2; margin: 10px 0"></div><div class="e" style="height: 5px"></div>
+== empty columns keep their margins, in a block
+.box o 0 10 300 0
+.box d 0 10 300 0
+.box e 0 20 300 5
+.box body 0 10 300 15
+<div class="o"><div class="d" style="columns: 2; margin: 10px 0"></div></div><div class="e" style="height: 5px"></div>
+== a spanner without columns
+.box d 0 0 300 25
+.box e 0 10 300 5
+.box g 0 25 300 5
+.box body 0 0 300 30
+<div class="d" style="column-span: all"><div class="e" style="margin: 10px 0; height: 5px"></div></div><div class="g" style="height: 5px"></div>
+== columns with a line in them that fit their content
+.box d 0 0 170 10
+.box body 0 0 300 10
+.text 0 0 20 10 | 30 0 20 10
+<div class="d" style="width: fit-content; column-count: 3; column-gap: 10px">xx xx</div>
+== ratio flex box, height given, an item with a ratio
+.box a 0 0 300 200
+.box b 0 0 400 200
+.box body 0 0 300 200
+<div class="a" style="width: 300px; height: 200px; display: flex"><div class="b" style="aspect-ratio: 2/1"></div></div>
+== ratio flex box, height given, an item with a ratio and a height
+.box a 0 0 300 200
+.box b 0 0 400 200
+.box body 0 0 300 200
+<div class="a" style="width: 300px; height: 200px; display: flex"><div class="b" style="aspect-ratio: 2/1; height: 200px"></div></div>
+== flex box, an item with a ratio and a height
+.box a 0 0 300 200
+.box b 0 0 400 200
+.box body 0 0 300 200
+<div class="a" style="width: 300px; display: flex"><div class="b" style="aspect-ratio: 2/1; height: 200px"></div></div>
+== flex box, an item with a ratio and a height, overflow hidden
+.box a 0 0 300 200
+.box b 0 0 300 200
+.box body 0 0 300 200
+<div class="a" style="width: 300px; display: flex"><div class="b" style="aspect-ratio: 2/1; height: 200px; overflow: hidden"></div></div>
+== flex box, an item with a ratio and a height, content
+.box a 0 0 300 200
+.box b 0 0 400 200
+.box c 0 0 20 20
+.box body 0 0 300 200
+<div class="a" style="width: 300px; display: flex"><div class="b" style="aspect-ratio: 2/1; height: 200px"><div class="c" style="width: 20px; height: 20px"></div></div></div>
+== flex box, an item with a ratio and a height, a sibling
+.box a 0 0 300 100
+.box b 0 0 200 100
+.box c 200 0 100 100
+.box body 0 0 300 100
+<div class="a" style="width: 300px; display: flex"><div class="b" style="aspect-ratio: 2/1; height: 100px"></div><div class="c" style="width: 200px"></div></div>
+== flex box, height given, an item with a ratio, a sibling
+.box a 0 0 300 100
+.box b 0 0 200 100
+.box c 200 0 100 100
+.box body 0 0 300 100
+<div class="a" style="width: 300px; height: 100px; display: flex"><div class="b" style="aspect-ratio: 2/1"></div><div class="c" style="width: 200px"></div></div>
+== column flex box, an item with a ratio and a width
+.box a 0 0 200 50
+.box b 0 0 200 100
+.box body 0 0 300 50
+<div class="a" style="width: 200px; height: 50px; display: flex; flex-direction: column"><div class="b" style="aspect-ratio: 2/1; width: 200px"></div></div>
+== column flex box, an item with a ratio
+.box a 0 0 200 50
+.box b 0 0 200 100
+.box body 0 0 300 50
+<div class="a" style="width: 200px; height: 50px; display: flex; flex-direction: column"><div class="b" style="aspect-ratio: 2/1"></div></div>
+== a column item with a basis, a child in max()
+.box c 0 0 300 30
+.box e 0 0 10 30
+.box g 0 0 10 100
+.box body 0 0 300 30
+<div class="c" style="display: flex; flex-direction: column; align-items: flex-start"><div class="e" style="width: min-content; min-height: fit-content; max-height: 80px; flex: 2 1 30px"><div class="g" style="width: 10px; height: max(100px, 30%)"></div></div></div>
+== a column item with a basis, a child in percent
+.box c 0 0 300 30
+.box e 0 0 10 30
+.box g 0 0 10 60
+.box body 0 0 300 30
+<div class="c" style="display: flex; flex-direction: column; align-items: flex-start"><div class="e" style="width: min-content; min-height: fit-content; max-height: 80px; flex: 2 1 30px"><div class="g" style="width: 10px; height: 200%"></div></div></div>
+== a column item with a basis, a child in percent, no least height
+.box c 0 0 300 30
+.box e 0 0 10 30
+.box g 0 0 10 60
+.box body 0 0 300 30
+<div class="c" style="display: flex; flex-direction: column; align-items: flex-start"><div class="e" style="flex: 2 1 30px"><div class="g" style="width: 10px; height: 200%"></div></div></div>
+== insets in min()
+.box o 0 0 300 100
+.box r 30 20 10 10
+.box body 0 0 300 100
+<div class="o" style="height: 100px"><div class="r" style="position: relative; top: min(40px, 20%); left: max(10%, 5px); width: 10px; height: 10px"></div></div>
+== a grid item in min() of its area
+.box o 0 0 300 100
+.box g 10 0 80 56
+.box body 0 0 300 100
+<div class="o" style="display: grid; grid-template: 100px / 200px"><div class="g" style="width: min(80px, 50%); height: max(30px, 50%); margin-left: min(10px, 10%); padding-top: clamp(2px, 5%, 6px)"></div></div>
+== a grid in min()
+.box o 0 0 300 100
+.box g 0 0 90 60
+.box i 5 5 80 50
+.box body 0 0 300 100
+<div class="o" style="height: 100px"><div class="g" style="display: grid; width: min(80px, 50%); height: max(30px, 50%); padding: min(10%, 5px)"><div class="i"></div></div></div>
+== a grid item in min() of two shares
+.box o 0 0 300 100
+.box g 0 0 150 10
+.box body 0 0 300 100
+<div class="o" style="display: grid; grid-template: 100px / 200px"><div class="g" style="width: min(80%, 100% - 50px); height: 10px"></div></div>

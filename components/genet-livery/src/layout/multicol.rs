@@ -70,18 +70,41 @@ pub(super) fn measured_column_lines(
     );
     let lines = context
         .layout_for_width(width)
-        .map_or_else(Vec::new, InlineLayout::measured_column_lines);
+        .map_or_else(Vec::new, |layout| layout.lines().to_vec());
     buckram::ColumnLineMeasure { lines, tracks }
 }
 
-pub(super) fn column_tracks<Id>(
+pub(super) fn fills_columns<Id>(
     boxes: &GeneratedBoxTree<Id>,
-    context: &InlineMeasure,
-    inline_size: f32,
-) -> Option<buckram::ColumnTracks>
+    style: &ComputedValues,
+    formatting_owner: BoxId,
+    roots: &[BoxId],
+) -> bool
 where
     Id: Copy + Eq + Hash,
 {
+    let in_flow = |id: &BoxId| boxes[*id].positioning.is_in_flow();
+    let owner = &boxes[formatting_owner];
+    (style.column_count != ColumnCount::Auto || style.column_width != ColumnWidth::Auto)
+        && matches!(owner.origin, BoxOrigin::Element(_))
+        && matches!(
+            owner.display.inside,
+            Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+        )
+        && owner
+            .children()
+            .iter()
+            .filter(|id| in_flow(id))
+            .eq(roots.iter().filter(|id| in_flow(id)))
+}
+
+pub(super) fn column_tracks(
+    context: &InlineMeasure,
+    inline_size: f32,
+) -> Option<buckram::ColumnTracks> {
+    if !context.fills_columns {
+        return None;
+    }
     let style = &context.style;
     let count = match style.column_count {
         ColumnCount::Auto => None,
@@ -92,28 +115,6 @@ where
         ColumnWidth::Auto => None,
         ColumnWidth::Length(value) => Some(length_percentage_px(value, em, inline_size)),
     };
-    if count.is_none() && width.is_none() {
-        return None;
-    }
-    let owner = &boxes[context.formatting_owner];
-    if !matches!(owner.origin, BoxOrigin::Element(_))
-        || !matches!(
-            owner.display.inside,
-            Some(DisplayInside::Flow | DisplayInside::FlowRoot)
-        )
-        || !owner
-            .children()
-            .iter()
-            .copied()
-            .filter(|child| boxes[*child].positioning.is_in_flow())
-            .eq(context
-                .roots
-                .iter()
-                .copied()
-                .filter(|root| boxes[*root].positioning.is_in_flow()))
-    {
-        return None;
-    }
     let gap = match style.column_gap {
         CssGap::Normal => em,
         CssGap::Length(value) => length_percentage_px(value, em, inline_size).max(0.0),
@@ -171,7 +172,7 @@ pub(super) fn line_columns(
             .sum();
         *height = (*height - edges).max(0.0);
     }
-    let lines = layout.column_line_extents();
+    let lines = layout.lines();
     if lines.is_empty() {
         return None;
     }
@@ -219,6 +220,8 @@ fn register_set(
         .collect()
 }
 
+const SAME_PLACE: f32 = 0.01;
+
 #[derive(Clone, Copy)]
 pub(super) struct ColumnVisit {
     pub id: buckram::FragmentainerId,
@@ -229,6 +232,7 @@ pub(super) struct ColumnVisit {
     pub target: Fragment,
     pub start: f32,
     pub end: f32,
+    pub full: f32,
     direct_group: Option<AlgorithmNodeId>,
 }
 
@@ -295,19 +299,25 @@ impl ColumnVisit {
     }
 
     pub fn contains_start(self, start: f32) -> bool {
-        start < self.end && (start >= self.start || self.start == 0.0)
+        start < self.end - SAME_PLACE && (start >= self.start - SAME_PLACE || self.start == 0.0)
     }
 
     pub fn overlaps(self, rect: LogicalRect) -> bool {
-        if rect.block_size == 0.0 {
+        if rect.block_size <= SAME_PLACE {
             return self.contains_start(rect.block_start);
         }
-        rect.block_start < self.end && rect.block_start + rect.block_size > self.start
+        rect.block_start < self.end - SAME_PLACE
+            && rect.block_start + rect.block_size > self.start + SAME_PLACE
     }
 
     pub fn project(self, mut rect: LogicalRect, clip_block: bool) -> Fragment {
         if clip_block {
-            let end = (rect.block_start + rect.block_size).min(self.end);
+            let end = rect.block_start + rect.block_size;
+            let end = if end > self.end + SAME_PLACE {
+                self.end.max(self.full)
+            } else {
+                end
+            };
             rect.block_start = rect.block_start.max(self.start);
             rect.block_size = (end - rect.block_start).max(0.0);
         }
@@ -449,7 +459,7 @@ where
                 .then_some((siblings, 0.0, 0.0, source_end, Some(plan))),
         );
     for (children, block_start, source_start, piece_end, set) in sets {
-        let Some(plan) = set else {
+        let Some(plan) = set.filter(|plan| !plan.columns.is_empty()) else {
             output.column = outer.map(|column| ColumnVisit {
                 container: owner,
                 ..column
@@ -498,8 +508,13 @@ where
             let mut target = flow.physical_rect(logical, size);
             target.x += content.x;
             target.y += content.y;
-            let column = TreeFragment::from_physical_with_logical(box_id, target, logical, flow);
+            let column = TreeFragment::from_physical(box_id, target, flow);
             let container = output.fragments.push_column_container(column, owner, id);
+            let start = if i == 0 && (continued_from.is_none() || !layout.sections.is_empty()) {
+                source_start
+            } else {
+                plan.columns[i].source_block_start
+            };
             output.column = Some(ColumnVisit {
                 id,
                 container,
@@ -507,11 +522,8 @@ where
                 source_origin,
                 source_size: layout.source_size,
                 target,
-                start: if i == 0 && (continued_from.is_none() || !layout.sections.is_empty()) {
-                    source_start
-                } else {
-                    plan.columns[i].source_block_start
-                },
+                start,
+                full: start + plan.filled_block_size,
                 end: plan
                     .columns
                     .get(i + 1)

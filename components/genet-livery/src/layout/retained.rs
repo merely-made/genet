@@ -99,26 +99,8 @@ where
         return Ok(RetainedRootFormatting::Unsupported);
     }
 
-    let atomic = AtomicLayoutPlane::default();
-    let mut intrinsic_sizes = IntrinsicSizeCache::default();
-    let mut state = InlineBuildState {
-        dom,
-        styles,
-        boxes,
-        atomic: &atomic,
-        text_batch: text_batch::TextBatch::new(text.shaping_options().record_timings),
-        tree: {
-            let mut tree = AlgorithmTree::new();
-            tree.set_calc_resolver(resolve_taffy_calc);
-            tree
-        },
-        image_sources,
-        table_shadow: TableShadowLedger::default(),
-        pending_tables: Vec::new(),
-        pending_table_handoff: None,
-        reuse: None,
-        built_from: HashMap::new(),
-    };
+    let mut state = InlineBuildState::new(dom, styles, boxes, text, image_sources, None);
+    state.set_viewport(previous.viewport);
     let parent_font_size = inherited_font_size(boxes, styles, root_box);
     let Some(formatted_root) = state.build_box(
         root_box,
@@ -149,9 +131,7 @@ where
         &[formatted_root],
         Vec::new(),
     );
-    state
-        .text_batch
-        .flush::<D>(text, state.atomic, &mut state.tree)?;
+    state.text_batch.flush(text);
     state.apply_buckram_table_layout(text)?;
     text_batch::check_errors(&state.tree)?;
     state.tree.compute_layout_with_measure(
@@ -160,15 +140,12 @@ where
             AlgorithmAvailableSpace::Definite(containing_size.0),
             AlgorithmAvailableSpace::Definite(containing_size.1),
         ),
-        |known, available, _, context, line_constraints| {
+        |_, available, _, context, line_constraints| {
             measure_inline_algorithm_node(
                 text,
                 dom,
                 styles,
                 boxes,
-                &atomic,
-                &mut intrinsic_sizes,
-                known,
                 available,
                 context,
                 line_constraints,
@@ -177,10 +154,6 @@ where
     );
     text_batch::check_errors(&state.tree)?;
     populate_inline_baselines(&mut state.tree);
-    let (buckram_blocks, taffy_blocks) = state.tree.block_algorithm_counts();
-    let backend_sizing_blocks = state
-        .tree
-        .block_deferral_count(BlockDeferral::BackendSizingMode);
     let mut fragments = FragmentTree::default();
     let mut text_frame = TextFrame::default();
     let mut output = FragmentOutput {
@@ -248,15 +221,10 @@ where
         previous.viewport,
         LayoutResult::new(boxes.into_tree(), fragments),
         Some(text_frame),
-        BlockAlgorithmCounts {
-            buckram: buckram_blocks,
-            taffy: taffy_blocks,
-            backend_sizing: backend_sizing_blocks,
-        },
         table_paint,
         table_shadow,
     );
-    fresh.prepare_atomic_inline_subtree_text(dom, styles, text, node, None);
+    fresh.prepare_text_controls(dom, styles, text, node, None);
     Ok(RetainedRootFormatting::Formatted(Box::new(fresh)))
 }
 

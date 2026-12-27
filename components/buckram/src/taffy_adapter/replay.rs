@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::{Direction, WritingMode};
 
 const MAX_ANSWERS: usize = 24;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Answer {
     input: LayoutInput,
-    in_block_context: bool,
     output: LayoutOutput,
 }
 
@@ -16,7 +14,7 @@ struct Answer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct AnswerLog {
     answers: Vec<Answer>,
-    intrinsics: [Option<IntrinsicSizes>; 2],
+    content_sizes: Vec<(ContentBasis, ContentSizes)>,
     last_layout: Option<usize>,
     unusable: bool,
 }
@@ -26,17 +24,20 @@ impl AnswerLog {
         *self = Self::default();
     }
 
-    fn find(&self, input: &LayoutInput, in_block_context: bool) -> Option<usize> {
-        self.answers
-            .iter()
-            .position(|a| a.input == *input && a.in_block_context == in_block_context)
+    fn find(&self, input: &LayoutInput) -> Option<usize> {
+        self.answers.iter().position(|a| a.input == *input)
     }
 
-    fn note(&mut self, input: LayoutInput, in_block_context: bool, output: &LayoutOutput) {
+    fn content_sizes(&self, basis: ContentBasis) -> Option<ContentSizes> {
+        let known = self.content_sizes.iter().find(|(known, _)| *known == basis);
+        known.map(|(_, content)| *content)
+    }
+
+    fn note(&mut self, input: LayoutInput, output: &LayoutOutput) {
         if self.unusable {
             return;
         }
-        let index = match self.find(&input, in_block_context) {
+        let index = match self.find(&input) {
             Some(index) => {
                 self.answers[index].output = output.clone();
                 index
@@ -48,7 +49,6 @@ impl AnswerLog {
             None => {
                 self.answers.push(Answer {
                     input,
-                    in_block_context,
                     output: output.clone(),
                 });
                 self.answers.len() - 1
@@ -66,31 +66,13 @@ impl AnswerLog {
 pub struct NodeReplay {
     kind: AlgorithmKind,
     log: AnswerLog,
-    block_algorithm: Option<BlockAlgorithm>,
-    block_deferral: Option<BlockDeferral>,
     block_margins: Option<BlockMarginState>,
     baselines: Baselines,
-    subtree_deferral: Option<BlockDeferral>,
-    children_admit_intrinsics: bool,
-    ratio_follows_block_percentage: [bool; 2],
+    line_baselines: Baselines,
+    basis_use: basis_use::BasisUse,
+    pulls_up: bool,
     layout: Layout,
-    parent: Option<ParentTraits>,
-}
-
-const EITHER_FLOW: [FlowAxes; 2] = [
-    FlowAxes::HORIZONTAL_LTR,
-    FlowAxes::new(WritingMode::VerticalRl, Direction::Ltr),
-];
-
-fn flow_index(flow: FlowAxes) -> usize {
-    usize::from(!flow.is_horizontal())
-}
-
-/// All that laying out a node reads from its parent.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct ParentTraits {
-    kind: AlgorithmKind,
-    flex_direction: taffy::FlexDirection,
+    parent: Option<AlgorithmKind>,
 }
 
 /// Where a node sat on the page, and how close its subtree's edges came to
@@ -100,6 +82,7 @@ pub struct NodeRounding {
     at: [f32; 2],
     low: [f32; 2],
     high: [f32; 2],
+    exact: bool,
 }
 
 impl NodeRounding {
@@ -109,7 +92,21 @@ impl NodeRounding {
             at,
             low: distances.map(|d| d.into_iter().fold(f32::INFINITY, f32::min)),
             high: distances.map(|d| d.into_iter().fold(f32::NEG_INFINITY, f32::max)),
+            exact: false,
         }
+    }
+
+    fn exact(at: [f32; 2]) -> Self {
+        Self {
+            at,
+            low: [f32::INFINITY; 2],
+            high: [f32::NEG_INFINITY; 2],
+            exact: true,
+        }
+    }
+
+    pub fn is_exact(&self) -> bool {
+        self.exact
     }
 
     pub fn include(&mut self, other: &Self) {
@@ -123,6 +120,9 @@ impl NodeRounding {
     pub fn moved_to(&self, at: [f32; 2]) -> Option<Self> {
         let mut moved = *self;
         moved.at = at;
+        if self.exact {
+            return Some(moved);
+        }
         for axis in 0..2 {
             let shift = at[axis] - self.at[axis];
             let rest = shift - shift.round();
@@ -155,7 +155,6 @@ impl NodeRounding {
 struct SubtreeTraits {
     plain: bool,
     floats: bool,
-    ratio_follows_block_percentage: [bool; 2],
 }
 
 #[derive(Clone)]
@@ -180,8 +179,8 @@ impl AlgorithmCore {
         let node = &mut self.nodes[id.index()];
         debug_assert!(node.children.is_empty() && !node.has_context);
         node.kind = replay.kind;
-        node.block_algorithm = replay.block_algorithm;
-        node.block_deferral = replay.block_deferral;
+        node.basis_use = replay.basis_use;
+        node.pulls_up = replay.pulls_up;
         node.block_margins = replay.block_margins;
         node.stand_in = Some(Box::new(StandIn {
             replay,
@@ -214,14 +213,16 @@ impl AlgorithmCore {
     ) -> (Vec<Option<NodeRounding>>, Vec<Option<AlgorithmNodeId>>) {
         let mut roundings: Vec<Option<NodeRounding>> = vec![None; self.nodes.len()];
         let mut order = Vec::with_capacity(self.nodes.len());
-        let mut pending = vec![(root, [0.0; 2], None)];
-        while let Some((id, origin, above)) = pending.pop() {
+        let mut pending = vec![(root, [0.0; 2], None, false)];
+        while let Some((id, origin, above, exact)) = pending.pop() {
             let node = &self.nodes[id.index()];
             let layout = &node.unrounded_layout;
             let at = [origin[0] + layout.location.x, origin[1] + layout.location.y];
             order.push((id, above));
             roundings[id.index()] = match &node.stand_in {
+                Some(stand_in) if stand_in.rounding.exact != exact => None,
                 Some(stand_in) => stand_in.rounding.moved_to(at),
+                None if exact => Some(NodeRounding::exact(at)),
                 None => {
                     let edges = |at: f32, size: f32, start: [f32; 2], end: [f32; 2]| {
                         let far = at + size;
@@ -258,11 +259,12 @@ impl AlgorithmCore {
                 .hoisted_children
                 .iter()
                 .map(|id| AlgorithmNodeId::from_taffy(*id));
+            let exact = exact || node.kind == AlgorithmKind::Leaf;
             pending.extend(
                 in_flow
                     .copied()
                     .chain(hoisted)
-                    .map(|child| (child, at, Some(id))),
+                    .map(|child| (child, at, Some(id), exact)),
             );
         }
         let mut placed_from = vec![None; self.nodes.len()];
@@ -279,18 +281,16 @@ impl AlgorithmCore {
 
     /// One replay per node, `None` where a subtree cannot be stood in for.
     pub fn node_replays(&mut self) -> Vec<Option<Arc<NodeReplay>>> {
-        let deferrals = self.float_free_subtree_deferrals();
         let mut traits: Vec<SubtreeTraits> = Vec::with_capacity(self.nodes.len());
-        let mut admits = Vec::with_capacity(self.nodes.len());
+        let mut lines: Vec<Baselines> = Vec::with_capacity(self.nodes.len());
         let mut replays = Vec::with_capacity(self.nodes.len());
         for (index, node) in self.nodes.iter().enumerate() {
             if let Some(stand_in) = &node.stand_in {
                 traits.push(SubtreeTraits {
                     plain: true,
                     floats: false,
-                    ratio_follows_block_percentage: stand_in.replay.ratio_follows_block_percentage,
                 });
-                admits.push(stand_in.replay.children_admit_intrinsics);
+                lines.push(stand_in.replay.line_baselines);
                 replays.push(Some(stand_in.replay.clone()));
                 continue;
             }
@@ -311,29 +311,13 @@ impl AlgorithmCore {
                     let style = self.nodes[child.index()].block_style;
                     style.float != FloatSide::None
                         || style.clear != ClearSide::None
-                        || (!is_opaque_formatting_root(style)
-                            && below(child).is_none_or(|t| t.floats))
+                        || (!self.avoids_floats(*child) && below(child).is_none_or(|t| t.floats))
                 });
-            let ratio_follows_block_percentage = EITHER_FLOW.map(|flow| {
-                node.children.iter().any(|child| {
-                    let style = self.nodes[child.index()].block_style;
-                    !style.is_out_of_flow()
-                        && (own_ratio_follows_block_percentage(style, flow)
-                            || below(child).is_some_and(|t| {
-                                t.ratio_follows_block_percentage[flow_index(flow)]
-                            }))
-                })
+            traits.push(SubtreeTraits { plain, floats });
+            let line_baselines = self.line_baselines_of(AlgorithmNodeId(index as u32), |child| {
+                lines.get(child.index()).copied().unwrap_or_default()
             });
-            traits.push(SubtreeTraits {
-                plain,
-                floats,
-                ratio_follows_block_percentage,
-            });
-            let children_admit = node.children.iter().all(|child| {
-                admits.get(child.index()).copied().unwrap_or(false)
-                    && self.intrinsic_node_admitted(*child, false, false)
-            });
-            admits.push(children_admit);
+            lines.push(line_baselines);
             let usable = plain
                 && !floats
                 && !node.has_context
@@ -345,56 +329,17 @@ impl AlgorithmCore {
                 Arc::new(NodeReplay {
                     kind: node.kind,
                     log: node.log.clone(),
-                    block_algorithm: node.block_algorithm,
-                    block_deferral: node.block_deferral,
                     block_margins: node.block_margins,
                     baselines: node.baselines,
-                    subtree_deferral: deferrals[index],
-                    children_admit_intrinsics: children_admit,
-                    ratio_follows_block_percentage,
+                    line_baselines,
+                    basis_use: node.basis_use,
+                    pulls_up: node.pulls_up,
                     layout: node.unrounded_layout,
-                    parent: node.parent.map(|parent| ParentTraits {
-                        kind: self.nodes[parent.index()].kind,
-                        flex_direction: self.nodes[parent.index()].style.flex_direction,
-                    }),
+                    parent: node.parent.map(|parent| self.nodes[parent.index()].kind),
                 })
             }));
         }
         replays
-    }
-
-    fn float_free_subtree_deferrals(&mut self) -> Vec<Option<BlockDeferral>> {
-        let ids = self.node_ids().collect::<Vec<_>>();
-        let mut measure = |_: AlgorithmSize<Option<f32>>,
-                           _: AlgorithmSize<AlgorithmAvailableSpace>,
-                           _: AlgorithmNodeId,
-                           _: Option<&FloatLineConstraints>,
-                           _: bool| {
-            (
-                AlgorithmSize::new(0.0, 0.0),
-                crate::ColumnLineMeasure::default(),
-            )
-        };
-        let run = AlgorithmRun {
-            tree: self,
-            measure: &mut measure,
-            line_constraints: None,
-            nested_float_state: None,
-            resolved_shrink_to_fit: None,
-            fixed_leaf_intrinsics_enabled: false,
-            record_column_lines: false,
-            column_block_limit: None,
-            column_block_start: 0.0,
-        };
-        ids.into_iter()
-            .map(|id| {
-                (run.tree.kind(id) == AlgorithmKind::Block)
-                    .then(|| {
-                        run.block_subtree_deferral_with_float_state(id, &mut false, &mut false)
-                    })
-                    .flatten()
-            })
-            .collect()
     }
 
     pub(super) fn stand_in_replay(&self, id: AlgorithmNodeId) -> Option<&NodeReplay> {
@@ -410,29 +355,19 @@ impl NodeReplay {
     pub fn answers_like(&self, other: &Self) -> bool {
         self.kind == other.kind
             && self.log == other.log
-            && self.block_algorithm == other.block_algorithm
-            && self.block_deferral == other.block_deferral
             && self.block_margins == other.block_margins
             && self.baselines == other.baselines
-            && self.subtree_deferral == other.subtree_deferral
-            && self.children_admit_intrinsics == other.children_admit_intrinsics
-            && self.ratio_follows_block_percentage == other.ratio_follows_block_percentage
-    }
-
-    pub(super) fn ratio_follows_block_percentage(&self, flow: FlowAxes) -> bool {
-        self.ratio_follows_block_percentage[flow_index(flow)]
-    }
-
-    pub(super) fn subtree_deferral(&self) -> Option<BlockDeferral> {
-        self.subtree_deferral
-    }
-
-    pub(super) fn children_admit_intrinsics(&self) -> bool {
-        self.children_admit_intrinsics
+            && self.line_baselines == other.line_baselines
+            && self.basis_use == other.basis_use
+            && self.pulls_up == other.pulls_up
     }
 
     pub(super) fn baselines(&self) -> Baselines {
         self.baselines
+    }
+
+    pub(super) fn line_baselines(&self) -> Baselines {
+        self.line_baselines
     }
 }
 
@@ -444,18 +379,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         child: AlgorithmNodeId,
         source: Source,
     ) -> AlgorithmNodeId {
-        let traits = replay.parent.unwrap_or(ParentTraits {
-            kind: AlgorithmKind::Block,
-            flex_direction: taffy::FlexDirection::Row,
-        });
-        let style = Style {
-            flex_direction: traits.flex_direction,
-            ..Style::default()
-        };
-        self.new_with_children_and_block_style(
-            traits.kind,
-            BlockStyle::default(),
-            style,
+        self.new_with_children(
+            replay.parent.unwrap_or(AlgorithmKind::Block),
+            Style::default(),
             &[child],
             source,
         )
@@ -485,25 +411,15 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                 .iter()
                 .chain(log.last_layout.map(|last| &log.answers[last]))
             {
-                let mut floats = taffy::BlockFormattingContext::new();
-                let mut outer = floats.root_block_context();
-                let mut inner = answer
-                    .in_block_context
-                    .then(|| outer.sub_context(0.0, [0.0, 0.0]));
-                run.compute_node(node.into_taffy(), answer.input, inner.as_mut());
+                run.compute_node(node, answer.input);
             }
-            for (mode, known) in log.intrinsics.iter().enumerate() {
-                if known.is_some() && run.tree.nodes[node.index()].log.intrinsics[mode].is_none() {
-                    run.fixed_leaf_intrinsics_enabled = mode == 1;
-                    let _ = run.measure_intrinsic_inline_subtree(node, None);
-                    run.fixed_leaf_intrinsics_enabled = false;
-                }
+            for (basis, _) in &log.content_sizes {
+                run.content_sizes(node, *basis);
             }
             let mut layout = replay.layout;
             layout.location = taffy::Point { x: at[0], y: at[1] };
             run.set_unrounded_layout(node.into_taffy(), &layout);
-            round_layout(run, parent.into_taffy());
-            run.tree.propagate_baselines();
+            run.finish(parent);
         });
     }
 }
@@ -513,30 +429,24 @@ impl AlgorithmRun<'_> {
         &mut self,
         node: AlgorithmNodeId,
         input: LayoutInput,
-        in_block_context: bool,
-        among_floats: bool,
         output: &LayoutOutput,
     ) {
         if !self.tree.recording {
             return;
         }
-        let shaped_by_floats =
-            among_floats || self.line_constraints.is_some() || self.nested_float_state.is_some();
+        let shaped_by_floats = self.line_constraints.is_some() || self.nested_float_state.is_some();
         let in_columns = self.column_block_limit.is_some() || self.record_column_lines;
         let log = &mut self.tree.nodes[node.index()].log;
         log.unusable |= shaped_by_floats || in_columns;
-        log.note(input, in_block_context, output);
+        log.note(input, output);
     }
 
     pub(super) fn replay_answer(
         &mut self,
         node: AlgorithmNodeId,
         input: &LayoutInput,
-        in_block_context: bool,
-        among_floats: bool,
     ) -> LayoutOutput {
-        let unknown = among_floats
-            || self.line_constraints.is_some()
+        let unknown = self.line_constraints.is_some()
             || self.nested_float_state.is_some()
             || self.column_block_limit.is_some()
             || self.record_column_lines;
@@ -545,7 +455,7 @@ impl AlgorithmRun<'_> {
             .as_mut()
             .expect("only a stand-in replays");
         let log = &stand_in.replay.log;
-        if !unknown && let Some(index) = log.find(input, in_block_context) {
+        if !unknown && let Some(index) = log.find(input) {
             if input.run_mode == RunMode::PerformLayout {
                 stand_in.laid_out_as = Some(index);
             }
@@ -558,23 +468,27 @@ impl AlgorithmRun<'_> {
         })
     }
 
-    pub(super) fn note_intrinsics(&mut self, node: AlgorithmNodeId, sizes: IntrinsicSizes) {
-        if self.tree.recording {
-            let mode = usize::from(self.fixed_leaf_intrinsics_enabled);
-            self.tree.nodes[node.index()].log.intrinsics[mode] = Some(sizes);
+    pub(super) fn note_content_sizes(
+        &mut self,
+        node: AlgorithmNodeId,
+        basis: ContentBasis,
+        content: ContentSizes,
+    ) {
+        let log = &mut self.tree.nodes[node.index()].log;
+        if self.tree.recording && log.content_sizes(basis).is_none() {
+            log.content_sizes.push((basis, content));
         }
     }
 
-    pub(super) fn replay_intrinsics(
+    pub(super) fn replay_content_sizes(
         &mut self,
         node: AlgorithmNodeId,
-        orthogonal: bool,
-    ) -> Option<IntrinsicSizes> {
-        let mode = usize::from(self.fixed_leaf_intrinsics_enabled);
-        let known = self.tree.stand_in_replay(node)?.log.intrinsics[mode];
-        Some(known.filter(|_| !orthogonal).unwrap_or_else(|| {
+        basis: ContentBasis,
+    ) -> Option<ContentSizes> {
+        let known = self.tree.stand_in_replay(node)?.log.content_sizes(basis);
+        Some(known.unwrap_or_else(|| {
             self.tree.unanswered.insert(node);
-            IntrinsicSizes::new(0.0, 0.0).expect("zero intrinsic sizes are valid")
+            ContentSizes::NOTHING
         }))
     }
 }

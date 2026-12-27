@@ -177,8 +177,8 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
         decorators: &Decorators<'_, Id>,
         commands: &mut Vec<PaintCmd>,
     ) -> bool {
-        if let Some(group) = self.source_groups.get(&source) {
-            for prepared in &self.prepared_groups[*group] {
+        for group in self.groups_of(source) {
+            for prepared in &self.prepared_groups[group] {
                 if prepared.source == source {
                     prepared.clone().emit(decorators, commands);
                 }

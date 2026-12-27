@@ -156,14 +156,8 @@ impl Part {
 fn length(word: &str) -> FlowLength {
     let number = |text: &str| text.parse::<f32>().expect("a length");
     match word.strip_suffix('%') {
-        Some(percentage) => FlowLength {
-            percentage: number(percentage) / 100.0,
-            ..FlowLength::default()
-        },
-        None => FlowLength {
-            px: number(word),
-            ..FlowLength::default()
-        },
+        Some(percentage) => FlowLength::percent(number(percentage) / 100.0),
+        None => FlowLength::px(number(word)),
     }
 }
 
@@ -272,6 +266,7 @@ impl Sample {
                     .map(|part| TableCellStyle {
                         sizes: in_axis(part.style),
                         alignment: part.alignment,
+                        is_unsafe: false,
                         contents_follow_height: part.follows_height,
                     })
                     .collect(),

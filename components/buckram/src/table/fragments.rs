@@ -23,10 +23,16 @@ pub struct TableFragment {
     pub parent: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CellFragment {
+    fragment: usize,
+    column: Option<usize>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableFragments {
     fragments: Vec<TableFragment>,
-    cell_fragments: Vec<usize>,
+    cells: Vec<CellFragment>,
 }
 
 impl TableFragments {
@@ -39,9 +45,24 @@ impl TableFragments {
     }
 
     pub fn cell(&self, index: usize) -> Option<&TableFragment> {
-        self.cell_fragments
+        self.cells
             .get(index)
-            .and_then(|at| self.fragments.get(*at))
+            .and_then(|cell| self.fragments.get(cell.fragment))
+    }
+
+    pub fn cells_by_track(&self) -> Vec<Vec<usize>> {
+        let parent = |at: usize| self.fragments[at].parent;
+        let mut cells = vec![Vec::new(); self.fragments.len()];
+        for cell in &self.cells {
+            for first in [cell.column, parent(cell.fragment)] {
+                let mut track = first;
+                while let Some((at, around)) = track.and_then(|at| Some((at, parent(at)?))) {
+                    cells[at].push(cell.fragment);
+                    track = Some(around);
+                }
+            }
+        }
+        cells
     }
 
     pub fn len(&self) -> usize {
@@ -157,6 +178,7 @@ pub(super) fn table_fragments(
             )
         })
         .collect::<Vec<_>>();
+    let mut column_ids = vec![None; grid.columns.len()];
     for tracks in grid
         .columns
         .chunk_by(|left, right| left.source == right.source)
@@ -165,31 +187,31 @@ pub(super) fn table_fragments(
         let group = first
             .group
             .map(|group| (grid.column_groups[group].source, group_ids[group]));
-        if let Some(source) = first.source
-            && group.is_none_or(|(group, _)| group != source)
-        {
-            let rect = across(columns.tracks.span(first.index, tracks.len()), every_row);
-            let parent = group.map_or(table, |(_, id)| id);
-            add(source, TableFragmentRole::Column, rect, Some(parent));
-        }
+        let own = first
+            .source
+            .filter(|source| group.is_none_or(|(group, _)| group != *source))
+            .map(|source| {
+                let rect = across(columns.tracks.span(first.index, tracks.len()), every_row);
+                let parent = group.map_or(table, |(_, id)| id);
+                add(source, TableFragmentRole::Column, rect, Some(parent))
+            });
+        column_ids[first.index..first.index + tracks.len()].fill(own.or(group.map(|(_, id)| id)));
     }
 
-    let cell_fragments = grid
+    let cells = grid
         .cells
         .iter()
         .zip(cells)
-        .map(|(cell, placed)| {
-            add(
+        .map(|(cell, placed)| CellFragment {
+            fragment: add(
                 cell.source,
                 TableFragmentRole::Cell,
                 placed.rect,
                 Some(row_ids[cell.row]),
-            )
+            ),
+            column: column_ids[cell.column],
         })
         .collect();
 
-    TableFragments {
-        fragments,
-        cell_fragments,
-    }
+    TableFragments { fragments, cells }
 }

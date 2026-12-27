@@ -35,8 +35,6 @@ where
                 {
                     continue;
                 }
-                text.system
-                    .prepare_inline_children(text.frame, dom, styles, fragments, node, style);
                 style
             },
             _ => inherited,
@@ -51,7 +49,7 @@ where
             && paintable_fragment(fragment)
         {
             text.system
-                .emit_single(text.frame, value, inherited, fragment, &mut commands);
+                .emit_single(&mut text.frame, value, inherited, fragment, &mut commands);
         }
     }
     Some(shape_of(&commands, &text.system.letters()))

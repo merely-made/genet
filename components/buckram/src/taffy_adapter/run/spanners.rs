@@ -66,7 +66,15 @@ impl AlgorithmRun<'_> {
                     (child, child_rect)
                 });
             let mut runs = Vec::new();
-            self.collect_column_siblings(children, flow, keep_avoided_breaks, true, &mut runs);
+            let inside = layout.plan.tracks.inline_size;
+            self.collect_column_siblings(
+                children,
+                inside,
+                flow,
+                keep_avoided_breaks,
+                true,
+                &mut runs,
+            );
             for run in runs {
                 if out.len() > first
                     && let Some(previous) = out.last_mut()
@@ -102,7 +110,7 @@ impl AlgorithmRun<'_> {
     pub(super) fn format_column_sections(
         &self,
         layout: &mut crate::BlockColumnLayout,
-        children: &mut [PendingBlockChildLayout],
+        children: &mut [PlacedChild],
         flow: FlowAxes,
         block_limit: Option<f32>,
         outer_limit: Option<(f32, f32)>,
@@ -135,6 +143,7 @@ impl AlgorithmRun<'_> {
                 let balance = before_span || layout.balances_columns();
                 self.collect_column_siblings(
                     group.iter().map(|child| (child.child, child.logical_rect)),
+                    layout.plan.tracks.inline_size,
                     flow,
                     balance,
                     true,

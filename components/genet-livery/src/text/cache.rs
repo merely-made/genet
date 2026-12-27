@@ -1,4 +1,4 @@
-use super::{prepared::ShapeInput, shaping::UnbrokenText};
+use super::{shape_input::ShapeInput, shaped::ShapedText};
 use std::{
     collections::{BTreeMap, HashMap, hash_map::RandomState},
     hash::{BuildHasher, Hash, Hasher},
@@ -6,38 +6,26 @@ use std::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ShapeKey {
-    generation: u64,
-    input: Arc<ShapeInput>,
+pub(super) struct ShapeKey {
     fingerprint: u64,
+    input: Arc<ShapeInput>,
 }
 
 impl ShapeKey {
-    pub(super) fn fingerprint_matches(&self, generation: u64, seed: &RandomState) -> bool {
-        self.generation == generation
-            && self.fingerprint == seed.hash_one((&generation, self.input()))
+    pub(super) fn new(input: Arc<ShapeInput>, seed: &RandomState) -> Self {
+        Self {
+            fingerprint: seed.hash_one(&input),
+            input,
+        }
     }
-    pub(super) fn generation(&self) -> u64 {
-        self.generation
-    }
+
     pub(super) fn input(&self) -> &ShapeInput {
-        self.input.as_ref()
+        &self.input
     }
+
     #[cfg(test)]
     pub(super) fn force_fingerprint_from(&mut self, other: &Self) {
         self.fingerprint = other.fingerprint;
-    }
-    #[cfg(test)]
-    pub(super) fn force_fingerprint(&mut self, fingerprint: u64) {
-        self.fingerprint = fingerprint;
-    }
-    pub(super) fn new(generation: u64, input: ShapeInput, seed: &RandomState) -> Self {
-        let fingerprint = seed.hash_one((&generation, &input));
-        Self {
-            generation,
-            input: Arc::new(input),
-            fingerprint,
-        }
     }
 }
 
@@ -49,7 +37,7 @@ impl Hash for ShapeKey {
 
 #[derive(Default)]
 pub(super) struct ShapeCache {
-    entries: HashMap<Arc<ShapeKey>, (Arc<UnbrokenText>, u128)>,
+    entries: HashMap<Arc<ShapeKey>, (Arc<ShapedText>, u128)>,
     order: BTreeMap<u128, Arc<ShapeKey>>,
     clock: u128,
     bytes: usize,
@@ -61,7 +49,7 @@ fn fits(current: usize, incoming: usize, limit: usize) -> bool {
 }
 
 impl ShapeCache {
-    pub fn get(&mut self, key: &ShapeKey) -> Option<Arc<UnbrokenText>> {
+    pub fn get(&mut self, key: &ShapeKey) -> Option<Arc<ShapedText>> {
         let (value, stamp) = self.entries.get_mut(key)?;
         let retained_key = self
             .order
@@ -76,7 +64,7 @@ impl ShapeCache {
     pub fn insert(
         &mut self,
         key: ShapeKey,
-        value: Arc<UnbrokenText>,
+        value: Arc<ShapedText>,
         max_entries: usize,
         max_bytes: usize,
         max_layout_bytes: usize,
@@ -84,15 +72,14 @@ impl ShapeCache {
         if let Some((old, stamp)) = self.entries.remove(&key) {
             self.order.remove(&stamp);
             self.bytes -= key.input.text.len();
-            self.layout_bytes -= old.layout.vector_storage_bytes();
+            self.layout_bytes -= old.bytes();
         }
         let bytes = key.input.text.len();
-        let layout_bytes = value.layout.vector_storage_bytes();
+        let layout_bytes = value.bytes();
         if max_entries == 0
             || max_bytes == 0
             || max_layout_bytes == 0
             || bytes > max_bytes
-            || layout_bytes == usize::MAX
             || layout_bytes > max_layout_bytes
         {
             return;
@@ -118,7 +105,7 @@ impl ShapeCache {
             .entries
             .remove(key.as_ref())
             .expect("cache order matches entries");
-        self.layout_bytes -= value.layout.vector_storage_bytes();
+        self.layout_bytes -= value.bytes();
     }
 
     pub fn trim(&mut self, max_entries: usize, max_bytes: usize, max_layout_bytes: usize) {

@@ -1,0 +1,140 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; width: 60px } b { font-weight: normal } .P { padding: 0 5px } .i { display: inline-block; width: 20px; height: 10px } .n { white-space: nowrap } .w { white-space: pre-wrap } .j { text-align: justify; width: 90px }
+== no-break space
+.text 0 0 10 10 | 35 0 10 10 | 70 0 20 10 | 0 10 50 10
+<div class="j">x&nbsp;x xx xxxxx</div>
+== ideographic space
+.text 0 0 10 10 | 40 0 10 10 | 70 0 20 10 | 0 10 50 10
+<div class="j">x&#x3000;x xx xxxxx</div>
+== en space
+.text 0 0 10 10 | 15 0 10 10 | 70 0 20 10 | 0 10 50 10
+<div class="j">x&#x2002;x xx xxxxx</div>
+== padded span
+.box b 35 0 20 10
+.text 0 0 10 10
+.text 40 0 10 10
+.text 80 0 10 10 | 0 10 50 10
+<div class="j">x <b class="b P">x</b> x xxxxx</div>
+== trailing space in a padded span
+.box b 70 0 20 10
+.text 0 0 10 10
+.text 75 0 10 10
+.text 0 10 70 10
+<div class="j">x <b class="b P">x </b>xxxxxxx</div>
+== atomic
+.box i 0 0 20 10
+.text 45 2 10 10 | 80 2 10 10 | 0 12 50 10
+<div class="j"><span class="i"></span> x x xxxxx</div>
+== adjacent atomics
+.box i 0 0 20 10
+.box k 20 0 20 10
+.text 80 2 10 10 | 0 12 50 10
+<div class="j"><span class="i"></span><span class="i k"></span> x xxxxx</div>
+== atomics with a space
+.box i 0 0 20 10
+.box k 70 0 20 10
+.text
+.text 0 12 50 10
+<div class="j"><span class="i"></span> <span class="i k"></span> xxxxx</div>
+== ideographs
+.text 0 0 40 10 | 50 0 40 10 | 0 10 30 10
+<div class="j">字字字字 字字字字字字字</div>
+== ideographs and letters
+.text 0 0 90.032 10 | 0 10 70 10
+<div class="j">字x字x xxxxxxx</div>
+== hangul
+.text 0 0 40 10 | 50 0 40 10 | 0 10 30 10
+<div class="j">가가가가 가가가가가가가</div>
+== pre-wrap two spaces
+.text 0 0 10 10 | 50 0 10 10 | 80 0 10 10 | 0 10 50 10
+<div class="j w">x  x x xxxxx</div>
+== tab
+.differs only what follows the last tab expands, Chromium expands tabs
+.text 0 0 10 10 | 45 0 10 10 | 80 0 10 10 | 0 10 50 10
+<div class="j w" style="tab-size: 3">x&#9;x x xxxxx</div>
+== tab after a space
+.differs only what follows the last tab expands, Chromium expands tabs
+.text 0 0 10 10 | 30 0 10 10 | 80 0 10 10 | 0 10 60 10
+<div class="j w" style="tab-size: 3">x x&#9;x xxxxxx</div>
+== tab and spaces after it
+.differs only what follows the last tab expands, Chromium expands tabs
+.text 0 0 10 10 | 33.344 0 10 10 | 56.672 0 10.016 10 | 80 0 10.016 10 | 0 10 50 10
+<div class="j w" style="tab-size: 3">x&#9;x x x xxxxx</div>
+== inter-character
+.text 0 0 16 10 | 32 0 16 10 | 64 0 26 10 | 0 10 50 10
+<div class="j" style="text-justify: inter-character">x x xx xxxxx</div>
+== none
+.text 0 0 10 10 | 20 0 10 10 | 40 0 20 10 | 0 10 50 10
+<div class="j" style="text-justify: none">x x xx xxxxx</div>
+== rtl
+.text 0 0 10 10 | 35 0 10 10 | 70 0 20 10 | 40 10 50 10
+<div class="j" dir="rtl">x x xx xxxxx</div>
+== nowrap span at the end
+.box b 40 0 50 10
+.text 0 0 10 10 | 20 0 10 10
+.text 40 0 20 10 | 70 0 20 10
+.text 0 10 10 10 | 20 10 60 10
+<div class="j">x x <b class="b n">xx xx</b> x xxxxxx</div>
+== letter spacing
+.text 0 0 12 10 | 33 0 12 10 | 66 0 24 10 | 0 10 60 10
+<div class="j" style="letter-spacing: 2px">x x xx xxxxx</div>
+== justify all last line with one word
+.text 0 0 30 10
+<div class="j" style="text-align-last: justify">xxx</div>
+== justify all last line with a trailing space
+.text 0 0 10 10 | 60 0 10 10
+<div class="j w" style="text-align-last: justify">x x  </div>
+== justify all in nowrap
+.text 0 0 10 10 | 40 0 10 10 | 80 0 10 10
+<div class="j n" style="text-align-last: justify">x x x</div>
+== justify all with a break in a padded span
+.box b 0 0 90 10
+.text 5 0 10 10 | 75 0 10 10
+.text 0 10 10 10 | 80 10 10 10
+<div class="j" style="text-align-last: justify"><b class="b P">x x<br></b>x x</div>
+== justify with a break in a padded span
+.box b 0 0 40 10
+.text 5 0 10 10 | 25 0 10 10
+.text 0 10 10 10 | 20 10 10 10
+<div class="j"><b class="b P">x x<br></b>x x</div>
+== first letter indent and right
+.text 20 0 30 10 | 60 0 30 10
+<div style="width: 90px; text-align: right; text-indent: -10px">xxx xxx</div>
+== empty span at the end, right
+.box b 60 0 0 10
+.text 30 0 30 10
+<div style="width: 60px; text-align: right">xxx <b class="b"></b></div>
+== empty span at the end, right pre-wrap
+.box b 60 0 0 10
+.text 20 0 30 10
+<div class="w" style="width: 60px; text-align: right">xxx <b class="b"></b></div>
+== empty span in the middle, right
+.box b 60 0 0 10
+.text 30 0 30 10
+.text 30 10 30 10
+<div style="width: 60px; text-align: right">xxx <b class="b"></b> xxx</div>
+== two spans around a space
+.box b 0 0 30 10
+.box c 0 10 30 10
+.text 5 0 20 10
+.text
+.text 5 10 20 10
+<div style="width: 40px"><b class="b P">xx</b> <b class="c P">xx</b></div>
+== two spans around a space, wide
+.box b 0 0 30 10
+.box c 40 0 30 10
+.text 5 0 20 10
+.text
+.text 45 0 20 10
+<div style="width: 90px"><b class="b P">xx</b> <b class="c P">xx</b></div>
+== rtl padded
+.box b 10 0 30 10
+.box c 10 10 30 10
+.text 15 0 20 10
+.text
+.text 15 10 20 10
+<div dir="rtl" style="width: 40px"><b class="b P">xx</b> <b class="c P">xx</b></div>
+== rtl padded, trailing space inside
+.box b 30 0 30 10
+.text 35 0 20 10
+.text 20 10 40 10
+<div dir="rtl" style="width: 60px"><b class="b P">xx </b>xxxx</div>

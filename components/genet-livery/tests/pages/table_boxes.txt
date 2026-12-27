@@ -1689,7 +1689,6 @@ xx
 <div><b class=a></b><i class=c>a</i><i class=d>b</i></div>
 == a float loose between cells
 .css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
-.differs tables do not make room for floats yet
 .box c 0 0 10 10
 .box d 5 10 10 10
 .box f 0 10 5 6

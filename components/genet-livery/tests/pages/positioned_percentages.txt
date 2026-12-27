@@ -1,0 +1,427 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
+== a menu, left to right
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 160 20
+.box a 0 0 90 10
+.box b 100 0 60 10
+.text 0 0 40 10 | 50 0 40 10
+.text 100 0 60 10
+.text 0 10 40 10
+.text 100 10 60 10
+<div class="r"><div class="x" style="inset-inline-start: 0; top: 0"><div style="display: flex; gap: 10px"><span class="a" style="flex: 1">Open file</span><span class="b">Ctrl+O</span></div><div style="display: flex; gap: 10px"><span style="flex: 1">Save</span><span>Ctrl+S</span></div></div></div>
+== a menu, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 140 0 160 20
+.box a 210 0 90 10
+.box b 140 0 60 10
+.text 210 0 40 10 | 260 0 40 10
+.text 140 0 60 10
+.text 260 10 40 10
+.text 140 10 60 10
+<div class="r" dir="rtl"><div class="x" style="inset-inline-start: 0; top: 0"><div style="display: flex; gap: 10px"><span class="a" style="flex: 1">Open file</span><span class="b">Ctrl+O</span></div><div style="display: flex; gap: 10px"><span style="flex: 1">Save</span><span>Ctrl+S</span></div></div></div>
+== a menu below a button, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 240 0 60 20
+.box x 190 20 110 20
+.box a 260 20 40 20
+.box b 190 20 60 20
+.text 260 0 40 10
+.text 260 20 40 10 | 260 30 40 10
+.text 190 20 60 10
+<div class="r" dir="rtl"><div class="p" style="position: relative; width: 60px; height: 20px">File<div class="x" style="inset-inline-start: 0; top: 100%"><div style="display: flex; gap: 10px"><span class="a" style="flex: 1">Open file</span><span class="b">Ctrl+O</span></div></div></div></div>
+== a menu below a button, left to right
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 60 20
+.box x 0 20 110 20
+.box a 0 20 40 20
+.box b 50 20 60 20
+.text 0 0 40 10
+.text 0 20 40 10 | 0 30 40 10
+.text 50 20 60 10
+<div class="r"><div class="p" style="position: relative; width: 60px; height: 20px">File<div class="x" style="inset-inline-start: 0; top: 100%"><div style="display: flex; gap: 10px"><span class="a" style="flex: 1">Open file</span><span class="b">Ctrl+O</span></div></div></div></div>
+== a menu in a grid with columns, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 160 30
+.box a 70 0 90 10
+.box b 0 0 60 10
+.text 70 0 40 10 | 120 0 40 10
+.text 0 0 60 10
+.text 120 20 40 10
+.text 0 20 60 10
+<div class="r" dir="rtl"><div class="x" style="inset-inline-end: 0; top: 0; display: grid; grid-template-columns: 1fr auto; gap: 10px"><span class="a">Open file</span><span class="b">Ctrl+O</span><span>Save</span><span>Ctrl+S</span></div></div>
+== no insets, text beside the start
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 200 0 100 0
+.box x 200 0 100 20
+.text 200 0 40 10 | 250 0 40 10 | 200 10 40 10 | 250 10 40 10
+<div class="r"><div class="p" style="margin-left: 200px"><div class="x">xxxx xxxx xxxx xxxx</div></div></div>
+== no insets, text beside the start, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 100 0
+.box x 0 0 100 20
+.text 10 0 40 10 | 60 0 40 10 | 10 10 40 10 | 60 10 40 10
+<div class="r" dir="rtl"><div class="p" style="margin-right: 200px"><div class="x">xxxx xxxx xxxx xxxx</div></div></div>
+== no insets, right to left in left to right
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 200 0
+.box x 0 0 200 20
+.text 10 0 40 10 | 60 0 40 10 | 110 0 40 10 | 160 0 40 10 | 110 10 40 10 | 160 10 40 10
+<div class="r"><div class="p" dir="rtl" style="width: 200px"><div class="x">xxxx xxxx xxxx xxxx xxxx xxxx</div></div></div>
+== no insets, right to left in left to right, short
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 200 0
+.box x 160 0 40 10
+.text 160 0 40 10
+<div class="r"><div class="p" dir="rtl" style="width: 200px"><div class="x">xxxx</div></div></div>
+== no insets, left to right in right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 100 0 200 0
+.box x 100 0 200 20
+.text 100 0 40 10 | 150 0 40 10 | 200 0 40 10 | 250 0 40 10 | 100 10 40 10 | 150 10 40 10
+<div class="r" dir="rtl"><div class="p" dir="ltr" style="width: 200px"><div class="x">xxxx xxxx xxxx xxxx xxxx xxxx</div></div></div>
+== no insets, a set width, right to left in left to right
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 200 0
+.box x 50 0 150 10
+.text 160 0 40 10
+<div class="r"><div class="p" dir="rtl" style="width: 200px"><div class="x" style="width: 50%">xxxx</div></div></div>
+== no insets, margins in percent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 20 0 100 0
+.box x 50 30 40 10
+.text 50 30 40 10
+<div class="r"><div class="p" style="width: 100px; margin-left: 20px"><div class="x" style="margin: 10%">xxxx</div></div></div>
+== no insets, margins in percent, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 180 0 100 0
+.box x 210 30 40 10
+.text 210 30 40 10
+<div class="r" dir="rtl"><div class="p" style="width: 100px; margin-right: 20px"><div class="x" style="margin: 10%">xxxx</div></div></div>
+== no insets, negative margins
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 20 0 100 0
+.box x 10 5 40 10
+.text 10 5 40 10
+<div class="r"><div class="p" style="width: 100px; margin-left: 20px"><div class="x" style="margin: 5px 0 0 -10px">xxxx</div></div></div>
+== margins in percent, a flex parent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 20 0 100 0
+.box x 50 30 40 10
+.text 50 30 40 10
+<div class="r"><div class="p" style="width: 100px; margin-left: 20px; display: flex"><div class="x" style="margin: 10%">xxxx</div></div></div>
+== margins in percent, a grid parent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 20 0 100 0
+.box x 50 30 40 10
+.text 50 30 40 10
+<div class="r"><div class="p" style="width: 100px; margin-left: 20px; display: grid"><div class="x" style="margin: 10%">xxxx</div></div></div>
+== a centred flex parent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 20 0 100 40
+.box x 35 15 70 10
+.text 35 15 40 10 | 85 15 20 10
+<div class="r"><div class="p" style="width: 100px; height: 40px; margin-left: 20px; display: flex; justify-content: center; align-items: center"><div class="x" style="margin: 2%">xxxx xx</div></div></div>
+== padding in percent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 100 0
+.box x 0 0 100 40
+.box y 15 15 70 10
+.text 15 15 40 10 | 65 15 20 10
+<div class="r"><div class="p" style="width: 100px"><div class="x" style="padding: 5%"><div class="y">xxxx xx</div></div></div></div>
+== padding in percent, a flex box
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 100 0
+.box x 0 0 100 40
+.box y 15 15 70 10
+.text 15 15 40 10 | 65 15 20 10
+<div class="r"><div class="p" style="width: 100px"><div class="x" style="display: flex; padding: 5%"><div class="y">xxxx xx</div></div></div></div>
+== padding in percent, set sizes
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 100 0
+.box x 0 0 150 50
+.box y 15 15 120 20
+.text 15 15 40 10 | 65 15 20 10
+<div class="r"><div class="p" style="width: 100px"><div class="x" style="padding: 5%; width: 50%; height: 50%; box-sizing: border-box"><div class="y" style="height: 100%">xxxx xx</div></div></div></div>
+== a height in percent, a child in percent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 300 10
+.box x 0 0 70 50
+.box y 0 0 70 25
+.text 0 0 40 10 | 50 0 20 10
+<div class="r"><div class="p" style="height: 10px"><div class="x" style="height: 50%"><div class="y" style="height: 50%">xxxx xx</div></div></div></div>
+== a greatest height in percent, more content
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 300 10
+.box x 0 0 40 30
+.box y 0 0 40 40
+.text 0 0 40 10
+.text 0 10 20 10
+.text 0 20 20 10
+.text 0 30 20 10
+<div class="r"><div class="p" style="height: 10px"><div class="x" style="max-height: 30%"><div class="y">xxxx<br>xx<br>xx<br>xx</div></div></div></div>
+== a greatest height in percent, less content
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 300 10
+.box x 0 0 40 40
+.box y 0 0 40 40
+.text 0 0 40 10
+.text 0 10 20 10
+.text 0 20 20 10
+.text 0 30 20 10
+<div class="r"><div class="p" style="height: 10px"><div class="x" style="max-height: 80%"><div class="y">xxxx<br>xx<br>xx<br>xx</div></div></div></div>
+== a least height in percent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p 0 0 300 10
+.box x 0 0 40 30
+.box y 0 0 40 10
+.text 0 0 40 10
+<div class="r"><div class="p" style="height: 10px"><div class="x" style="min-height: 30%"><div class="y">xxxx</div></div></div></div>
+== a least height in percent, a high parent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 30
+.box p 0 0 300 200
+.box x 0 0 40 15
+.box y 0 0 40 10
+.text 0 0 40 10
+<div class="r" style="height: 30px"><div class="p" style="height: 200px"><div class="x" style="min-height: 50%"><div class="y">xxxx</div></div></div></div>
+== all in percent, a flex box with an image
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box p none
+.box x 0 0 1 100
+.box y 0 0 1 100
+<div class="r"><div class="x" style="display: flex; height: 100%"><img class="y" style="display: block; min-height: 100%" width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div></div>
+== a percentage height decides the width through a ratio
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 100 50
+.box y 0 0 100 50
+<div class="r"><div class="x" style="height: 50%"><div class="y" style="height: 100%; aspect-ratio: 2"></div></div></div>
+== two insets decide the width through a ratio
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 10 160 80
+.box y 0 10 160 80
+<div class="r"><div class="x" style="top: 10px; bottom: 10px"><div class="y" style="height: 100%; aspect-ratio: 2"></div></div></div>
+== a table between two insets
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 40 10
+.text 0 0 40 10
+<div class="r"><table class="x" style="left: 0; right: 0; border-spacing: 0"><tr><td style="padding: 0">xxxx</td></tr></table></div>
+== a table between two insets, automatic margins
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 130 0 40 10
+.text 130 0 40 10
+<div class="r"><table class="x" style="left: 0; right: 0; margin: 0 auto; border-spacing: 0"><tr><td style="padding: 0">xxxx</td></tr></table></div>
+== a table from the end
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x -140 0 440 10
+.text -140 0 440 10
+<div class="r"><table class="x" style="right: 0; width: 50px; border-spacing: 0"><tr><td style="padding: 0">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</td></tr></table></div>
+== a table with a width in percent
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.differs tables are sized before their container
+.box r 0 0 300 100
+.box p 0 0 100 0
+.box x 150 0 150 10
+.text 150 0 40 10
+<div class="r"><div class="p" style="width: 100px"><table class="x" style="right: 0; width: 50%; border-spacing: 0"><tr><td style="padding: 0">xxxx</td></tr></table></div></div>
+== a canvas in the middle
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 140 45 20 10
+<div class="r"><canvas class="x" width="20" height="10" style="inset: 0; margin: auto"></canvas></div>
+== a high box in the middle
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 -50 400 200
+<div class="r"><div class="x" style="inset: 0; margin: auto; width: 400px; height: 200px"></div></div>
+== a high box in the middle, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x -100 -50 400 200
+<div class="r" dir="rtl"><div class="x" style="inset: 0; margin: auto; width: 400px; height: 200px"></div></div>
+== a box in too small an area
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 20 20
+.box x 12 3 18 18
+<div class="r" style="width: 20px; height: 20px"><div class="x" style="inset: 12px; margin: auto; width: 18px; height: 18px"></div></div>
+== a box in too small an area, right to left
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 20 20
+.box x -10 3 18 18
+<div class="r" dir="rtl" style="width: 20px; height: 20px"><div class="x" style="inset: 12px; margin: auto; width: 18px; height: 18px"></div></div>
+== one automatic margin, too little room
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x -100 -100 400 200
+<div class="r"><div class="x" style="inset: 0; margin-left: auto; width: 400px; margin-top: auto; height: 200px"></div></div>
+== a ratio with a wide child
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 100 50
+.box y 0 0 100 0
+<div class="r"><div class="x" style="height: 50px; aspect-ratio: 1/2"><div class="y" style="width: 100px"></div></div></div>
+== a ratio with a wide child, no least width
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 25 50
+.box y 0 0 100 0
+<div class="r"><div class="x" style="height: 50px; aspect-ratio: 1/2; min-width: 0"><div class="y" style="width: 100px"></div></div></div>
+== a ratio with a wide child that scrolls
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 25 50
+.box y 0 0 100 0
+<div class="r"><div class="x" style="height: 50px; aspect-ratio: 1/2; overflow: hidden"><div class="y" style="width: 100px"></div></div></div>
+== a ratio between top and bottom
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 10 5 180 90
+<div class="r"><div class="x" style="left: 10px; top: 5px; bottom: 5px; aspect-ratio: 2"></div></div>
+== a ratio between all four, a limit
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 50 50
+<div class="r"><div class="x" style="inset: 0; max-height: 50px; aspect-ratio: 1"></div></div>
+== keyword heights between top and bottom
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 20 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class="r"><div class="x" style="left: 0; top: 0; bottom: 0; height: fit-content; width: 20px">xx xx xx</div></div>
+== a keyword as least height
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 20 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class="r"><div class="x" style="left: 0; top: 0; bottom: 0; min-height: max-content; height: 5px; width: 20px">xx xx xx</div></div>
+== a keyword as greatest height between top and bottom
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box x 0 0 20 30
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10
+<div class="r"><div class="x" style="left: 0; top: 0; bottom: 0; max-height: min-content; width: 20px">xx xx xx</div></div>
+== nested ones
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 100
+.box a 5 5 290 90
+.box b 10 10 280 80
+.box c 15 15 270 70
+.box d 20 20 260 60
+<div class="r"><div class="x a" style="inset: 5px"><div class="x b" style="inset: 5px"><div class="x c" style="inset: 5px"><div class="x d" style="inset: 5px"></div></div></div></div></div>
+== nested deeper
+.css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
+.box r 0 0 300 200
+.box a 2 2 296 196
+.box b 24 24 252 152
+<div class="r" style="height: 200px"><div class="x a" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x" style="inset: 2px"><div class="x b" style="inset: 2px"></div></div></div></div></div></div></div></div></div></div></div></div></div>
+== a narrow box, left to right
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 260 14
+.box t 0 0 564 14
+.box a 0 0 76 14
+.box b 76 0 76 14
+.box c 152 0 206 14
+.box d 358 0 206 14
+.text 8 2 40 10 | 58 2 10 10
+.text 84 2 30 10 | 124 2 20 10
+.text 160 2 60 10 | 230 2 10 10 | 250 2 20 10 | 280 2 70 10
+.text 366 2 70 10 | 446 2 20 10 | 476 2 30 10 | 516 2 40 10
+<div class="o" style="width: 260px; overflow: hidden"><table class="t"><tr><td class="a">6.02 s</td><td class="b">0.8 ms</td><td class="c">select 3 of listbox</td><td class="d">handled by the view</td></tr></table></div>
+== a narrow box, right to left
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.differs columns of a table run from left to right
+.box o 0 0 260 14
+.box t -304 0 564 14
+.box a 184 0 76 14
+.box b 108 0 76 14
+.box c -98 0 206 14
+.box d -304 0 206 14
+.text 212 2 40 10 | 192 2 10 10
+.text 146 2 30 10 | 116 2 20 10
+.text -90 2 60 10 | -20 2 10 10 | 0 2 20 10 | 30 2 70 10
+.text -296 2 70 10 | -216 2 20 10 | -186 2 30 10 | -146 2 40 10
+<div class="o" dir="rtl" style="width: 260px; overflow: hidden"><table class="t"><tr><td class="a">6.02 s</td><td class="b">0.8 ms</td><td class="c">select 3 of listbox</td><td class="d">handled by the view</td></tr></table></div>
+== a wide box, right to left
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.differs columns of a table run from left to right
+.box o 0 0 760 14
+.box t 0 0 760 14
+.box a 657.594 0 102.406 14
+.box b 555.188 0 102.406 14
+.box c 277.609 0 277.578 14
+.box d 0 0 277.609 14
+.text 712 2 40 10 | 692 2 10 10
+.text 619.594 2 30 10 | 589.594 2 20 10
+.text 357.188 2 60 10 | 427.188 2 10 10 | 447.188 2 20 10 | 477.188 2 70 10
+.text 79.609 2 70 10 | 159.609 2 20 10 | 189.609 2 30 10 | 229.609 2 40 10
+<div class="o" dir="rtl" style="width: 760px; overflow: hidden"><table class="t"><tr><td class="a">6.02 s</td><td class="b">0.8 ms</td><td class="c">select 3 of listbox</td><td class="d">handled by the view</td></tr></table></div>
+== a fixed box with limits in percent, content
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 30 0
+.box x 50 50 40 40
+.text 50 50 10 10
+<div class="o" style="width:30px"><div class="x" style="position:fixed; left:50px; top:50px; width:40px; height:40px; max-width:calc(100% - 38px); max-height:calc(100% - 38px)"><b>x</b></div></div>
+== a fixed box with a limit in percent, narrow
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 30 0
+.box x 50 50 40 40
+.text 50 50 10 10
+<div class="o" style="width:30px"><div class="x" style="position:fixed; left:50px; top:50px; width:40px; height:40px; max-width:80%"><b>x</b></div></div>
+== a fixed box with limits in percent, empty
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 30 0
+.box x 50 50 40 40
+<div class="o" style="width:30px"><div class="x" style="position:fixed; left:50px; top:50px; width:40px; height:40px; max-width:calc(100% - 38px); max-height:calc(100% - 38px)"></div></div>
+== an absolute box in percent of its containing block
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box r 0 0 600 50
+.box o 0 0 100 0
+.box x 60 0 595 10
+.text 60 0 40 10 | 110 0 20 10 | 140 0 40 10 | 190 0 70 10
+<div class="r" style="position: relative; width: 600px; height: 50px"><div class="o" style="width: 100px"><div class="x" style="position: absolute; width: calc(100% - 5px); margin-left: 10%">xxxx xx xxxx xxxxxxx</div></div></div>
+== an absolute box in percent of the page
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box x 0 0 400 10
+.text 0 0 40 10 | 50 0 20 10 | 80 0 40 10 | 130 0 70 10
+<div class="x" style="position: absolute; width: 50%">xxxx xx xxxx xxxxxxx</div>
+== percentage margins of an absolute box
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 300 0
+.box x 40 40 10 10
+<div class="o" style="width: 300px"><div class="x" style="position: absolute; margin: 5%; width: 10px; height: 10px"></div></div>
+== percentage padding of an absolute box
+.css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
+.box o 0 0 300 0
+.box x 0 0 90 90
+.box y 40 40 10 10
+.text 40 40 20 10
+<div class="o" style="width: 300px"><div class="x" style="position: absolute; padding: 5%; width: 10px"><div class="y">ab</div></div></div>

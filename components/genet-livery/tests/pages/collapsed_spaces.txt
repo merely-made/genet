@@ -1,0 +1,173 @@
+css: body { margin: 0; width: 200px; font: 10px/10px a } .k { width: 50px } .c { position: relative } .f, .g { position: absolute; width: 5px; height: 5px } .f { left: 0; top: 0 } .n { white-space: nowrap } .w { white-space: normal } .P { padding: 0 5px }
+== spaces on both sides of the first anchor
+.differs the static position of a box in the middle of a line
+.box c 0 10 40 30
+.box f 40 0 5 5
+.box g 40 30 5 5
+.text 0 0 40 10
+.text
+.text 0 10 20 10 | 30 10 10 10 | 0 20 20 10 | 0 30 40 10
+<div class=k>BBBB <span class=c> <u class=f></u> AA A AA AAAA <u class=g></u> </span></div>
+== a space before the first anchor
+.differs the static position of a box in the middle of a line
+.box c 0 10 40 30
+.box f 40 0 5 5
+.box g 40 30 5 5
+.text 0 0 40 10
+.text
+.text 0 10 20 10 | 30 10 10 10 | 0 20 20 10 | 0 30 40 10
+<div class=k>BBBB <span class=c> <u class=f></u>AA A AA AAAA<u class=g></u></span></div>
+== a space after the first anchor
+.differs the static position of a box in the middle of a line
+.box c 0 10 40 30
+.box f 0 10 5 5
+.box g 40 30 5 5
+.text 0 0 40 10
+.text 0 10 20 10 | 30 10 10 10 | 0 20 20 10 | 0 30 40 10
+<div class=k>BBBB <span class=c><u class=f></u> AA A AA AAAA <u class=g></u></span></div>
+== no space inside
+.differs the static position of a box in the middle of a line
+.box c 0 10 40 30
+.box f 0 10 5 5
+.box g 40 30 5 5
+.text 0 0 40 10
+.text 0 10 20 10 | 30 10 10 10 | 0 20 20 10 | 0 30 40 10
+<div class=k>BBBB <span class=c><u class=f></u>AA A AA AAAA<u class=g></u></span></div>
+== static anchor, spaces on both sides
+.differs the static position of a box in the middle of a line
+.box c 0 10 20 10
+.box g 40 0 5 5
+.text 0 0 40 10
+.text
+.text 0 10 20 10
+<div class=k>BBBB <span class=c> <u class=g></u> AA</span></div>
+== static anchor, a space before
+.differs the static position of a box in the middle of a line
+.box c 0 10 20 10
+.box g 40 0 5 5
+.text 0 0 40 10
+.text
+.text 0 10 20 10
+<div class=k>BBBB <span class=c> <u class=g></u>AA</span></div>
+== static anchor, a space after
+.differs the static position of a box in the middle of a line
+.box c 0 10 20 10
+.box g 0 10 5 5
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class=c><u class=g></u> AA</span></div>
+== static anchor, no space
+.differs the static position of a box in the middle of a line
+.box c 0 10 20 10
+.box g 0 10 5 5
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class=c><u class=g></u>AA</span></div>
+== space in the element, text follows
+.box c 0 10 20 10
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class=c> AA</span></div>
+== space in the element, text follows, padding
+.box c 0 10 30 10
+.text 0 0 40 10
+.text 5 10 20 10
+<div class=k>BBBB <span class="c P"> AA</span></div>
+== space in the element, text follows, padding, fits
+.box c 0 10 30 10
+.text 0 0 20 10
+.text 5 10 20 10
+<div class=k>BB <span class="c P"> AA</span></div>
+== element holding only the collapsed space
+.box c 40 0 0 10
+.text 0 0 40 10
+.text
+.text 0 10 20 10
+<div class=k>BBBB <span class=c> </span>AA</div>
+== element holding only the collapsed space, padding
+.box c 40 0 10 10
+.text 0 0 40 10
+.text
+.text 0 10 20 10
+<div class=k>BBBB <span class="c P"> </span>AA</div>
+== element with nothing, padding
+.box c 40 0 10 10
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class="c P"></span>AA</div>
+== element with nothing, padding, a space after it
+.box c 40 0 10 10
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class="c P"></span> AA</div>
+== element with nothing, a space after it
+.box c 40 0 0 10
+.text 0 0 40 10
+.text 0 10 20 10
+<div class=k>BBBB <span class=c></span> AA</div>
+== nowrap space, then a wrapping one
+.text 0 0 40 10
+.text 0 10 40 10
+<div class=k><span class=n>BBBB </span> AAAA</div>
+== nowrap space, then a wrapping one in an element
+.box c 0 10 40 10
+.text 0 0 40 10
+.text 0 10 40 10
+<div class=k><span class=n>BBBB </span><span class=c> AAAA</span></div>
+== wrapping space, then a nowrap one
+.box c 0 10 40 10
+.text 0 0 40 10
+.text 0 10 40 10
+<div class=k>BBBB <span class="n c"> AAAA</span></div>
+== nowrap space, then a wrapping one before a box
+.box c 0 10 20 10
+.text 0 0 40 10
+<div class=k><span class=n>BBBB </span> <i class=c style="display:inline-block;width:20px;height:10px"></i></div>
+== nowrap block, wrapping spaces
+.box c 0 10 40 10
+.text 0 0 40 10
+.text 0 10 40 10
+<div class="k n">BBBB <span class="w c"> AAAA</span></div>
+== nowrap block, a wrapping element with only the space
+.box c 40 0 0 10
+.text 0 0 40 10
+.text
+.text 0 10 40 10
+<div class="k n">BBBB <span class="w c"> </span>AAAA</div>
+== nowrap space, a wrapping one and a nowrap one
+.box c 0 10 40 10
+.text 0 0 40 10
+.text
+.text 0 10 40 10
+<div class=k><span class=n>BBBB </span> <span class="n c"> AAAA</span></div>
+== three spaces in three elements
+.box c 40 0 0 10
+.text 0 0 40 10
+.text
+.text
+.text 0 10 20 10
+<div class=k>BBBB <b class=c> </b><b class=c> </b>AA</div>
+== the closing edge after a space
+.box c 0 0 40 10
+.text 5 0 30 10
+.text 0 10 20 10
+<div class=k><span class="c P">BBB </span> AA</div>
+== a space after a closing edge and an opening one
+.box c 0 10 30 10
+.text 5 0 20 10
+.text
+.text 5 10 20 10
+<div class=k><span class=P>BB </span> <span class="c P">AA</span></div>
+== nothing before the collapsed space
+.box c 0 0 0 10
+.text
+.text
+.text 0 0 60 10
+<div class=k> <span class=c> </span>AAAAAA</div>
+== a forced break before the collapsed space
+.box c 0 10 0 10
+.text 0 0 20 10
+.text
+.text
+.text 0 10 60 10
+<div class=k>AA<br> <span class=c> </span>AAAAAA</div>

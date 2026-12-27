@@ -308,6 +308,8 @@ fn flex_basis_has_its_own_non_negative_value_grammar() {
         "min-content",
         "max-content",
         "fit-content",
+        "fit-content(20px)",
+        "stretch",
         "0",
         "12px",
         "25%",
@@ -343,19 +345,18 @@ fn flex_basis_interpolates_numeric_values_and_preserves_unresolved_environment_t
     assert_eq!(content.interpolate(&to, 0.75), to);
 
     let negative = "calc(10px - 0.5em)".parse::<FlexBasis>().unwrap();
+    let large_font = RelativeLengthEnvironment::viewport(ViewportSizes::uniform(100.0, 100.0))
+        .with_font(FontLengths::of_size(40.0));
     assert_eq!(
-        negative.resolve_font_relative(40.0, 16.0).to_string(),
+        negative.resolve_relative_lengths(large_font).to_string(),
         "0px"
     );
 
     let container_relative = "calc(10cqw - 1em)".parse::<FlexBasis>().unwrap();
-    let unresolved = container_relative.resolve_font_relative(16.0, 16.0);
-    assert!(unresolved.to_string().contains("cqw"));
-    let resolved = unresolved.resolve_relative_lengths(RelativeLengthEnvironment::containers(
-        ViewportSizes::uniform(100.0, 100.0),
-        Some(100.0),
-        Some(100.0),
-    ));
+    let viewport = ViewportSizes::uniform(100.0, 100.0);
+    let container = RelativeLengthEnvironment::containers(viewport, Some(100.0), Some(100.0))
+        .with_font(FontLengths::of_size(16.0));
+    let resolved = container_relative.resolve_relative_lengths(container);
     assert_eq!(resolved.to_string(), "0px");
 }
 
@@ -1396,6 +1397,46 @@ fn step_easing_jumps_where_its_position_says() {
         let easing = source.parse::<TimingFunction>().unwrap();
         for (progress, expected) in [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().zip(expected) {
             assert_eq!(easing.sample(progress), expected, "{source} at {progress}");
+        }
+    }
+}
+
+#[test]
+fn sizes_and_their_limits_take_their_own_keywords() {
+    let read = |property: &str, value: &str| canonicalize_specified_longhand(property, value);
+    let sizes = ["width", "min-height", "inline-size", "min-block-size"];
+    let limits = ["max-width", "max-height", "max-inline-size"];
+    for property in sizes {
+        assert_eq!(read(property, "AUTO").as_deref(), Some("auto"));
+        assert_eq!(read(property, "none"), None);
+    }
+    for property in limits {
+        assert_eq!(read(property, "none").as_deref(), Some("none"));
+        assert_eq!(read(property, "auto"), None);
+    }
+    for property in sizes.iter().chain(&limits) {
+        for (name, written) in [
+            ("stretch", "stretch"),
+            ("-webkit-fill-available", "stretch"),
+            ("-moz-available", "stretch"),
+            ("Fit-Content", "fit-content"),
+            ("-webkit-fit-content", "fit-content"),
+            ("-moz-fit-content", "fit-content"),
+            ("-webkit-min-content", "min-content"),
+            ("-moz-max-content", "max-content"),
+            ("fit-content(10%)", "fit-content(10%)"),
+        ] {
+            assert_eq!(read(property, name).as_deref(), Some(written), "{property}");
+        }
+        for wrong in [
+            "-webkit-stretch",
+            "available",
+            "fit-content(-1px)",
+            "60",
+            "a\u{20ac}\u{20ac}\u{20ac}\u{20ac}\u{20ac}",
+            "fit-content\u{20ac}",
+        ] {
+            assert_eq!(read(property, wrong), None, "{property}: {wrong}");
         }
     }
 }

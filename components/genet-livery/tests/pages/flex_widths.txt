@@ -1,0 +1,880 @@
+css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
+== a basis below the content, may shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o"><div class="f"><div class="x"><div class="w"></div></div></div></div>
+== the same, may not shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 0 100px"><div class="w"></div></div></div></div>
+== the same, may grow
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o"><div class="f"><div class="x" style="flex: 1 1 100px"><div class="w"></div></div></div></div>
+== the same, may grow but not shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o"><div class="f"><div class="x" style="flex: 1 0 100px"><div class="w"></div></div></div></div>
+== automatic least width
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o"><div class="f"><div class="x" style="min-width: auto"><div class="w"></div></div></div></div>
+== a basis above the content, may shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 300px"><div class="w"></div></div></div></div>
+== a basis above the content, may not shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 300 100
+.box x 0 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 0 300px"><div class="w"></div></div></div></div>
+== a basis above the content, may grow
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 300 100
+.box x 0 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 1 0 300px"><div class="w"></div></div></div></div>
+== two items
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 150 100
+.box x 0 0 100 100
+.box y 100 0 50 100
+<div class="o"><div class="f"><div class="x"><div class="w"></div></div><div class="x y" style="flex: 0 1 50px"><div class="w"></div></div></div></div>
+== a width instead of a basis
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 auto; width: 100px"><div class="w"></div></div></div></div>
+== a content basis
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 content; width: 100px"><div class="w"></div></div></div></div>
+== a percentage basis
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 100 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 50%"><div class="w"></div></div></div></div>
+== a max width
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 80 100
+.box x 0 0 80 100
+<div class="o"><div class="f"><div class="x" style="max-width: 80px"><div class="w"></div></div></div></div>
+== a min width
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 120 100
+.box x 0 0 120 100
+<div class="o"><div class="f"><div class="x" style="min-width: 120px"><div class="w"></div></div></div></div>
+== wrapping
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 200 100
+.box x 0 0 100 100
+.box y 100 0 50 100
+<div class="o"><div class="f" style="flex-wrap: wrap"><div class="x"><div class="w"></div></div><div class="x y" style="flex: 0 1 50px"><div class="w"></div></div></div></div>
+== wrapping, may not shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 200 100
+.box x 0 0 100 100
+.box y 100 0 50 100
+<div class="o"><div class="f" style="flex-wrap: wrap"><div class="x" style="flex-shrink: 0"><div class="w"></div></div><div class="x y" style="flex: 0 0 50px"><div class="w"></div></div></div></div>
+== wide container
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 400px"><div class="f"><div class="x"><div class="w"></div></div></div></div>
+== wide container, may grow
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 400px"><div class="f"><div class="x" style="flex: 1 1 100px"><div class="w"></div></div></div></div>
+== zero basis
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 0 100
+.box x 0 0 0 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 0px"><div class="w"></div></div></div></div>
+== zero basis, may grow
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o"><div class="f"><div class="x" style="flex: 1 1 0px"><div class="w"></div></div></div></div>
+== zero basis in a wide container, may grow
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 400px"><div class="f"><div class="x" style="flex: 1 1 0px"><div class="w"></div></div></div></div>
+== zero basis in a wide container
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 0 100
+.box x 0 0 0 100
+<div class="o" style="width: 400px"><div class="f"><div class="x" style="flex: 0 1 0px"><div class="w"></div></div></div></div>
+== wrapping, wide container
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 200 100
+.box x 0 0 100 100
+.box y 100 0 50 100
+<div class="o" style="width: 700px"><div class="f" style="flex-wrap: wrap"><div class="x"><div class="w"></div></div><div class="x y" style="flex: 0 1 50px"><div class="w"></div></div></div></div>
+== wrapping, wide container, may not shrink
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 300 100
+.box x 0 0 250 100
+.box y 250 0 50 100
+<div class="o" style="width: 700px"><div class="f" style="flex-wrap: wrap"><div class="x" style="flex: 0 0 250px"><div class="w"></div></div><div class="x y" style="flex: 0 0 50px"><div class="w"></div></div></div></div>
+== wrapping, wide container, gaps
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 310 100
+.box x 0 0 250 100
+.box y 260 0 50 100
+<div class="o" style="width: 700px"><div class="f" style="flex-wrap: wrap; gap: 10px"><div class="x" style="flex: 0 0 250px"><div class="w"></div></div><div class="x y" style="flex: 0 0 50px"><div class="w"></div></div></div></div>
+== wrapping, gaps, a third of a pixel
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 100.953 100
+.box x 0 0 33.297 100
+.box y 33.391 0 33.391 100
+<div class="o" style="width: 700px"><div class="f" style="flex-wrap: wrap; gap: 0.1px"><div class="x" style="flex: 0 0 33.3px"></div><div class="x y" style="flex: 0 0 33.4px"></div><div class="x" style="flex: 0 0 33.3px"></div><div class="x" style="flex: 0 0 0.7px"></div></div></div>
+== a column, a wide item
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 200 100
+.box x 0 0 200 20
+.box y 0 20 100 10
+.text 0 20 20 10
+<div class="o"><div class="f" style="flex-direction: column"><div class="x" style="flex: none"><div class="w"></div></div><div class="y" style="width: 50%">ab</div></div></div>
+== a column in a wide box
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 210 100
+.box x 5 0 200 20
+.box y 0 20 210 10
+.text 0 20 20 10 | 30 20 20 10 | 60 20 20 10
+<div class="o" style="width: 700px"><div class="f" style="flex-direction: column"><div class="x" style="flex: none; margin: 0 5px"><div class="w"></div></div><div class="y">ab cd ef</div></div></div>
+== a column, wrapping
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 290 100
+.box x 5 0 200 60
+.box y 210 0 80 60
+.text 210 0 20 10 | 240 0 20 10 | 270 0 20 10
+<div class="o" style="width: 700px"><div class="f" style="flex-flow: column wrap"><div class="x" style="flex: none; height: 60px; margin: 0 5px"><div class="w"></div></div><div class="y" style="height: 60px">ab cd ef</div></div></div>
+== a row in a row
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 800 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+.box y 100 0 20 100
+<div class="o" style="width: auto; display: flex"><div class="f" style="float: none; flex: 0 1 auto"><div class="x"><div class="w"></div></div></div><div class="y" style="flex: 0 0 20px"></div></div>
+== a row in a narrow row
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 60 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+.box y 100 0 20 100
+<div class="o" style="width: 60px; display: flex"><div class="f" style="float: none; flex: 0 1 auto"><div class="x"><div class="w"></div></div></div><div class="y" style="flex: 0 0 20px"></div></div>
+== a row in a column
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 400 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 400px; display: flex; flex-direction: column; align-items: start"><div class="f" style="float: none"><div class="x"><div class="w"></div></div></div></div>
+== a row in a grid
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 400 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 400px; display: grid; grid-template-columns: auto 1fr"><div class="f" style="float: none"><div class="x"><div class="w"></div></div></div></div>
+== a positioned row
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="f" style="float: none; position: absolute"><div class="x"><div class="w"></div></div></div>
+== a row in an inline-block
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 100 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="display: inline-block; width: auto"><div class="f" style="float: none"><div class="x"><div class="w"></div></div></div></div>
+== a row in a cell
+.css .o { width: 0 } .f { display: flex; float: left; height: 100px } .w { width: 200px; height: 20px } .x { flex: 0 1 100px; min-width: 0 }
+.box o 0 0 100 100
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="display: table"><div style="display: table-cell"><div class="f" style="float: none"><div class="x"><div class="w"></div></div></div></div></div>
+== row-005.html 0 wants 200
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 33.328 100
+.box y 33.328 0 66.672 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 1 1 200px; width:50px; min-width:0px;"><div></div></div><div class="y" style="flex: 1 1 400px; width:50px;"><div></div></div></div></div>
+== row-005.html 1 wants 200
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 50 100
+.box y 50 0 50 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 1 1 200px; width:50px;"><div></div></div><div class="y" style="flex: 1 2 400px; width:50px;"><div></div></div></div></div>
+== row-005.html 2 wants 200
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+.box y 100 0 0 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 1 1 200px; width:50px; min-width: 0px;"><div></div></div><div class="y" style="flex: 1 2 400px; width:50px; min-width: 0px;"><div></div></div></div></div>
+== row-005.html 3 wants 300
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 250 100
+.box x 0 0 200 100
+.box y 200 0 50 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 1 0 200px; width:50px;"><div></div></div><div class="y" style="flex: 1 1 400px; width:50px;"><div></div></div></div></div>
+== row-005.html 4 wants 200
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 100 100
+.box y 100 0 100 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 0 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 0 0 50px; width: 200px;"><div></div></div></div></div>
+== row-005.html 5 wants 600
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 400 100
+.box x 0 0 133.328 100
+.box y 133.328 0 266.672 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 1 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px;"><div></div></div></div></div>
+== row-005.html 6 wants 400
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 250 100
+.box x 0 0 150 100
+.box y 150 0 100 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 0 1 200px; width: 50px;"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px;"><div></div></div></div></div>
+== row-005.html 7 wants 600
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 600 100
+.box x 0 0 100 100
+.box y 100 0 200 100
+.box z 300 0 300 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 0 1 100px; width: 250px;"></div><div class="y" style="flex: 1 0 200px; width: 100px;"></div><div class="z" style="flex: 1 1 300px; width: 300px;"></div></div></div>
+== row-005.html 8 wants 700
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 0 100
+.box y 0 0 700 100
+<div class="o"><div class="f" style="; "><div class="x" style="flex: 0 10 300px; width: 200px;"></div><div class="y" style="flex: 0 1 1000px; width: 500px;"></div></div></div>
+== row-wrap-001.html 0 wants 100
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 50
+.box y 0 50 50 50
+<div class="o"><div class="f" style=" flex-wrap: wrap; "><div class="x" style="flex: 1 1 200px; width:50px;"><div></div></div><div class="y" style="flex: 1 1 400px; width:50px;"></div></div></div>
+== row-wrap-001.html 1 wants 100
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 200 100
+.box x 0 0 100 100
+.box y 100 0 50 100
+<div class="o"><div class="f" style=" flex-wrap: wrap; "><div class="x" style="flex: 0 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 0 0 50px; width: 50px;"><div></div></div></div></div>
+== row-wrap-001.html 2 wants 200
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 50
+.box y 0 50 200 50
+<div class="o"><div class="f" style=" flex-wrap: wrap; "><div class="x" style="flex: 1 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 2 0 150px; width: 50px;"><div></div></div></div></div>
+== row-wrap-001.html 3 wants 450
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 350 100
+.box x 0 0 350 50
+.box y 300 50 150 50
+<div class="o"><div class="f" style=" flex-wrap: wrap; "><div class="x" style="flex: 1 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 2 0 150px; width: 50px; margin-left: 300px;"><div></div></div></div></div>
+== row-wrap-001.html 4 wants 450
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.differs WPT's row-wrap-001 lets the flex basis count in rows that wrap too
+.box f 0 0 350 100
+.box x 0 0 350 38
+.box y 300 62 150 38
+<div class="o"><div class="f" style=" flex-wrap: wrap; row-gap: 24px; column-gap: 17px;"><div class="x" style="flex: 1 0 50px; width: 200px;"><div></div></div><div class="y" style="flex: 2 0 150px; width: 50px; margin-left: 300px;"><div></div></div></div></div>
+== row-008 0 wants 300
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 300 100
+.box x 0 0 200 100
+.box y 200 0 100 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 1 wants 310
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 400 100
+.box x 0 0 200 100
+.box y 200 0 110 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0.1 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 2 wants 330
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 240 100
+.box y 240 0 140 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.1 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0.1 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 3 wants 420
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 360 100
+.box y 360 0 260 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.4 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0.4 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 4 wants 450
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 400 100
+.box y 400 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.5 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0.5 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 5 wants 637.5
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 400 100
+.box y 400 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.75 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 0.75 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 6 wants 900
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 400 100
+.box y 400 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 1 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 1 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 7 wants 400
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 400 100
+.box x 0 0 200 100
+.box y 200 0 200 100
+<div class="o"><div class="f"><div class="x" style="flex: 0 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 8 wants 405
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 219.047 100
+.box y 219.047 0 480.953 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.1 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 9 wants 432
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 236.359 100
+.box y 236.359 0 463.641 100
+<div class="o"><div class="f"><div class="x" style="flex: 0.2 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px"><div></div></div></div></div>
+== row-008 10 wants 900
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 700 100
+.box x 0 0 400 100
+.box y 400 0 300 100
+<div class="o"><div class="f"><div class="x" style="flex: 2 1 200px; width: 500px"><div></div></div><div class="y" style="flex: 2 0 100px; width: 200px"><div></div></div></div></div>
+== grows, a width below the content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50px"><div></div></div></div></div>
+== grows, a width below the content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50px"><div></div></div></div></div>
+== grows, a width below the content, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50px; min-width: 0"><div></div></div></div></div>
+== grows, a width below the content, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50px; min-width: 0"><div></div></div></div></div>
+== grows from nothing, a width below the content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1; width: 50px"><div></div></div></div></div>
+== grows from nothing, a width below the content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1; width: 50px"><div></div></div></div></div>
+== grows from nothing, a width below the content, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1; width: 50px; min-width: 0"><div></div></div></div></div>
+== grows from nothing, a width below the content, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1; width: 50px; min-width: 0"><div></div></div></div></div>
+== grows from nothing, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1"><div></div></div></div></div>
+== grows from nothing, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1"><div></div></div></div></div>
+== grows from nothing, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1; min-width: 0"><div></div></div></div></div>
+== grows from nothing, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1; min-width: 0"><div></div></div></div></div>
+== a width above the content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 150 100
+.box x 0 0 150 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 1 auto; width: 150px"><div></div></div></div></div>
+== a width above the content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 150 100
+.box x 0 0 150 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 1 auto; width: 150px"><div></div></div></div></div>
+== a width above the content, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 150 100
+.box x 0 0 150 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: 150px"><div></div></div></div></div>
+== a width above the content, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 150 100
+.box x 0 0 150 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: 150px"><div></div></div></div></div>
+== a keyword width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: min-content"><div></div></div></div></div>
+== a keyword width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: min-content"><div></div></div></div></div>
+== a width in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50%"><div></div></div></div></div>
+== a width in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50%"><div></div></div></div></div>
+== a width in percent, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50%; min-width: 0"><div></div></div></div></div>
+== a width in percent, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; width: 50%; min-width: 0"><div></div></div></div></div>
+== a widest width in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; max-width: 50%"><div></div></div></div></div>
+== a widest width in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; max-width: 50%"><div></div></div></div></div>
+== a widest width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 60 100
+.box x 0 0 60 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; max-width: 60px"><div></div></div></div></div>
+== a widest width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 60 100
+.box x 0 0 60 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; max-width: 60px"><div></div></div></div></div>
+== a widest width, no shrinking, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 60 100
+.box x 0 0 60 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 0 200px; max-width: 60px"><div></div></div></div></div>
+== a widest width, no shrinking, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 60 100
+.box x 0 0 60 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 0 200px; max-width: 60px"><div></div></div></div></div>
+== a least width above, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 160 100
+.box x 0 0 160 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; min-width: 160px"><div></div></div></div></div>
+== a least width above, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 160 100
+.box x 0 0 160 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; min-width: 160px"><div></div></div></div></div>
+== scrolls, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; overflow: hidden"><div></div></div></div></div>
+== scrolls, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; overflow: hidden"><div></div></div></div></div>
+== scrolls, a small basis, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 1 30px; overflow: hidden"><div></div></div></div></div>
+== scrolls, a small basis, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 1 30px; overflow: hidden"><div></div></div></div></div>
+== scrolls, a small basis, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 30px; overflow: hidden"><div></div></div></div></div>
+== scrolls, a small basis, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 30px; overflow: hidden"><div></div></div></div></div>
+== a small basis, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 1 30px"><div></div></div></div></div>
+== a small basis, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 1 30px"><div></div></div></div></div>
+== a small basis, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 30px"><div></div></div></div></div>
+== a small basis, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 30px"><div></div></div></div></div>
+== padding and a border box, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 120 100
+.box x 0 0 120 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 1 30px; padding: 10px; box-sizing: border-box"><div></div></div></div></div>
+== padding and a border box, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 120 100
+.box x 0 0 120 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 1 30px; padding: 10px; box-sizing: border-box"><div></div></div></div></div>
+== padding, a border box and a great basis, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 0 0 200px; padding: 10px; box-sizing: border-box; max-width: 100px"><div></div></div></div></div>
+== padding, a border box and a great basis, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 0 0 200px; padding: 10px; box-sizing: border-box; max-width: 100px"><div></div></div></div></div>
+== margins, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 115 100
+.box x 5 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 10px 0 5px"><div></div></div></div></div>
+== margins, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 115 100
+.box x 5 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 10px 0 5px"><div></div></div></div></div>
+== auto margins, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 auto"><div></div></div></div></div>
+== auto margins, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 auto"><div></div></div></div></div>
+== negative margins, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 -30px 0 0"><div></div></div></div></div>
+== negative margins, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 -30px 0 0"><div></div></div></div></div>
+== percent margins, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 10 0 100 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 10%"><div></div></div></div></div>
+== percent margins, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 10 0 100 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="flex: 1 1 auto; margin: 0 10%"><div></div></div></div></div>
+== canvas, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style=""></canvas></div></div>
+== canvas, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style=""></canvas></div></div>
+== canvas grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1 1 auto"></canvas></div></div>
+== canvas grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1 1 auto"></canvas></div></div>
+== canvas, a width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="width: 50px"></canvas></div></div>
+== canvas, a width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="width: 50px"></canvas></div></div>
+== canvas, a width, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="width: 50px; flex: 1 1 auto"></canvas></div></div>
+== canvas, a width, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="width: 50px; flex: 1 1 auto"></canvas></div></div>
+== canvas grows from nothing, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1"></canvas></div></div>
+== canvas grows from nothing, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1"></canvas></div></div>
+== canvas grows from nothing, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1; min-width: 0"></canvas></div></div>
+== canvas grows from nothing, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="flex: 1; min-width: 0"></canvas></div></div>
+== canvas, widest in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 0 100
+.box x 0 0 0 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="max-width: 100%"></canvas></div></div>
+== canvas, widest in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="max-width: 100%"></canvas></div></div>
+== canvas, a width in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 0 100
+.box x 0 0 0 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="width: 100%"></canvas></div></div>
+== canvas, a width in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="width: 100%"></canvas></div></div>
+== canvas, a width in percent, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 0 100
+.box x 0 0 0 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="width: 100%; flex: 1 1 auto"></canvas></div></div>
+== canvas, a width in percent, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="width: 100%; flex: 1 1 auto"></canvas></div></div>
+== canvas, a height, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 160 100
+.box x 0 0 160 80
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="height: 80px; align-self: start"></canvas></div></div>
+== canvas, a height, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 160 100
+.box x 0 0 160 80
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="height: 80px; align-self: start"></canvas></div></div>
+== canvas, a height in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 50
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="height: 50%; align-self: start"></canvas></div></div>
+== canvas, a height in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 100 100
+.box x 0 0 100 50
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="height: 50%; align-self: start"></canvas></div></div>
+== canvas, not stretched, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 80 100
+.box x 0 0 80 40
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="align-self: start"></canvas></div></div>
+== canvas, not stretched, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 80 100
+.box x 0 0 80 40
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="align-self: start"></canvas></div></div>
+== canvas, a basis, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="flex: 0 0 30px"></canvas></div></div>
+== canvas, a basis, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 200 100
+.box x 0 0 200 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="flex: 0 0 30px"></canvas></div></div>
+== canvas, a basis, no least width, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 100
+<div class="o" style="width: 0"><div class="f"><canvas class="x" width="80" height="40" style="flex: 0 0 30px; min-width: 0"></canvas></div></div>
+== canvas, a basis, no least width, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 100
+<div class="o" style="width: 600px"><div class="f"><canvas class="x" width="80" height="40" style="flex: 0 0 30px; min-width: 0"></canvas></div></div>
+== ratio, stretched, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2"></div></div></div>
+== ratio, stretched, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2"></div></div></div>
+== ratio, stretched, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, stretched, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, stretched, grows, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; flex: 1 1 auto"></div></div></div>
+== ratio, stretched, grows, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 50 100
+.box x 0 0 50 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; flex: 1 1 auto"></div></div></div>
+== ratio, stretched, grows, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 100
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; flex: 1 1 auto"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, stretched, grows, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 100
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; flex: 1 1 auto"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, a height, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 60
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px"></div></div></div>
+== ratio, a height, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 30 100
+.box x 0 0 30 60
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px"></div></div></div>
+== ratio, a height, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 60
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, a height, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 60
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, a height in percent, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 20 100
+.box x 0 0 20 40
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 40%"></div></div></div>
+== ratio, a height in percent, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 20 100
+.box x 0 0 20 40
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 40%"></div></div></div>
+== ratio, a height in percent, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 40
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 40%"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, a height in percent, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 40
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 40%"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, not stretched, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 0 100
+.box x 0 0 0 0
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; align-self: start"></div></div></div>
+== ratio, not stretched, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 0 100
+.box x 0 0 0 0
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; align-self: start"></div></div></div>
+== ratio, not stretched, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 140
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; align-self: start"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, not stretched, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 70 100
+.box x 0 0 70 140
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; align-self: start"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, content basis, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 10 100
+.box x 0 0 30 60
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px; flex: 0 0 content; width: 10px"></div></div></div>
+== ratio, content basis, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 10 100
+.box x 0 0 30 60
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px; flex: 0 0 content; width: 10px"></div></div></div>
+== ratio, content basis, content, narrow
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 10 100
+.box x 0 0 30 60
+<div class="o" style="width: 0"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px; flex: 0 0 content; width: 10px"><div style="width: 70px; height: 10px"></div></div></div></div>
+== ratio, content basis, content, wide
+.css .o { width: 0; height: 100px; margin-bottom: 20px } .f { display: flex; height: 100px; float: left } .f > div > div { width: 100px }
+.box f 0 0 10 100
+.box x 0 0 30 60
+<div class="o" style="width: 600px"><div class="f"><div class="x" style="aspect-ratio: 1/2; height: 60px; flex: 0 0 content; width: 10px"><div style="width: 70px; height: 10px"></div></div></div></div>

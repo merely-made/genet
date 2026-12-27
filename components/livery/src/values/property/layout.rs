@@ -166,9 +166,28 @@ pub enum Size {
     None,
     MinContent,
     MaxContent,
-    FitContent(LengthPercentage),
+    FitContent,
+    FitContentWithin(LengthPercentage),
+    Stretch,
     Value(LengthPercentage),
 }
+
+const SIZE_KEYWORDS: [(&str, Size); 14] = [
+    ("auto", Size::Auto),
+    ("none", Size::None),
+    ("min-content", Size::MinContent),
+    ("max-content", Size::MaxContent),
+    ("fit-content", Size::FitContent),
+    ("stretch", Size::Stretch),
+    ("-webkit-min-content", Size::MinContent),
+    ("-webkit-max-content", Size::MaxContent),
+    ("-webkit-fit-content", Size::FitContent),
+    ("-webkit-fill-available", Size::Stretch),
+    ("-moz-min-content", Size::MinContent),
+    ("-moz-max-content", Size::MaxContent),
+    ("-moz-fit-content", Size::FitContent),
+    ("-moz-available", Size::Stretch),
+];
 
 fn not_negative(input: &str) -> Result<LengthPercentage, ParseError> {
     let value = input.parse::<LengthPercentage>()?;
@@ -183,23 +202,18 @@ impl FromStr for Size {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let input = input.trim();
-        if input.eq_ignore_ascii_case("auto") {
-            return Ok(Self::Auto);
+        let keyword = SIZE_KEYWORDS
+            .iter()
+            .find(|(name, _)| input.eq_ignore_ascii_case(name));
+        if let Some((_, size)) = keyword {
+            return Ok(*size);
         }
-        if input.eq_ignore_ascii_case("none") {
-            return Ok(Self::None);
-        }
-        if input.eq_ignore_ascii_case("min-content") {
-            return Ok(Self::MinContent);
-        }
-        if input.eq_ignore_ascii_case("max-content") {
-            return Ok(Self::MaxContent);
-        }
-        if input.len() > 13
-            && input[..12].eq_ignore_ascii_case("fit-content(")
-            && input.ends_with(')')
-        {
-            return not_negative(&input[12..input.len() - 1]).map(Self::FitContent);
+        let within = input
+            .get(..12)
+            .filter(|name| name.eq_ignore_ascii_case("fit-content("))
+            .and_then(|name| input[name.len()..].strip_suffix(')'));
+        if let Some(limit) = within {
+            return not_negative(limit).map(Self::FitContentWithin);
         }
         not_negative(input).map(Self::Value)
     }
@@ -208,45 +222,50 @@ impl FromStr for Size {
 impl fmt::Display for Size {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Auto => formatter.write_str("auto"),
-            Self::None => formatter.write_str("none"),
-            Self::MinContent => formatter.write_str("min-content"),
-            Self::MaxContent => formatter.write_str("max-content"),
-            Self::FitContent(value) => write!(formatter, "fit-content({value})"),
+            Self::FitContentWithin(value) => write!(formatter, "fit-content({value})"),
             Self::Value(value) => value.fmt(formatter),
+            keyword => {
+                let named = SIZE_KEYWORDS.iter().find(|(_, size)| size == keyword);
+                formatter.write_str(named.expect("every keyword has a name").0)
+            },
+        }
+    }
+}
+
+impl Size {
+    pub(crate) fn as_size(self) -> Result<Self, ParseError> {
+        match self {
+            Self::None => Err(ParseError::expected("a size")),
+            size => Ok(size),
+        }
+    }
+
+    pub(crate) fn as_limit(self) -> Result<Self, ParseError> {
+        match self {
+            Self::Auto => Err(ParseError::expected("a limit")),
+            limit => Ok(limit),
+        }
+    }
+
+    pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
+        let resolve = |value: LengthPercentage| value.resolve_relative(environment).not_negative();
+        match self {
+            Self::FitContentWithin(value) => Self::FitContentWithin(resolve(value)),
+            Self::Value(value) => Self::Value(resolve(value)),
+            keyword => keyword,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FlexBasis {
-    Auto,
     Content,
-    MinContent,
-    MaxContent,
-    FitContent,
-    Value(LengthPercentage),
+    Width(Size),
 }
 
 impl FlexBasis {
-    pub fn resolve_font_relative(self, em: f32, rem: f32) -> Self {
-        match self {
-            Self::Value(value) => {
-                Self::Value(value.resolve_font_relative(em, rem).not_negative())
-            },
-            keyword => keyword,
-        }
-    }
-
-    pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
-        match self {
-            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
-            keyword => keyword,
-        }
-    }
-
     pub fn computed_value(self) -> Self {
-        let Self::Value(LengthPercentage::Calc(calc)) = self else {
+        let Self::Width(Size::Value(LengthPercentage::Calc(calc))) = self else {
             return self;
         };
         if calc.px == 0.0
@@ -254,7 +273,7 @@ impl FlexBasis {
             && calc.rem == 0.0
             && calc.to_string() == format!("calc({}%)", format_number(calc.percentage * 100.0))
         {
-            return Self::Value(LengthPercentage::Percentage(calc.percentage));
+            return Self::Width(Size::Value(LengthPercentage::Percentage(calc.percentage)));
         }
         self
     }
@@ -264,41 +283,18 @@ impl FromStr for FlexBasis {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        let keyword = if input.eq_ignore_ascii_case("auto") {
-            Some(Self::Auto)
-        } else if input.eq_ignore_ascii_case("content") {
-            Some(Self::Content)
-        } else if input.eq_ignore_ascii_case("min-content") {
-            Some(Self::MinContent)
-        } else if input.eq_ignore_ascii_case("max-content") {
-            Some(Self::MaxContent)
-        } else if input.eq_ignore_ascii_case("fit-content") {
-            Some(Self::FitContent)
-        } else {
-            None
-        };
-        if let Some(keyword) = keyword {
-            return Ok(keyword);
+        if input.trim().eq_ignore_ascii_case("content") {
+            return Ok(Self::Content);
         }
-
-        let value = input.parse::<LengthPercentage>()?;
-        if value.is_negative() {
-            return Err(ParseError::expected("a non-negative flex basis"));
-        }
-        Ok(Self::Value(value))
+        input.parse::<Size>()?.as_size().map(Self::Width)
     }
 }
 
 impl fmt::Display for FlexBasis {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Auto => formatter.write_str("auto"),
             Self::Content => formatter.write_str("content"),
-            Self::MinContent => formatter.write_str("min-content"),
-            Self::MaxContent => formatter.write_str("max-content"),
-            Self::FitContent => formatter.write_str("fit-content"),
-            Self::Value(value) => value.fmt(formatter),
+            Self::Width(size) => size.fmt(formatter),
         }
     }
 }

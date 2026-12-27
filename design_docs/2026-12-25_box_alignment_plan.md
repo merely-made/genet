@@ -1,8 +1,8 @@
 # Box alignment and positioned boxes
 
-**Status (2026-12-25): in progress.** Phases 1 and 2 are on `main`: every value of CSS Box Alignment 3 is read
-and computed, and flex and grid use them. Phases 3 to 7 are open. Phase 3 waits for the inline-block and block
-layout work recorded in [Buckram remaining work](2026-12-07_buckram_remaining_plan.md) B2.
+**Status (2026-12-26): in progress.** On `main`: every value of CSS Box Alignment 3 is read and computed (phase 1),
+flex and grid use them (phase 2), and so do blocks, captions, table cells and columns (phase 6, without
+`last baseline` and the baselines of scroll containers). Phases 3, 4, 5 and 7 are open.
 
 ## Outcome
 
@@ -30,11 +30,11 @@ Reading the code found the reasons:
 
 - One `Alignment` type served six properties, so `safe`, `unsafe`, `self-start`, `last baseline`, `legacy` and
   half of the shorthands were refused.
-- `buckram::solve_positioned_box` knows no self-alignment. It centres auto margins only when space is left over.
+- `buckram::solve_positioned_box` knows no self-alignment.
 - The static position is a finished rectangle, taken from wherever the box happened to be laid out. It can't say
   "the end of this line" or "the centre of that grid area".
 - A positioned box in the middle of a line ends the line.
-- `align-content` on a block container and `justify-self` on a block do nothing.
+- `align-content` on a block container and `justify-self` on a block did nothing.
 
 ## Decisions
 
@@ -51,6 +51,8 @@ No rulings yet. The design below is a proposal that the code follows, open to re
 | Turning one into the other for a container and an item | `genet-livery/src/layout/alignment.rs` |
 | Flex axes and Taffy's vocabulary | `genet-livery/src/layout/flex_axes.rs` |
 | Grid items | `buckram/src/grid/align.rs` |
+| Blocks in their container, and a container's content | `buckram/src/block.rs`, `buckram/src/taffy_adapter/run/block_layout.rs` |
+| Contents of table cells | `buckram/src/table/cells.rs` |
 | Positioned boxes | `buckram/src/positioning.rs`, fed by `genet-livery/src/layout/positioned.rs` |
 
 Livery's types hold what the author wrote. Buckram's hold where a box goes: `SelfPosition` has only `Start`,
@@ -102,8 +104,8 @@ Each axis of the containing block is solved in the containing block's own flow:
 ### Positioned boxes as roots
 
 Normal flow records static rectangles only. Then, by the depth of their containing blocks, each positioned box is
-solved, its content is laid out at that size, and it is placed. Today every round of changed sizes lays out the
-whole document again, up to eight times.
+solved, its content is laid out at that size, and it is placed. Today the document is laid out again until no
+size changes, up to 32 times, though boxes that didn't change answer from memory.
 
 ## Phases
 
@@ -149,8 +151,25 @@ baselines that reach flex and grid with the inline-block work.
 - **2026-12-25. The Taffy fork is a crates.io dependency.** `support/patches/taffy` is outside the workspace, so an
   edit there does nothing until `genet-taffy` is published again.
 
+- **2026-12-26. Blocks.** `justify-self` other than `normal` and `stretch` makes an automatic width fit-content and
+  places the margin box in what the containing block leaves; beside a float, in the band. Auto margins win, and it
+  wins over the legacy `align` attribute. A block-level button's automatic width is fit-content without it too. The
+  parent of a block for `justify-items` is its nearest ancestor in the flat tree that has a box; a block inside an
+  inline element has none.
+- **2026-12-26. `align-content` on a block container** moves its content as one group, with its floats and the static
+  positions of its positioned boxes, and makes the container a formatting context. Columns move by the tallest one.
+  Content that is too high stays at the start unless the value says `unsafe`. The draft wants that in a scrollable
+  axis only; Chromium does it everywhere, and so does Genet. A container that is split between columns isn't
+  aligned (WPT `align-content-block-break-content-010` and `-020`, which Chromium and Firefox match that way).
+- **2026-12-26. Checked against Chromium** on 587 small pages, 130 of them kept in
+  `genet-livery/tests/pages/aligned_blocks.txt`. 516 are the same; 60 of the others use `last baseline`, which
+  Chromium doesn't know on blocks, 7 have a float after text on the same line (phase 7). In 4 a flow root with margins
+  stands beside a float, and Chromium leaves the margins out of the space it aligns in.
+
 ## Progress
 
+- 2026-12-26: phase 6 landed for blocks, captions, cells and columns, with the block layout of
+  [Buckram remaining work](2026-12-07_buckram_remaining_plan.md) B2.
 - 2026-12-25: phases 1 and 2 landed (`fcc89fff677`). 2,266.3 to 2,426.1 points over 4,404 tests of `css-align`,
   `css-flexbox` and `css-grid`. With parts of `cssom`, `css-ui` and `css-multicol` (4,788 tests) 263 tests are
   better and 23 worse. Twenty of the 23 need real `last baseline` alignment, three are grid lanes.

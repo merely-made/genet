@@ -39,6 +39,20 @@ impl FlowAxes {
         css_flow::LogicalSide::InlineEnd.to_physical(self.writing_mode, self.direction)
     }
 
+    pub const fn line_left(self) -> PhysicalSide {
+        match self.writing_mode {
+            WritingMode::HorizontalTb => PhysicalSide::Left,
+            WritingMode::VerticalRl | WritingMode::VerticalLr | WritingMode::SidewaysRl => {
+                PhysicalSide::Top
+            },
+            WritingMode::SidewaysLr => PhysicalSide::Bottom,
+        }
+    }
+
+    pub fn starts_at_line_left(self) -> bool {
+        self.line_left() == self.inline_start()
+    }
+
     pub const fn logical_size(self, physical: PhysicalSize) -> LogicalSize {
         if self.is_horizontal() {
             LogicalSize {

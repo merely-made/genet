@@ -3,11 +3,8 @@ pub struct TextShapingStats {
     pub format_requests: u64,
     pub layout_builds: u64,
     pub metric_layout_builds: u64,
-    pub line_breaks: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
-    pub unique_jobs: u64,
-    pub late_misses: u64,
     pub batches: u64,
     pub parallel_batches: u64,
     pub parallel_jobs: u64,
@@ -17,7 +14,6 @@ pub struct TextShapingStats {
     pub retained_layout_bytes: usize,
     pub collect_ns: u64,
     pub key_materialize_ns: u64,
-    pub unbroken_layout_clone_ns: u64,
     pub shape_wall_ns: u64,
     pub worker_task_ns: u64,
     pub place_ns: u64,
@@ -44,6 +40,10 @@ impl Default for TextShapingOptions {
             record_timings: false,
         }
     }
+}
+
+pub(super) fn add_elapsed(total: &mut u64, start: Option<std::time::Instant>) {
+    *total = total.saturating_add(elapsed_ns(start));
 }
 
 pub(super) fn elapsed_ns(start: Option<std::time::Instant>) -> u64 {

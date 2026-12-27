@@ -1,0 +1,65 @@
+css: html { scrollbar-width: none; font: 16px/1 a } body { margin: 8px } .d { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; background: lime } .z { width: 20px; height: 10px }
+== small letters
+.box d 394.344 294.344 11.313 11.297
+.text 394.344 294.344 11.313 11
+<div class="d" style="font-size:11.3px">X</div>
+== small letters, no top
+.box d 394.344 8 11.313 11.297
+.text 394.344 8 11.313 11
+<div class="d" style="font-size:11.3px;inset:auto 0;">X</div>
+== set size
+.box d 390 295 20 10
+.text 390 295 16 16
+<div class="d z">X</div>
+== container vertical, set size
+.box d 390 295 20 10
+.text 394 295 16 16
+<div style="writing-mode:vertical-rl"><div class="d z">X</div></div>
+== container vertical, fit
+.box d 392 268 16 64
+.text 392 268 16 16 | 392 284 16 16 | 392 300 16 16 | 392 316 16 16
+<div style="writing-mode:vertical-rl"><div class="d">XXXX</div></div>
+== container vertical, box horizontal, set size
+.box d 390 295 20 10
+.text 390 295 16 16
+<div style="writing-mode:vertical-rl"><div class="d z" style="writing-mode:horizontal-tb">X</div></div>
+== container vertical, box horizontal, fit
+.box d 368 292 64 16
+.text 368 292 64 16
+<div style="writing-mode:vertical-rl"><div class="d" style="writing-mode:horizontal-tb">XXXX</div></div>
+== html vertical, container horizontal, set size
+.css html { writing-mode: vertical-rl }
+.box d 390 295 20 10
+.text 390 295 16 16
+<div style="writing-mode:horizontal-tb"><div class="d z">X</div></div>
+== html vertical, container horizontal, box vertical, set size
+.css html { writing-mode: vertical-rl }
+.box d 390 295 20 10
+.text 394 295 16 16
+<div style="writing-mode:horizontal-tb"><div class="d z" style="writing-mode:vertical-rl">X</div></div>
+== html vertical, set size
+.css html { writing-mode: vertical-rl }
+.box d 390 295 20 10
+.text 394 295 16 16
+<div class="d z">X</div>
+== html vertical, box horizontal, set size
+.css html { writing-mode: vertical-rl }
+.box d 390 295 20 10
+.text 390 295 16 16
+<div class="d z" style="writing-mode:horizontal-tb">X</div>
+== container vertical, width only
+.box d 390 292 20 16
+.text 394 292 16 16
+<div style="writing-mode:vertical-rl"><div class="d" style="width:20px">X</div></div>
+== container vertical, height only
+.box d 392 290 16 20
+.text 392 290 16 16 | 392 306 16 16
+<div style="writing-mode:vertical-rl"><div class="d" style="height:20px">XX</div></div>
+== container vertical, no insets, set size
+.box d -12 8 20 10
+.text -8 8 16 16
+<div style="writing-mode:vertical-rl"><div class="d z" style="inset:auto">X</div></div>
+== container vertical, set size, absolute in relative
+.box d 98 53 20 10
+.text 102 53 16 16
+<div style="position:relative;width:200px;height:100px"><div style="writing-mode:vertical-rl"><div class="d z" style="position:absolute">X</div></div></div>

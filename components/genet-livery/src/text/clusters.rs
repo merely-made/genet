@@ -16,12 +16,7 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
         self.text_clusters.iter().map(|cluster| TextCluster {
             node: cluster.source,
             range: cluster.range.clone(),
-            rect: TextRect {
-                x: cluster.fragment.x,
-                y: cluster.fragment.y,
-                width: cluster.fragment.width,
-                height: cluster.fragment.height,
-            },
+            rect: cluster.area.into(),
             rtl: cluster.rtl,
         })
     }

@@ -1,0 +1,175 @@
+css: * { box-sizing: content-box } body { margin: 0; width: 200px; font: 10px/1 a } .x { float: left; clear: both } .m { width: min-content } .M { width: max-content } .o { overflow: hidden }
+== min trailing
+.box a 0 0 30 20
+.box b 0 20 200 10
+.text 0 0 30 10 | 0 10 20 10
+.text 0 20 10 10
+<div class="m a">xxx xx</div><div class="b">y</div>
+== min trailing inline element
+.box a 0 0 30 20
+.text 0 0 30 10
+.text 0 10 20 10
+<div class="m a">xxx <b>xx</b> </div>
+== min indent
+.box a 0 0 45 20
+.text 15 0 30 10 | 0 10 20 10
+<div class="m a" style="text-indent: 15px">xxx xx</div>
+== min indent short first
+.box a 0 0 40 30
+.text 15 0 10 10 | 0 10 40 10 | 0 20 20 10
+<div class="m a" style="text-indent: 15px">x xxxx xx</div>
+== min negative indent
+.box a 0 0 25 20
+.text -15 0 40 10 | 0 10 20 10
+<div class="m a" style="text-indent: -15px">xxxx xx</div>
+== min negative indent long
+.box a 0 0 30 20
+.text -15 0 40 10 | 0 10 30 10
+<div class="m a" style="text-indent: -15px">xxxx xxx</div>
+== min hanging indent
+.differs a hanging indent counts in min-content, Chromium leaves it out
+.box a 0 0 40 30
+.text 0 0 40 10 | 15 10 30 10 | 15 20 10 10
+<div class="m a" style="text-indent: 15px hanging">xxxx xxx x</div>
+== min each-line indent
+.box a 0 0 55 40
+.text 15 0 40 10 | 0 10 30 10
+.text 15 20 30 10 | 0 30 10 10
+<div class="m a" style="text-indent: 15px each-line">xxxx xxx<br>xxx x</div>
+== max indent
+.box a 0 0 75 20
+.text 15 0 30 10 | 55 0 20 10
+.text 0 10 40 10
+<div class="M a" style="text-indent: 15px">xxx xx<br>xxxx</div>
+== max negative indent
+.box a 0 0 45 20
+.text -15 0 30 10 | 25 0 20 10
+.text 0 10 40 10
+<div class="M a" style="text-indent: -15px">xxx xx<br>xxxx</div>
+== max trailing
+.box a 0 0 60 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="x a">xxx xx </div>
+== pre trailing max
+.box a 0 0 80 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="x a" style="white-space: pre">xxx xx  </div>
+== pre trailing min
+.box a 0 0 80 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="m a" style="white-space: pre">xxx xx  </div>
+== pre-wrap trailing max
+.box a 0 0 80 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="x a" style="white-space: pre-wrap">xxx xx  </div>
+== pre-wrap trailing min
+.box a 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="m a" style="white-space: pre-wrap">xxx  xx  </div>
+== pre-wrap trailing then break max
+.box a 0 0 80 20
+.text 0 0 30 10 | 40 0 20 10
+.text 0 10 10 10
+<div class="x a" style="white-space: pre-wrap">xxx xx  <br>x</div>
+== pre-wrap trailing then newline max
+.box a 0 0 80 20
+.text 0 0 30 10 | 40 0 20 10 | 0 10 10 10
+<div class="x a" style="white-space: pre-wrap">xxx xx  
+x</div>
+== pre-wrap trailing then newline min
+.box a 0 0 30 30
+.text 0 0 30 10 | 0 10 20 10 | 0 20 10 10
+<div class="m a" style="white-space: pre-wrap">xxx xx  
+x</div>
+== pre-line trailing max
+.box a 0 0 60 20
+.text 0 0 30 10 | 40 0 20 10 | 0 10 10 10
+<div class="x a" style="white-space: pre-line">xxx xx  
+x</div>
+== pre-line trailing min
+.box a 0 0 30 30
+.text 0 0 30 10 | 0 10 20 10 | 0 20 10 10
+<div class="m a" style="white-space: pre-line">xxx xx  
+x</div>
+== break-spaces trailing max
+.box a 0 0 80 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="x a" style="white-space: break-spaces">xxx xx  </div>
+== break-spaces trailing min
+.box a 0 0 40 30
+.text 0 0 30 10 | 10 10 20 10
+<div class="m a" style="white-space: break-spaces">xxx  xx  </div>
+== nowrap trailing
+.box a 0 0 60 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="m a" style="white-space: nowrap">xxx xx </div>
+== only space pre-wrap
+.box a 0 0 30 10
+<div class="x a" style="white-space: pre-wrap">   </div>
+== letter spacing max
+.box a 0 0 72 10
+.text 0 0 36 10 | 48 0 24 10
+<div class="x a" style="letter-spacing: 2px">xxx xx</div>
+== letter spacing min
+.box a 0 0 36 20
+.text 0 0 36 10 | 0 10 24 10
+<div class="m a" style="letter-spacing: 2px">xxx xx</div>
+== word spacing max
+.box a 0 0 90 10
+.text 0 0 30 10 | 45 0 20 10 | 80 0 10 10
+<div class="x a" style="word-spacing: 5px">xxx xx x</div>
+== space then inline block min
+.box a 0 0 30 30
+.text 0 0 30 10
+.text 0 20 20 10
+<div class="m a">xxx <i style="display: inline-block; width: 20px; height: 5px"></i> xx</div>
+== inline block then space max
+.box a 0 0 60 10
+.text 0 0 30 10
+<div class="x a">xxx <i style="display: inline-block; width: 20px; height: 5px"></i> </div>
+== padding at the end min
+.box a 0 0 30 30
+.text 0 0 30 10
+.text 4 10 20 10
+.text 0 20 10 10
+<div class="m a">xxx <b style="padding: 0 4px">xx </b> x</div>
+== padding at the end max
+.box a 0 0 28 10
+.text 4 0 20 10
+<div class="x a"><b style="padding: 0 4px">xx </b> </div>
+== tab pre max
+.box a 0 0 80 10
+.text 0 0 10 10 | 40 0 10 10
+<div class="x a" style="white-space: pre; tab-size: 4">x	x	</div>
+== nbsp trailing min
+.box a 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="m a">xxx xx&nbsp;</div>
+== nbsp trailing max
+.box a 0 0 70 10
+.text 0 0 30 10 | 40 0 20 10
+<div class="x a">xxx xx&nbsp;</div>
+== overflow-wrap anywhere min
+.box a 0 0 10 50
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10
+<div class="m a" style="overflow-wrap: anywhere">xxx xx</div>
+== overflow-wrap break-word min
+.box a 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="m a" style="overflow-wrap: break-word">xxx xx</div>
+== word-break break-all min
+.box a 0 0 10 50
+.text 0 0 10 10 | 0 10 10 10 | 0 20 10 10 | 0 30 10 10 | 0 40 10 10
+<div class="m a" style="word-break: break-all">xxx xx</div>
+== word-break keep-all min
+.box a 0 0 30 20
+.text 0 0 30 10 | 0 10 20 10
+<div class="m a" style="word-break: keep-all">xxx xx</div>
+== rtl min
+.box a 0 0 30 20
+.text 0 0 30 10 | 10 10 20 10
+<div class="m a" dir="rtl">xxx xx</div>
+== rtl indent min
+.box a 0 0 45 20
+.text 0 0 30 10 | 25 10 20 10
+<div class="m a" dir="rtl" style="text-indent: 15px">xxx xx</div>

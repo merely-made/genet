@@ -1,4 +1,6 @@
-use crate::{BlockSizeValue, IntrinsicSizes, block::within_layout};
+use css_flow::LogicalAxis;
+
+use crate::{BlockSizeValue, IntrinsicSizes, PerAxis, block::within_layout};
 
 use super::{Column, TableStyles};
 use crate::table::styles::percentage;
@@ -53,13 +55,17 @@ impl<'a> TableWidth<'a> {
     }
 
     pub(super) fn used(&self, containing: Option<f32>) -> f32 {
-        let size = self.preferred(containing).unwrap_or_else(|| {
-            containing.map_or(self.widest, |containing| {
-                let margins = self.styles.inline_margins.resolve(containing);
-                self.fitting.min(containing - margins)
-            })
-        });
+        let size = self
+            .preferred(containing)
+            .unwrap_or_else(|| self.fit(containing));
         self.limited(size, containing)
+    }
+
+    fn fit(&self, containing: Option<f32>) -> f32 {
+        containing.map_or(self.widest, |containing| {
+            let margins = self.styles.outside(LogicalAxis::Inline, containing);
+            self.fitting.min(containing - margins)
+        })
     }
 
     fn limited(&self, size: f32, containing: Option<f32>) -> f32 {
@@ -84,18 +90,20 @@ impl<'a> TableWidth<'a> {
             BlockSizeValue::Auto | BlockSizeValue::None => None,
             BlockSizeValue::MinContent => Some(self.narrowest),
             BlockSizeValue::MaxContent => Some(self.fitting),
-            BlockSizeValue::FitContent(limit) => {
+            BlockSizeValue::FitContent => Some(self.fit(containing).max(self.narrowest)),
+            BlockSizeValue::FitContentWithin(limit) => {
                 Some(containing.map_or(self.widest, |containing| {
                     self.fitting
                         .min(limit.resolve(containing))
                         .max(self.narrowest)
                 }))
             },
-            BlockSizeValue::Length(_) => self
-                .styles
-                .table
-                .inline
-                .border_box(value, containing, self.edges),
+            BlockSizeValue::Length(_) | BlockSizeValue::Stretch => self.styles.border_box(
+                LogicalAxis::Inline,
+                value,
+                PerAxis::new(containing, None),
+                self.edges,
+            ),
         }
     }
 }

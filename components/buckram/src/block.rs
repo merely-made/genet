@@ -1,48 +1,17 @@
 use crate::{
-    FlowAxes, IntrinsicSizes, LogicalOffset, LogicalRect, PhysicalRect, PhysicalSide,
-    PhysicalSides, PhysicalSize, WritingMode,
+    ContentAlignment, FlowAxes, LogicalOffset, LogicalRect, PhysicalRect, PhysicalSides,
+    PhysicalSize, SelfAlignment, SelfPosition,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FlowLength {
-    pub px: f32,
-    pub percentage: f32,
-}
+mod block_start;
+mod float_avoidance;
+mod length;
 
-impl FlowLength {
-    pub const ZERO: Self = Self {
-        px: 0.0,
-        percentage: 0.0,
-    };
-
-    pub const fn px(px: f32) -> Self {
-        Self {
-            px,
-            percentage: 0.0,
-        }
-    }
-
-    pub const fn percent(percentage: f32) -> Self {
-        Self {
-            px: 0.0,
-            percentage,
-        }
-    }
-
-    pub fn resolve(self, containing_inline_size: f32) -> f32 {
-        within_layout(self.px + self.percentage * containing_inline_size)
-    }
-}
-
-const LARGEST_LENGTH: f32 = (1 << 25) as f32;
-
-pub(crate) fn within_layout(length: f32) -> f32 {
-    if length.is_nan() {
-        0.0
-    } else {
-        length.clamp(-LARGEST_LENGTH, LARGEST_LENGTH)
-    }
-}
+use block_start::AssumedStart;
+pub(crate) use block_start::SharingChild;
+pub(crate) use float_avoidance::FloatAvoidingPlacement;
+pub use length::FlowLength;
+pub(crate) use length::within_layout;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FlowLengthAuto {
@@ -64,8 +33,9 @@ impl FlowLengthAuto {
     pub fn resolve_block(self, containing_block_size: Option<f32>) -> Option<f32> {
         match self {
             Self::Auto => None,
-            Self::Value(value) if value.percentage == 0.0 => Some(value.px),
-            Self::Value(value) => containing_block_size.map(|basis| value.resolve(basis)),
+            Self::Value(value) => value
+                .definite_px()
+                .or_else(|| containing_block_size.map(|basis| value.resolve(basis))),
         }
     }
 }
@@ -78,22 +48,24 @@ pub enum BlockSizeValue {
     Length(FlowLength),
     MinContent,
     MaxContent,
-    FitContent(FlowLength),
+    FitContent,
+    FitContentWithin(FlowLength),
+    Stretch,
 }
 
 impl BlockSizeValue {
     pub fn resolve_definite(self, containing_size: Option<f32>) -> Option<f32> {
         match (self, containing_size) {
             (Self::Length(value), Some(containing_size)) => Some(value.resolve(containing_size)),
-            (Self::Length(value), None) if value.percentage == 0.0 => Some(value.px),
+            (Self::Length(value), None) => value.definite_px(),
             _ => None,
         }
     }
 
-    fn requires_intrinsic_query(self) -> bool {
+    pub fn is_keyword(self) -> bool {
         matches!(
             self,
-            Self::MinContent | Self::MaxContent | Self::FitContent(_)
+            Self::MinContent | Self::MaxContent | Self::FitContent | Self::FitContentWithin(_)
         )
     }
 }
@@ -107,6 +79,12 @@ pub struct BlockDimensions<T> {
 impl<T> BlockDimensions<T> {
     pub const fn new(width: T, height: T) -> Self {
         Self { width, height }
+    }
+}
+
+impl<T: Copy> BlockDimensions<T> {
+    pub fn along(&self, horizontal: bool) -> T {
+        if horizontal { self.width } else { self.height }
     }
 }
 
@@ -193,13 +171,18 @@ pub struct BlockStyle {
     pub corner_radii: BlockCornerRadii,
     pub clear: ClearSide,
     pub establishes_bfc: bool,
+    pub monolithic: bool,
     pub shrink_to_fit: bool,
     pub replaced: bool,
-    pub aspect_ratio: Option<f32>,
+    pub aspect_ratio: Option<crate::BoxRatio>,
     pub size_containment: BlockDimensions<bool>,
+    pub hides_baselines: bool,
     pub has_nonlinear_lengths: bool,
     pub overconstrained_inline_alignment: Option<OverconstrainedInlineAlignment>,
+    pub justify_self: SelfAlignment,
+    pub align_content: ContentAlignment,
     pub is_root_element: bool,
+    pub anonymous: bool,
 }
 
 impl Default for BlockStyle {
@@ -222,13 +205,18 @@ impl Default for BlockStyle {
             corner_radii: BlockCornerRadii::default(),
             clear: ClearSide::None,
             establishes_bfc: false,
+            monolithic: false,
             shrink_to_fit: false,
             replaced: false,
             aspect_ratio: None,
             size_containment: BlockDimensions::new(false, false),
+            hides_baselines: false,
             has_nonlinear_lengths: false,
             overconstrained_inline_alignment: None,
+            justify_self: SelfAlignment::default(),
+            align_content: ContentAlignment::default(),
             is_root_element: false,
+            anonymous: false,
         }
     }
 }
@@ -238,6 +226,7 @@ impl BlockStyle {
         Self {
             flow,
             containing_flow,
+            anonymous: true,
             ..Self::default()
         }
     }
@@ -249,50 +238,22 @@ impl BlockStyle {
         )
     }
 
-    pub fn deferral(self) -> Option<BlockDeferral> {
-        if matches!(
-            self.position,
-            BlockPosition::Absolute | BlockPosition::Fixed | BlockPosition::Sticky
-        ) {
-            return Some(BlockDeferral::Positioning);
+    pub fn stretches(self, horizontal: bool) -> bool {
+        [self.size, self.min_size, self.max_size]
+            .iter()
+            .any(|size| size.along(horizontal) == BlockSizeValue::Stretch)
+    }
+
+    pub(crate) fn is_limited_by_content(self, horizontal: bool) -> bool {
+        let along = |sizes: BlockDimensions<BlockSizeValue>| sizes.along(horizontal);
+        let is_set = |size| matches!(size, BlockSizeValue::Length(_) | BlockSizeValue::Stretch);
+        let (least, most) = (along(self.min_size), along(self.max_size));
+        let follows_ratio = self.aspect_ratio.is_some() && !self.replaced;
+        let is_free = !is_set(along(self.size)) && !follows_ratio;
+        if is_free {
+            return is_set(most) && least.is_keyword();
         }
-        if self.shrink_to_fit {
-            return Some(BlockDeferral::ShrinkToFit);
-        }
-        if self.float != FloatSide::None
-            && !matches!(
-                logical_dimension(self.containing_flow, self.size).inline,
-                BlockSizeValue::Length(_)
-            )
-        {
-            return Some(BlockDeferral::FloatShrinkToFit);
-        }
-        if self.replaced {
-            return Some(BlockDeferral::Replaced);
-        }
-        if self.aspect_ratio.is_some() {
-            return Some(BlockDeferral::AspectRatio);
-        }
-        if self.size_containment.width || self.size_containment.height {
-            return Some(BlockDeferral::SizeContainment);
-        }
-        if self.has_nonlinear_lengths {
-            return Some(BlockDeferral::NonlinearLength);
-        }
-        if [
-            self.size.width,
-            self.size.height,
-            self.min_size.width,
-            self.min_size.height,
-            self.max_size.width,
-            self.max_size.height,
-        ]
-        .into_iter()
-        .any(BlockSizeValue::requires_intrinsic_query)
-        {
-            return Some(BlockDeferral::IntrinsicSize);
-        }
-        None
+        least.is_keyword() || most.is_keyword()
     }
 
     pub fn resolved_padding(self, containing_inline_size: f32) -> PhysicalSides<f32> {
@@ -414,24 +375,6 @@ impl BlockStyle {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BlockDeferral {
-    Positioning,
-    ShrinkToFit,
-    FloatShrinkToFit,
-    FloatLineExclusion,
-    FloatFormattingContextAvoidance,
-    NestedFloatState,
-    IntrinsicSize,
-    IndependentFormattingContext,
-    Replaced,
-    AspectRatio,
-    SizeContainment,
-    NonlinearLength,
-    IndefiniteInlineSize,
-    BackendSizingMode,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CollapsedMargin {
     positive: f32,
@@ -534,181 +477,53 @@ pub struct UsedInlineSize {
     pub margin_end: f32,
 }
 
-pub fn solve_in_flow_inline_size(style: BlockStyle, containing_inline_size: f32) -> UsedInlineSize {
-    solve_in_flow_inline_size_for_available(style, containing_inline_size, containing_inline_size)
+impl BlockStyle {
+    fn shares(self, free: f32) -> (f32, f32) {
+        if !matches!(
+            self.justify_self.position,
+            SelfPosition::Auto | SelfPosition::Normal
+        ) {
+            let before = self.justify_self.space_before(free);
+            return (before, free - before);
+        }
+        let alignment = self.overconstrained_inline_alignment;
+        let Some(alignment) = alignment.filter(|_| free > 0.0) else {
+            return (0.0, free);
+        };
+        match (alignment, self.containing_flow.starts_at_line_left()) {
+            (OverconstrainedInlineAlignment::Center, _) => (free / 2.0, free / 2.0),
+            (OverconstrainedInlineAlignment::LineLeft, true)
+            | (OverconstrainedInlineAlignment::LineRight, false) => (0.0, free),
+            (OverconstrainedInlineAlignment::LineLeft, false)
+            | (OverconstrainedInlineAlignment::LineRight, true) => (free, 0.0),
+        }
+    }
 }
 
-pub fn solve_in_flow_inline_size_for_available(
-    style: BlockStyle,
-    containing_inline_size: f32,
-    available_inline_size: f32,
-) -> UsedInlineSize {
-    solve_in_flow_inline_size_inner(style, containing_inline_size, available_inline_size, None)
-}
-
-pub(crate) fn solve_in_flow_inline_size_for_border_box(
+pub(crate) fn solve_inline_margins(
     style: BlockStyle,
     containing_inline_size: f32,
     border_box: f32,
 ) -> UsedInlineSize {
-    solve_in_flow_inline_size_inner(
-        style,
-        containing_inline_size,
-        containing_inline_size,
-        Some(border_box),
-    )
-}
-
-fn solve_in_flow_inline_size_inner(
-    style: BlockStyle,
-    containing_inline_size: f32,
-    available_inline_size: f32,
-    algorithm_border_box: Option<f32>,
-) -> UsedInlineSize {
     let margins = style.logical_margin(containing_inline_size);
-    let padding_border = style.logical_padding_border(containing_inline_size);
-    let padding_border_sum = padding_border.inline_start + padding_border.inline_end;
-    let preferred = algorithm_border_box.or_else(|| {
-        logical_dimension(style.containing_flow, style.size)
-            .inline
-            .resolve_definite(Some(containing_inline_size))
-            .map(|size| border_box_size(style.box_sizing, size, padding_border_sum))
-    });
-    let minimum = logical_dimension(style.containing_flow, style.min_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map_or(padding_border_sum, |size| {
-            border_box_size(style.box_sizing, size, padding_border_sum)
-        });
-    let maximum = logical_dimension(style.containing_flow, style.max_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map(|size| border_box_size(style.box_sizing, size, padding_border_sum));
-
     let start = margins.inline_start.unwrap_or(0.0);
     let end = margins.inline_end.unwrap_or(0.0);
-    let mut border_box = preferred
-        .unwrap_or_else(|| (available_inline_size - start - end).max(padding_border_sum))
-        .max(minimum);
-    if let Some(maximum) = maximum {
-        border_box = border_box.min(maximum.max(padding_border_sum));
-    }
-
-    let remaining = available_inline_size - border_box - start - end;
-    let (mut margin_start, mut margin_end) =
-        match (margins.inline_start.is_none(), margins.inline_end.is_none()) {
-            (true, true) if remaining >= 0.0 => (remaining / 2.0, remaining / 2.0),
-            (true, true) => (0.0, remaining),
-            (true, false) if remaining >= 0.0 => (remaining, end),
-            (true, false) => (0.0, end + remaining),
-            (false, true) => (start, remaining),
-            (false, false) => (start, end + remaining),
-        };
-
-    if preferred.is_some()
-        && margins.inline_start.is_some()
-        && margins.inline_end.is_some()
-        && remaining > 0.0
-        && let Some(alignment) = style.overconstrained_inline_alignment
-    {
-        let line_left = match style.flow.writing_mode {
-            WritingMode::HorizontalTb => PhysicalSide::Left,
-            WritingMode::VerticalRl | WritingMode::SidewaysRl => PhysicalSide::Top,
-            WritingMode::VerticalLr | WritingMode::SidewaysLr => PhysicalSide::Bottom,
-        };
-        let line_left_is_inline_start = line_left == style.containing_flow.inline_start();
-        (margin_start, margin_end) = match (alignment, line_left_is_inline_start) {
-            (OverconstrainedInlineAlignment::Center, _) => {
-                (start + remaining / 2.0, end + remaining / 2.0)
-            },
-            (OverconstrainedInlineAlignment::LineLeft, true)
-            | (OverconstrainedInlineAlignment::LineRight, false) => (start, end + remaining),
-            (OverconstrainedInlineAlignment::LineLeft, false)
-            | (OverconstrainedInlineAlignment::LineRight, true) => (start + remaining, end),
-        };
-    }
-
+    let remaining = containing_inline_size - border_box - start - end;
+    let (margin_start, margin_end) = match (margins.inline_start, margins.inline_end) {
+        (None, None) if remaining >= 0.0 => (remaining / 2.0, remaining / 2.0),
+        (None, None) => (0.0, remaining),
+        (None, Some(_)) if remaining >= 0.0 => (remaining, end),
+        (None, Some(_)) => (0.0, end + remaining),
+        (Some(_), None) => (start, remaining),
+        (Some(_), Some(_)) => {
+            let (before, after) = style.shares(remaining);
+            (start + before, end + after)
+        },
+    };
     UsedInlineSize {
         margin_start,
         border_box,
         margin_end,
-    }
-}
-
-pub fn solve_float_inline_size(style: BlockStyle, containing_inline_size: f32) -> UsedInlineSize {
-    let margins = style.logical_margin(containing_inline_size);
-    let padding_border = style.logical_padding_border(containing_inline_size);
-    let padding_border_sum = padding_border.inline_start + padding_border.inline_end;
-    let preferred = logical_dimension(style.containing_flow, style.size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map(|size| border_box_size(style.box_sizing, size, padding_border_sum))
-        .unwrap_or(padding_border_sum);
-    let minimum = logical_dimension(style.containing_flow, style.min_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map_or(padding_border_sum, |size| {
-            border_box_size(style.box_sizing, size, padding_border_sum)
-        });
-    let maximum = logical_dimension(style.containing_flow, style.max_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map(|size| border_box_size(style.box_sizing, size, padding_border_sum));
-    let border_box = maximum.map_or(preferred.max(minimum), |maximum| {
-        preferred.max(minimum).min(maximum.max(padding_border_sum))
-    });
-
-    UsedInlineSize {
-        margin_start: margins.inline_start.unwrap_or(0.0),
-        border_box,
-        margin_end: margins.inline_end.unwrap_or(0.0),
-    }
-}
-
-pub fn solve_shrink_to_fit_inline_size(
-    style: BlockStyle,
-    containing_inline_size: f32,
-    intrinsic: IntrinsicSizes,
-) -> UsedInlineSize {
-    debug_assert!(style.shrink_to_fit);
-    let margins = style.logical_margin(containing_inline_size);
-    let padding_border = style.logical_padding_border(containing_inline_size);
-    let padding_border_sum = padding_border.inline_start + padding_border.inline_end;
-    let margin_start = margins.inline_start.unwrap_or(0.0);
-    let margin_end = margins.inline_end.unwrap_or(0.0);
-    let available_content =
-        (containing_inline_size - margin_start - margin_end - padding_border_sum).max(0.0);
-    let shrink_to_fit = intrinsic
-        .min_content
-        .max(available_content)
-        .min(intrinsic.max_content);
-    let minimum = logical_dimension(style.containing_flow, style.min_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map_or(padding_border_sum, |size| {
-            border_box_size(style.box_sizing, size, padding_border_sum)
-        });
-    let maximum = logical_dimension(style.containing_flow, style.max_size)
-        .inline
-        .resolve_definite(Some(containing_inline_size))
-        .map(|size| border_box_size(style.box_sizing, size, padding_border_sum));
-    let tentative = shrink_to_fit + padding_border_sum;
-    let maximum_constrained = maximum.map_or(tentative, |maximum| {
-        tentative.min(maximum.max(padding_border_sum))
-    });
-    let border_box = maximum_constrained.max(minimum);
-
-    UsedInlineSize {
-        margin_start,
-        border_box,
-        margin_end,
-    }
-}
-
-fn border_box_size(sizing: BlockBoxSizing, specified: f32, padding_border: f32) -> f32 {
-    match sizing {
-        BlockBoxSizing::ContentBox => specified.max(0.0) + padding_border,
-        BlockBoxSizing::BorderBox => specified.max(padding_border),
     }
 }
 
@@ -750,13 +565,6 @@ pub struct BlockPlacement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FloatAvoidingPlacement {
-    pub block_start: f32,
-    pub inline_start: f32,
-    pub inline_size: UsedInlineSize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloatAvailableSpace {
     pub inline_start: f32,
     pub inline_size: f32,
@@ -768,6 +576,7 @@ struct FloatExclusion {
     at_inline_start: bool,
     margin_box: FloatMarginBox,
     line_area: FloatLineArea,
+    moves_with_start: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1000,8 +809,12 @@ impl FloatExclusion {
         self.margin_box.block.is_valid_exclusion()
     }
 
+    fn takes_inline_space(self) -> bool {
+        self.is_valid_exclusion() && self.margin_box.inline_size > 0.0
+    }
+
     fn margin_box_overlaps_block(self, block_start: f32, block_size: f32) -> bool {
-        self.is_valid_exclusion()
+        self.takes_inline_space()
             && spans_overlap(
                 self.block_start(),
                 self.margin_box.block.used_size,
@@ -1011,20 +824,23 @@ impl FloatExclusion {
     }
 
     fn line_area_overlaps_block(self, block_start: f32, block_size: f32) -> bool {
-        self.is_valid_exclusion() && self.line_area.overlaps_block(block_start, block_size)
+        self.takes_inline_space() && self.line_area.overlaps_block(block_start, block_size)
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FloatContextState {
     exclusions: Vec<FloatExclusion>,
+    assumed_start: Option<AssumedStart>,
 }
 
 impl FloatContextState {
-    pub(crate) fn has_side(&self, side: FloatSide) -> bool {
-        self.exclusions.iter().any(|exclusion| {
-            exclusion.side == side && exclusion.is_valid_exclusion() && exclusion.block_end() > 0.0
-        })
+    fn translate(&mut self, inline_offset: f32, block_offset: f32) {
+        for exclusion in &mut self.exclusions {
+            exclusion.margin_box.inline_start += inline_offset;
+            exclusion.margin_box.block.start += block_offset;
+            exclusion.line_area.translate(inline_offset, block_offset);
+        }
     }
 
     fn mirror_inline(&mut self, containing_inline_size: f32) {
@@ -1058,18 +874,16 @@ impl FloatLineConstraints {
         )
     }
 
-    pub fn horizontal_physical_space(
+    pub fn line_left_space(
         &self,
         line_block_start: f32,
         line_block_size: f32,
     ) -> FloatAvailableSpace {
         let logical = self.available_space(line_block_start, line_block_size);
-        let inline_start = match self.flow.inline_start() {
-            crate::PhysicalSide::Left => logical.inline_start,
-            crate::PhysicalSide::Right => {
-                self.containing_inline_size - logical.inline_start - logical.inline_size
-            },
-            crate::PhysicalSide::Top | crate::PhysicalSide::Bottom => logical.inline_start,
+        let inline_start = if self.flow.starts_at_line_left() {
+            logical.inline_start
+        } else {
+            self.containing_inline_size - logical.inline_start - logical.inline_size
         };
         FloatAvailableSpace {
             inline_start: inline_start.max(0.0),
@@ -1168,6 +982,7 @@ pub struct BlockFormattingContext {
     inherited_float_count: usize,
     latest_float_block_start: f32,
     active_margin_has_clearance: bool,
+    assumed_start: Option<AssumedStart>,
 }
 
 impl BlockFormattingContext {
@@ -1197,7 +1012,7 @@ impl BlockFormattingContext {
             .iter()
             .filter(|exclusion| exclusion.is_valid_exclusion())
             .map(|exclusion| exclusion.block_start())
-            .fold(0.0, f32::max);
+            .fold(f32::NEG_INFINITY, f32::max);
         Self {
             containing_block,
             block_cursor: 0.0,
@@ -1211,42 +1026,18 @@ impl BlockFormattingContext {
             inherited_float_count,
             latest_float_block_start,
             active_margin_has_clearance: false,
+            assumed_start: float_state.assumed_start,
         }
-    }
-
-    pub(crate) fn float_state_for_descendant(
-        &self,
-        inline_offset: f32,
-        block_offset: f32,
-        descendant_flow: FlowAxes,
-        descendant_inline_size: f32,
-    ) -> FloatContextState {
-        let mut state = FloatContextState {
-            exclusions: self
-                .float_exclusions
-                .iter()
-                .cloned()
-                .map(|mut exclusion| {
-                    exclusion.margin_box.inline_start -= inline_offset;
-                    exclusion.margin_box.block.start -= block_offset;
-                    exclusion.line_area.translate(-inline_offset, -block_offset);
-                    exclusion
-                })
-                .collect(),
-        };
-        if self.containing_block.flow.inline_start() != descendant_flow.inline_start() {
-            state.mirror_inline(descendant_inline_size);
-        }
-        state
     }
 
     pub(crate) fn exported_float_state(&self) -> FloatContextState {
         FloatContextState {
             exclusions: self.float_exclusions[self.inherited_float_count..].to_vec(),
+            assumed_start: None,
         }
     }
 
-    pub(crate) fn import_descendant_float_state(
+    fn import_descendant_float_state(
         &mut self,
         mut state: FloatContextState,
         inline_offset: f32,
@@ -1257,10 +1048,8 @@ impl BlockFormattingContext {
         if self.containing_block.flow.inline_start() != descendant_flow.inline_start() {
             state.mirror_inline(descendant_inline_size);
         }
-        for mut exclusion in state.exclusions {
-            exclusion.margin_box.inline_start += inline_offset;
-            exclusion.margin_box.block.start += block_offset;
-            exclusion.line_area.translate(inline_offset, block_offset);
+        state.translate(inline_offset, block_offset);
+        for exclusion in state.exclusions {
             if exclusion.is_valid_exclusion() {
                 self.latest_float_block_start =
                     self.latest_float_block_start.max(exclusion.block_start());
@@ -1287,9 +1076,7 @@ impl BlockFormattingContext {
         let border_size = self.containing_block.flow.logical_size(border_box_size);
         let outer_inline_size = margin_inline_start + border_size.inline + margin_inline_end;
         let outer_block_size = margin_block_start + border_size.block + margin_block_end;
-        let hypothetical_block_start =
-            self.block_cursor + self.active_margin.resolve() + margin_block_start;
-        let mut margin_box_block_start = hypothetical_block_start - margin_block_start;
+        let mut margin_box_block_start = self.next_block_start();
         if let Some(clear_block_end) = self.clearance_block_end(style.clear) {
             margin_box_block_start = margin_box_block_start.max(clear_block_end);
         }
@@ -1298,7 +1085,7 @@ impl BlockFormattingContext {
 
         let margin_box_inline_start = loop {
             let available = self.available_inline_space(margin_box_block_start, outer_block_size);
-            if outer_inline_size <= available.inline_size
+            if outer_inline_size <= available.inline_size + 0.01
                 || !self.float_exclusions_overlap(margin_box_block_start, outer_block_size)
             {
                 break if at_inline_start {
@@ -1338,6 +1125,7 @@ impl BlockFormattingContext {
             at_inline_start,
             margin_box,
             line_area,
+            moves_with_start: self.is_at_open_start(),
         });
         if margin_box.block.is_valid_exclusion() {
             self.latest_float_block_start =
@@ -1356,94 +1144,12 @@ impl BlockFormattingContext {
     }
 
     pub fn available_inline_space(&self, block_start: f32, block_size: f32) -> FloatAvailableSpace {
-        let containing_inline = self
-            .containing_block
-            .flow
-            .logical_size(self.containing_block.content_box)
-            .inline;
         available_margin_box_space_for(
-            containing_inline,
+            self.inline_size(),
             &self.float_exclusions,
             block_start,
             block_size,
         )
-    }
-
-    pub fn float_avoiding_placement(
-        &self,
-        style: BlockStyle,
-        margin_state: BlockMarginState,
-        border_box_block_size: f32,
-    ) -> FloatAvoidingPlacement {
-        debug_assert!(style.establishes_bfc);
-        debug_assert_eq!(style.float, FloatSide::None);
-        let containing_inline = self
-            .containing_block
-            .flow
-            .logical_size(self.containing_block.content_box)
-            .inline;
-        let mut block_start = self.hypothetical_in_flow_block_start(style, margin_state);
-
-        loop {
-            if !self.float_exclusions_overlap(block_start, border_box_block_size) {
-                let inline_size = solve_in_flow_inline_size(style, containing_inline);
-                return FloatAvoidingPlacement {
-                    block_start,
-                    inline_start: inline_size.margin_start,
-                    inline_size,
-                };
-            }
-
-            let available = self.available_inline_space(block_start, border_box_block_size);
-            let inline_size = solve_in_flow_inline_size_for_available(
-                style,
-                containing_inline,
-                available.inline_size,
-            );
-            let inline_start = available.inline_start + inline_size.margin_start;
-            let available_end = available.inline_start + available.inline_size;
-            let border_end = inline_start + inline_size.border_box;
-            if inline_start + 0.01 >= available.inline_start && border_end <= available_end + 0.01 {
-                return FloatAvoidingPlacement {
-                    block_start,
-                    inline_start,
-                    inline_size,
-                };
-            }
-
-            let authored_negative_inline_end = style
-                .logical_margin(containing_inline)
-                .inline_end
-                .unwrap_or(0.0)
-                .min(0.0);
-            let has_inline_end_float_at_this_band = self.float_exclusions.iter().any(|exclusion| {
-                !exclusion.at_inline_start
-                    && exclusion.margin_box_overlaps_block(block_start, border_box_block_size)
-            });
-            let margin_box_fits_inline_end_band = has_inline_end_float_at_this_band
-                && available.inline_start <= 0.01
-                && authored_negative_inline_end < 0.0
-                && border_end - available_end <= -authored_negative_inline_end + 0.01;
-            if margin_box_fits_inline_end_band {
-                return FloatAvoidingPlacement {
-                    block_start,
-                    inline_start,
-                    inline_size,
-                };
-            }
-
-            let Some(next_block_start) =
-                self.next_float_block_end(block_start, border_box_block_size)
-            else {
-                let inline_size = solve_in_flow_inline_size(style, containing_inline);
-                return FloatAvoidingPlacement {
-                    block_start,
-                    inline_start: inline_size.margin_start,
-                    inline_size,
-                };
-            };
-            block_start = next_block_start;
-        }
     }
 
     pub fn float_exclusion_count(&self) -> usize {
@@ -1451,40 +1157,27 @@ impl BlockFormattingContext {
     }
 
     pub fn float_line_constraints(&self, block_offset: f32) -> Option<FloatLineConstraints> {
-        self.float_exclusions
+        let exclusions = self
+            .float_exclusions
             .iter()
-            .any(|exclusion| exclusion.is_valid_exclusion())
-            .then(|| FloatLineConstraints {
-                flow: self.containing_block.flow,
-                containing_inline_size: self
-                    .containing_block
-                    .flow
-                    .logical_size(self.containing_block.content_box)
-                    .inline,
-                block_offset,
-                exclusions: self.float_exclusions.clone(),
+            .filter(|exclusion| {
+                exclusion.takes_inline_space() && exclusion.block_end() > block_offset
             })
+            .copied()
+            .collect::<Vec<_>>();
+        (!exclusions.is_empty()).then(|| FloatLineConstraints {
+            flow: self.containing_block.flow,
+            containing_inline_size: self.inline_size(),
+            block_offset,
+            exclusions,
+        })
     }
 
-    pub(crate) fn hypothetical_in_flow_block_start(
-        &self,
-        style: BlockStyle,
-        margin_state: BlockMarginState,
-    ) -> f32 {
-        let normal = self.normal_in_flow_block_start(margin_state);
-        self.clearance_block_end(style.clear)
-            .map_or(normal, |clearance| normal.max(clearance))
-    }
-
-    fn normal_in_flow_block_start(&self, margin_state: BlockMarginState) -> f32 {
-        let adjoining = self.active_margin.collapse_with(margin_state.block_start);
-        let participates_in_parent_start =
-            self.adjoining_parent_start && self.collapse_parent_start;
-        if participates_in_parent_start {
-            self.block_cursor
-        } else {
-            self.block_cursor + adjoining.resolve()
-        }
+    fn inline_size(&self) -> f32 {
+        self.containing_block
+            .flow
+            .logical_size(self.containing_block.content_box)
+            .inline
     }
 
     pub fn place_in_flow(
@@ -1492,12 +1185,7 @@ impl BlockFormattingContext {
         style: BlockStyle,
         border_box_size: PhysicalSize,
     ) -> BlockPlacement {
-        let containing_inline = self
-            .containing_block
-            .flow
-            .logical_size(self.containing_block.content_box)
-            .inline;
-        let margin = style.logical_margin(containing_inline);
+        let margin = style.logical_margin(self.inline_size());
         self.place_in_flow_with_margins(
             style,
             border_box_size,
@@ -1515,12 +1203,8 @@ impl BlockFormattingContext {
         border_box_size: PhysicalSize,
         margin_state: BlockMarginState,
     ) -> BlockPlacement {
-        let containing_inline = self
-            .containing_block
-            .flow
-            .logical_size(self.containing_block.content_box)
-            .inline;
-        let used_inline = solve_in_flow_inline_size(style, containing_inline);
+        let border_box = self.containing_block.flow.logical_size(border_box_size);
+        let used_inline = solve_inline_margins(style, self.inline_size(), border_box.inline);
         self.place_in_flow_with_used_inline(style, border_box_size, margin_state, used_inline)
     }
 
@@ -1541,7 +1225,7 @@ impl BlockFormattingContext {
         )
     }
 
-    pub fn place_float_avoiding_in_flow(
+    pub(crate) fn place_float_avoiding_in_flow(
         &mut self,
         style: BlockStyle,
         border_box_size: PhysicalSize,
@@ -1569,12 +1253,11 @@ impl BlockFormattingContext {
     ) -> BlockPlacement {
         let adjoining = self.active_margin.collapse_with(margin_state.block_start);
         let normal_block_start = self.normal_in_flow_block_start(margin_state);
-        let mut block_start =
-            normal_block_start.max(minimum_block_start.unwrap_or(normal_block_start));
-        if let Some(clear_block_end) = self.clearance_block_end(style.clear) {
-            block_start = block_start.max(clear_block_end);
-        }
-        let has_clearance = block_start > normal_block_start;
+        let clearance = self.clearance(style.clear, margin_state);
+        let block_start = clearance
+            .unwrap_or(normal_block_start)
+            .max(minimum_block_start.unwrap_or(f32::NEG_INFINITY));
+        let has_clearance = clearance.is_some() || block_start > normal_block_start;
         let child_size = self.containing_block.flow.logical_size(border_box_size);
         let logical = LogicalRect {
             inline_start,
@@ -1584,9 +1267,6 @@ impl BlockFormattingContext {
         };
 
         if has_clearance {
-            if self.adjoining_parent_start {
-                self.first_margin = CollapsedMargin::ZERO;
-            }
             self.adjoining_parent_start = false;
         } else if self.adjoining_parent_start {
             self.first_margin = adjoining;
@@ -1598,7 +1278,7 @@ impl BlockFormattingContext {
         }
         if margin_state.collapses_through {
             if has_clearance {
-                self.block_cursor = logical.block_start;
+                self.block_cursor = logical.block_start - margin_state.block_start.resolve();
                 self.active_margin = margin_state
                     .block_start
                     .collapse_with(margin_state.block_end);
@@ -1652,7 +1332,7 @@ impl BlockFormattingContext {
 
     pub fn used_block_size_with_margin_collapse(&self, collapse_parent_end: bool) -> f32 {
         self.block_cursor
-            + if self.has_child && !collapse_parent_end {
+            + if self.has_child && !collapse_parent_end && !self.is_at_open_start() {
                 self.active_margin.resolve()
             } else {
                 0.0
@@ -1676,25 +1356,7 @@ impl BlockFormattingContext {
     }
 
     fn float_is_at_inline_start(&self, side: FloatSide) -> bool {
-        matches!(
-            (side, self.containing_block.flow.inline_start()),
-            (FloatSide::Left, crate::PhysicalSide::Left)
-                | (FloatSide::Right, crate::PhysicalSide::Right)
-        )
-    }
-
-    fn clearance_block_end(&self, clear: ClearSide) -> Option<f32> {
-        self.float_exclusions
-            .iter()
-            .filter(|exclusion| match clear {
-                ClearSide::None => false,
-                ClearSide::Left => exclusion.side == FloatSide::Left,
-                ClearSide::Right => exclusion.side == FloatSide::Right,
-                ClearSide::Both => true,
-            })
-            .filter(|exclusion| exclusion.is_valid_exclusion())
-            .map(|exclusion| exclusion.block_end())
-            .reduce(f32::max)
+        (side == FloatSide::Left) == self.containing_block.flow.starts_at_line_left()
     }
 
     fn lowest_float_block_end(&self) -> f32 {
@@ -2050,7 +1712,7 @@ mod tests {
         style.margin.right = FlowLengthAuto::Auto;
 
         assert_eq!(
-            solve_in_flow_inline_size(style, 300.0),
+            solve_inline_margins(style, 300.0, 100.0),
             UsedInlineSize {
                 margin_start: 100.0,
                 border_box: 100.0,
@@ -2080,7 +1742,7 @@ mod tests {
             }
 
             assert_eq!(
-                solve_in_flow_inline_size(style, 300.0),
+                solve_inline_margins(style, 300.0, 100.0),
                 UsedInlineSize {
                     margin_start: 180.0,
                     border_box: 100.0,
@@ -2112,7 +1774,7 @@ mod tests {
             }
 
             assert_eq!(
-                solve_in_flow_inline_size(style, 100.0),
+                solve_inline_margins(style, 100.0, 200.0),
                 UsedInlineSize {
                     margin_start: 0.0,
                     border_box: 200.0,
@@ -2156,7 +1818,7 @@ mod tests {
             style.overconstrained_inline_alignment = Some(alignment);
 
             assert_eq!(
-                solve_in_flow_inline_size(style, 300.0),
+                solve_inline_margins(style, 300.0, 100.0),
                 UsedInlineSize {
                     margin_start,
                     border_box: 100.0,
@@ -2171,7 +1833,7 @@ mod tests {
         overflowing.margin.left = FlowLengthAuto::Value(FlowLength::px(10.0));
         overflowing.margin.right = FlowLengthAuto::Value(FlowLength::px(10.0));
         assert_eq!(
-            solve_in_flow_inline_size(overflowing, 300.0),
+            solve_inline_margins(overflowing, 300.0, 320.0),
             UsedInlineSize {
                 margin_start: 10.0,
                 border_box: 320.0,
@@ -2401,65 +2063,49 @@ mod tests {
         })
     }
 
+    fn floats_below(
+        parent: &BlockFormattingContext,
+        inline_start: f32,
+        block_start: f32,
+        flow: FlowAxes,
+        inline_size: f32,
+    ) -> FloatContextState {
+        let mut style = BlockStyle {
+            flow,
+            containing_flow: parent.containing_block.flow,
+            ..BlockStyle::default()
+        };
+        style.padding.top = FlowLength::px(block_start);
+        let used = UsedInlineSize {
+            margin_start: inline_start,
+            border_box: inline_size,
+            margin_end: 0.0,
+        };
+        parent
+            .floats_for(
+                &SharingChild::new(style, used, false),
+                BlockMarginState::default(),
+            )
+            .unwrap_or_default()
+    }
+
     #[test]
     fn definite_float_margins_resolve_auto_to_zero() {
         let mut style = fixed_float(FloatSide::Left, 80.0);
         style.margin.left = FlowLengthAuto::Auto;
         style.margin.right = FlowLengthAuto::Auto;
 
-        assert_eq!(
-            solve_float_inline_size(style, 200.0),
-            UsedInlineSize {
-                margin_start: 0.0,
-                border_box: 80.0,
-                margin_end: 0.0,
-            }
-        );
-    }
-
-    #[test]
-    fn auto_shrink_to_fit_width_clamps_available_space_between_intrinsic_sizes() {
-        let style = BlockStyle {
-            padding: PhysicalSides {
-                top: FlowLength::ZERO,
-                right: FlowLength::px(5.0),
-                bottom: FlowLength::ZERO,
-                left: FlowLength::px(5.0),
+        let placed = horizontal_context(200.0).place_float(
+            style,
+            PhysicalSize {
+                width: 80.0,
+                height: 10.0,
             },
-            float: FloatSide::Left,
-            establishes_bfc: true,
-            shrink_to_fit: true,
-            ..BlockStyle::default()
-        };
-        let intrinsic = IntrinsicSizes::new(40.0, 120.0).expect("valid intrinsic pair");
-
-        assert_eq!(
-            solve_shrink_to_fit_inline_size(style, 100.0, intrinsic).border_box,
-            100.0
         );
+        assert_eq!(placed.rect.x, 0.0);
         assert_eq!(
-            solve_shrink_to_fit_inline_size(style, 200.0, intrinsic).border_box,
-            130.0
-        );
-        assert_eq!(
-            solve_shrink_to_fit_inline_size(style, 30.0, intrinsic).border_box,
-            50.0
-        );
-
-        let conflicting_constraints = BlockStyle {
-            min_size: BlockDimensions::new(
-                BlockSizeValue::Length(FlowLength::px(90.0)),
-                BlockSizeValue::Auto,
-            ),
-            max_size: BlockDimensions::new(
-                BlockSizeValue::Length(FlowLength::px(60.0)),
-                BlockSizeValue::None,
-            ),
-            ..style
-        };
-        assert_eq!(
-            solve_shrink_to_fit_inline_size(conflicting_constraints, 200.0, intrinsic).border_box,
-            100.0
+            (placed.margin_inline_start, placed.margin_inline_end),
+            (0.0, 0.0)
         );
     }
 
@@ -2511,8 +2157,7 @@ mod tests {
             },
         );
 
-        let inherited =
-            parent.float_state_for_descendant(20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 160.0);
+        let inherited = floats_below(&parent, 20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 160.0);
         let mut descendant = BlockFormattingContext::with_float_state(
             BlockContainingBlock {
                 flow: FlowAxes::HORIZONTAL_LTR,
@@ -2570,7 +2215,7 @@ mod tests {
             },
         );
 
-        let inherited = parent.float_state_for_descendant(20.0, 10.0, rtl, 160.0);
+        let inherited = floats_below(&parent, 20.0, 10.0, rtl, 160.0);
         let mut descendant = BlockFormattingContext::with_float_state(
             BlockContainingBlock {
                 flow: rtl,
@@ -2593,7 +2238,7 @@ mod tests {
             descendant
                 .float_line_constraints(0.0)
                 .expect("mirrored line constraints")
-                .horizontal_physical_space(0.0, 10.0),
+                .line_left_space(0.0, 10.0),
             FloatAvailableSpace {
                 inline_start: 60.0,
                 inline_size: 100.0,
@@ -2638,8 +2283,7 @@ mod tests {
                 height: 40.0,
             },
         );
-        let inherited =
-            rtl_parent.float_state_for_descendant(20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 160.0);
+        let inherited = floats_below(&rtl_parent, 20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 160.0);
         let mut ltr_descendant = BlockFormattingContext::with_float_state(
             BlockContainingBlock {
                 flow: FlowAxes::HORIZONTAL_LTR,
@@ -2702,12 +2346,12 @@ mod tests {
                 },
             },
             false,
-            rounded_parent.float_state_for_descendant(0.0, 0.0, rtl, 200.0),
+            floats_below(&rounded_parent, 0.0, 0.0, rtl, 200.0),
         );
         let rounded_top = rounded_descendant
             .float_line_constraints(0.0)
             .expect("mirrored rounded constraints")
-            .horizontal_physical_space(0.0, 0.0);
+            .line_left_space(0.0, 0.0);
         assert!((rounded_top.inline_start - 60.0).abs() <= 0.01);
         assert!((rounded_top.inline_size - 140.0).abs() <= 0.01);
     }
@@ -2732,7 +2376,7 @@ mod tests {
                 },
             },
             false,
-            parent.float_state_for_descendant(20.0, 30.0, FlowAxes::HORIZONTAL_LTR, 180.0),
+            floats_below(&parent, 20.0, 30.0, FlowAxes::HORIZONTAL_LTR, 180.0),
         );
 
         assert_eq!(
@@ -2820,16 +2464,7 @@ mod tests {
                 inline_size: 200.0,
             }
         );
-        assert_eq!(
-            context
-                .float_line_constraints(0.0)
-                .expect("retained zero-height float")
-                .available_space(0.0, 40.0),
-            FloatAvailableSpace {
-                inline_start: 0.0,
-                inline_size: 200.0,
-            }
-        );
+        assert!(context.float_line_constraints(0.0).is_none());
         assert_eq!(
             context.available_inline_space(-10.0, 20.0),
             FloatAvailableSpace {
@@ -2839,9 +2474,9 @@ mod tests {
         );
         assert_eq!(
             context
-                .float_line_constraints(0.0)
+                .float_line_constraints(-10.0)
                 .expect("retained zero-height float")
-                .available_space(-10.0, 20.0),
+                .available_space(0.0, 20.0),
             FloatAvailableSpace {
                 inline_start: 80.0,
                 inline_size: 120.0,
@@ -2870,254 +2505,6 @@ mod tests {
         assert_eq!(in_flow.rect.y, 0.0);
         assert_eq!(context.used_block_size(), 10.0);
         assert_eq!(context.used_block_size_containing_floats(false), 40.0);
-    }
-
-    #[test]
-    fn independent_bfc_narrows_beside_a_float_or_moves_below_when_it_cannot_fit() {
-        let margin_state = BlockMarginState {
-            block_start: CollapsedMargin::ZERO,
-            block_end: CollapsedMargin::ZERO,
-            collapses_through: false,
-        };
-
-        let mut adjacent_context = horizontal_context(200.0);
-        adjacent_context.place_float(
-            fixed_float(FloatSide::Left, 80.0),
-            PhysicalSize {
-                width: 80.0,
-                height: 40.0,
-            },
-        );
-        let auto_bfc = BlockStyle {
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        let adjacent = adjacent_context.float_avoiding_placement(auto_bfc, margin_state, 20.0);
-        assert_eq!(
-            adjacent,
-            FloatAvoidingPlacement {
-                block_start: 0.0,
-                inline_start: 80.0,
-                inline_size: UsedInlineSize {
-                    margin_start: 0.0,
-                    border_box: 120.0,
-                    margin_end: 0.0,
-                },
-            }
-        );
-        let committed = adjacent_context.place_float_avoiding_in_flow(
-            auto_bfc,
-            PhysicalSize {
-                width: 120.0,
-                height: 20.0,
-            },
-            margin_state,
-            adjacent,
-        );
-        assert_eq!((committed.rect.x, committed.rect.y), (80.0, 0.0));
-
-        let mut lowered_context = horizontal_context(200.0);
-        lowered_context.place_float(
-            fixed_float(FloatSide::Left, 80.0),
-            PhysicalSize {
-                width: 80.0,
-                height: 40.0,
-            },
-        );
-        let definite_bfc = BlockStyle {
-            size: BlockDimensions::new(
-                BlockSizeValue::Length(FlowLength::px(150.0)),
-                BlockSizeValue::Auto,
-            ),
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        let lowered = lowered_context.float_avoiding_placement(definite_bfc, margin_state, 20.0);
-        assert_eq!(lowered.block_start, 40.0);
-        assert_eq!(lowered.inline_start, 0.0);
-        assert_eq!(lowered.inline_size.border_box, 150.0);
-    }
-
-    #[test]
-    fn bfc_margin_can_force_its_border_box_below_a_float() {
-        let margin_state = BlockMarginState {
-            block_start: CollapsedMargin::ZERO,
-            block_end: CollapsedMargin::ZERO,
-            collapses_through: false,
-        };
-        let mut context = horizontal_context(100.0);
-        context.place_float(
-            fixed_float(FloatSide::Right, 50.0),
-            PhysicalSize {
-                width: 50.0,
-                height: 40.0,
-            },
-        );
-        let mut bfc = BlockStyle {
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        bfc.margin.left = FlowLengthAuto::Value(FlowLength::px(51.0));
-
-        let placement = context.float_avoiding_placement(bfc, margin_state, 60.0);
-
-        assert_eq!(
-            placement,
-            FloatAvoidingPlacement {
-                block_start: 40.0,
-                inline_start: 51.0,
-                inline_size: UsedInlineSize {
-                    margin_start: 51.0,
-                    border_box: 49.0,
-                    margin_end: 0.0,
-                },
-            }
-        );
-    }
-
-    #[test]
-    fn rtl_bfc_with_negative_left_margin_stays_beside_a_left_float() {
-        let rtl = FlowAxes::new(WritingMode::HorizontalTb, Direction::Rtl);
-        let margin_state = BlockMarginState {
-            block_start: CollapsedMargin::ZERO,
-            block_end: CollapsedMargin::ZERO,
-            collapses_through: false,
-        };
-        let mut context = BlockFormattingContext::new(BlockContainingBlock {
-            flow: rtl,
-            content_box: PhysicalSize {
-                width: 100.0,
-                height: 0.0,
-            },
-        });
-        context.place_float(
-            fixed_float(FloatSide::Left, 50.0),
-            PhysicalSize {
-                width: 50.0,
-                height: 100.0,
-            },
-        );
-        let mut bfc = BlockStyle {
-            flow: rtl,
-            containing_flow: rtl,
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        bfc.margin.left = FlowLengthAuto::Value(FlowLength::px(-20.0));
-
-        let placement = context.float_avoiding_placement(bfc, margin_state, 100.0);
-
-        assert_eq!(
-            placement,
-            FloatAvoidingPlacement {
-                block_start: 0.0,
-                inline_start: 0.0,
-                inline_size: UsedInlineSize {
-                    margin_start: 0.0,
-                    border_box: 70.0,
-                    margin_end: -20.0,
-                },
-            }
-        );
-        let committed = context.place_float_avoiding_in_flow(
-            bfc,
-            PhysicalSize {
-                width: 70.0,
-                height: 100.0,
-            },
-            margin_state,
-            placement,
-        );
-        assert_eq!((committed.rect.x, committed.rect.y), (30.0, 0.0));
-    }
-
-    #[test]
-    fn ltr_bfc_with_negative_right_margin_stays_beside_a_right_float() {
-        let margin_state = BlockMarginState {
-            block_start: CollapsedMargin::ZERO,
-            block_end: CollapsedMargin::ZERO,
-            collapses_through: false,
-        };
-        let mut context = horizontal_context(100.0);
-        context.place_float(
-            fixed_float(FloatSide::Right, 50.0),
-            PhysicalSize {
-                width: 50.0,
-                height: 100.0,
-            },
-        );
-        let mut bfc = BlockStyle {
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        bfc.margin.right = FlowLengthAuto::Value(FlowLength::px(-20.0));
-
-        let placement = context.float_avoiding_placement(bfc, margin_state, 100.0);
-
-        assert_eq!(
-            placement,
-            FloatAvoidingPlacement {
-                block_start: 0.0,
-                inline_start: 0.0,
-                inline_size: UsedInlineSize {
-                    margin_start: 0.0,
-                    border_box: 70.0,
-                    margin_end: -20.0,
-                },
-            }
-        );
-        let committed = context.place_float_avoiding_in_flow(
-            bfc,
-            PhysicalSize {
-                width: 70.0,
-                height: 100.0,
-            },
-            margin_state,
-            placement,
-        );
-        assert_eq!((committed.rect.x, committed.rect.y), (0.0, 0.0));
-    }
-
-    #[test]
-    fn negative_inline_end_margin_does_not_cross_an_inline_start_float() {
-        let rtl = FlowAxes::new(WritingMode::HorizontalTb, Direction::Rtl);
-        let margin_state = BlockMarginState {
-            block_start: CollapsedMargin::ZERO,
-            block_end: CollapsedMargin::ZERO,
-            collapses_through: false,
-        };
-        let mut context = BlockFormattingContext::new(BlockContainingBlock {
-            flow: rtl,
-            content_box: PhysicalSize {
-                width: 100.0,
-                height: 0.0,
-            },
-        });
-        context.place_float(
-            fixed_float(FloatSide::Left, 50.0),
-            PhysicalSize {
-                width: 50.0,
-                height: 100.0,
-            },
-        );
-        context.place_float(
-            fixed_float(FloatSide::Right, 20.0),
-            PhysicalSize {
-                width: 20.0,
-                height: 100.0,
-            },
-        );
-        let mut bfc = BlockStyle {
-            flow: rtl,
-            containing_flow: rtl,
-            establishes_bfc: true,
-            ..BlockStyle::default()
-        };
-        bfc.margin.left = FlowLengthAuto::Value(FlowLength::px(-20.0));
-
-        let placement = context.float_avoiding_placement(bfc, margin_state, 100.0);
-
-        assert_eq!(placement.block_start, 100.0);
     }
 
     #[test]
@@ -3412,12 +2799,14 @@ mod tests {
                             ..LogicalCornerRadii::default()
                         },
                     },
+                    moves_with_start: false,
                 },
                 FloatExclusion {
                     side: FloatSide::Right,
                     at_inline_start: false,
                     margin_box: lower_rectangle,
                     line_area: FloatLineArea::Rect(lower_rectangle),
+                    moves_with_start: false,
                 },
             ],
         };
@@ -3575,7 +2964,7 @@ mod tests {
                 },
             },
             false,
-            parent.float_state_for_descendant(20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 180.0),
+            floats_below(&parent, 20.0, 10.0, FlowAxes::HORIZONTAL_LTR, 180.0),
         );
         assert_eq!(
             descendant.available_inline_space(20.0, 10.0),
@@ -3739,8 +3128,8 @@ mod tests {
         );
 
         assert_eq!(empty.rect.y, 40.0);
-        assert_eq!(following.rect.y, 70.0);
-        assert_eq!(context.used_block_size(), 80.0);
+        assert_eq!(following.rect.y, 60.0);
+        assert_eq!(context.used_block_size(), 70.0);
         assert!(context.active_margin_may_collapse_with_parent_end());
 
         let mut trailing_empty = horizontal_context(200.0);
@@ -3760,7 +3149,7 @@ mod tests {
             margin_state(10.0, 20.0, true),
         );
 
-        assert_eq!(trailing_empty.used_block_size(), 60.0);
+        assert_eq!(trailing_empty.used_block_size(), 50.0);
         assert!(!trailing_empty.active_margin_may_collapse_with_parent_end());
     }
 
@@ -3801,14 +3190,8 @@ mod tests {
             position: BlockPosition::Relative,
             ..BlockStyle::default()
         };
-        style.inset.left = FlowLengthAuto::Value(FlowLength {
-            px: 0.0,
-            percentage: 0.25,
-        });
-        style.inset.top = FlowLengthAuto::Value(FlowLength {
-            px: 10.0,
-            percentage: -100.0,
-        });
+        style.inset.left = FlowLengthAuto::Value(FlowLength::percent(0.25));
+        style.inset.top = FlowLengthAuto::Value(FlowLength::new(10.0, -100.0));
 
         assert_eq!(
             style.relative_offset(200.0, None),
@@ -3826,10 +3209,7 @@ mod tests {
         );
 
         style.inset.top = FlowLengthAuto::Auto;
-        style.inset.bottom = FlowLengthAuto::Value(FlowLength {
-            px: 0.0,
-            percentage: 0.5,
-        });
+        style.inset.bottom = FlowLengthAuto::Value(FlowLength::percent(0.5));
         assert_eq!(style.relative_offset(200.0, None).block, 0.0);
         assert_eq!(style.relative_offset(200.0, Some(40.0)).block, -20.0);
     }

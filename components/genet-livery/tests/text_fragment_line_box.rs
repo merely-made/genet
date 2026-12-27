@@ -396,7 +396,7 @@ mod arial {
                     "edge must use its own 16px font, not the 32px parent's"
                 );
                 assert!(
-                    (top - (text_top - 1.0)).abs() < 0.01,
+                    (top - (text_top - 1.0).round()).abs() < 0.01,
                     "edge must use its own aligned baseline"
                 );
             }

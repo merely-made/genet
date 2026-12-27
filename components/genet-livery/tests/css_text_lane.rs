@@ -109,6 +109,19 @@ fn distinct_line_ys(glyphs: &[(u32, f32, f32)]) -> Vec<f32> {
     ys
 }
 
+fn line_ends(glyphs: &[(u32, f32, f32)]) -> Vec<f32> {
+    distinct_line_ys(glyphs)
+        .iter()
+        .map(|line| {
+            glyphs
+                .iter()
+                .filter(|(_, _, y)| (y - line).abs() < 0.5)
+                .map(|(_, x, _)| *x)
+                .fold(f32::MIN, f32::max)
+        })
+        .collect()
+}
+
 #[test]
 fn forced_line_break_keeps_both_lines_in_the_block_height() {
     let rendered = Rendered::new(
@@ -465,22 +478,9 @@ fn text_align_last_aligns_the_final_line() {
         "<div id=\"end\" style=\"font:16px/20px sans-serif; width:30px; text-align:start; text-align-last:end; color:#f00\">ab cd</div>\
          <div id=\"center\" style=\"font:16px/20px sans-serif; width:30px; text-align:end; text-align-last:center; color:#00f\">ab cd</div>",
     );
-    let line_max_xs = |color| {
-        let glyphs = rendered.glyphs(color);
-        distinct_line_ys(&glyphs)
-            .iter()
-            .map(|line| {
-                glyphs
-                    .iter()
-                    .filter(|(_, _, y)| (y - line).abs() < 0.5)
-                    .map(|(_, x, _)| *x)
-                    .fold(f32::MIN, f32::max)
-            })
-            .collect::<Vec<_>>()
-    };
-    let end = line_max_xs(RED);
+    let end = line_ends(&rendered.glyphs(RED));
     assert!(end[0] < 20.0 && end[1] > 20.0, "start then end: {end:?}");
-    let center = line_max_xs(BLUE);
+    let center = line_ends(&rendered.glyphs(BLUE));
     assert!(
         center[0] > 20.0 && center[1] > 10.0 && center[1] < 30.0,
         "end then center: {center:?}"
@@ -498,15 +498,7 @@ fn justify_all_and_text_justify_none() {
     ));
     let green = ColorF::new(0.0, 1.0, 0.0, 1.0);
     let yellow = ColorF::new(1.0, 1.0, 0.0, 1.0);
-    let last_line_end = |color| {
-        let glyphs = rendered.glyphs(color);
-        let last = *distinct_line_ys(&glyphs).last().expect("lines");
-        glyphs
-            .iter()
-            .filter(|(_, _, y)| (y - last).abs() < 0.5)
-            .map(|(_, x, _)| *x)
-            .fold(f32::MIN, f32::max)
-    };
+    let last_line_end = |color| *line_ends(&rendered.glyphs(color)).last().expect("lines");
     let justified_last = last_line_end(RED);
     let all_last = last_line_end(BLUE);
     assert!(
@@ -520,6 +512,20 @@ fn justify_all_and_text_justify_none() {
         plain.iter().map(|(_, x, _)| *x).collect::<Vec<_>>(),
         "text-justify: none lays out like start alignment"
     );
+}
+
+#[test]
+fn justify_all_spreads_a_line_that_does_not_wrap() {
+    let rendered = Rendered::new(
+        "<div style=\"font:16px/20px sans-serif; width:200px; white-space:nowrap; text-align:justify-all; color:#f00\">a b c</div>\
+         <div style=\"font:16px/20px sans-serif; width:200px; white-space:nowrap; text-align:right; color:#00f\">a b c</div>",
+    );
+    let (spread, right) = (rendered.glyphs(RED), rendered.glyphs(BLUE));
+    assert_eq!(spread[0].1, 0.0);
+    assert_eq!(glyph_ids(&spread), glyph_ids(&right));
+    let end = |glyphs: &[(u32, f32, f32)]| glyphs.last().expect("letters").1;
+    assert!((end(&spread) - end(&right)).abs() < 0.1, "{spread:?}");
+    assert!(right[0].1 > 100.0, "{right:?}");
 }
 
 #[test]

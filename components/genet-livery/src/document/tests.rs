@@ -4042,7 +4042,6 @@ fn assert_near(actual: f32, expected: f32, what: &str) {
 fn a_margined_atom_inside_a_plain_inline_uses_the_enclosing_block() {
     for wrapper in ["span", "a href='#'"] {
         let tag = wrapper.split_ascii_whitespace().next().unwrap();
-        let before = crate::layout::basis_passes();
         let rects = atomic_rects(
             &format!(
                 "<div style='width:200px'><{wrapper}><span id=atom \
@@ -4054,11 +4053,7 @@ fn a_margined_atom_inside_a_plain_inline_uses_the_enclosing_block() {
             &["atom"],
         );
         assert!(rects[0].2 < 196.0, "the short atom fits its column");
-        assert_eq!(
-            crate::layout::basis_passes(),
-            before,
-            "a fitting atom does not resolve against its inline wrapper"
-        );
+        assert_eq!(rects[0].0, 2.0, "after its own margin");
     }
 }
 
@@ -4186,8 +4181,7 @@ fn a_float_keeps_the_contribution_of_its_percentage_inline_block() {
 }
 
 #[test]
-fn a_percentage_child_of_an_auto_inline_block_settles_in_one_pass() {
-    let before = crate::layout::basis_passes();
+fn a_percentage_child_of_an_auto_inline_block_takes_the_used_width() {
     let rects = atomic_rects(
         "<div style=\"width:600px\"><div id=outer style=\"display:inline-block\">\
          <div style=\"width:200px; height:10px\"></div>\
@@ -4198,7 +4192,6 @@ fn a_percentage_child_of_an_auto_inline_block_settles_in_one_pass() {
     );
     assert_near(rects[0].2, 200.0, "the inline-block");
     assert_near(rects[1].2, 100.0, "its percentage child");
-    assert_eq!(crate::layout::basis_passes(), before, "one settle");
 }
 
 #[test]
@@ -4214,19 +4207,6 @@ fn atoms_in_a_flex_item_and_a_table_cell_take_their_own_block() {
     );
     assert_near(rects[1].2, rects[0].2, "the flex item's atom");
     assert_near(rects[3].2, rects[2].2, "the table cell's atom");
-}
-
-#[test]
-fn a_row_of_fitting_buttons_needs_no_basis_pass() {
-    let before = crate::layout::basis_passes();
-    atomic_rects(
-        "<div id=row style=\"width:800px\"><button>Site</button> <button>New</button> \
-         <button>Open</button> <button>Save</button></div>",
-        "",
-        1100.0,
-        &["row"],
-    );
-    assert_eq!(crate::layout::basis_passes(), before);
 }
 
 #[test]
@@ -4412,11 +4392,7 @@ fn assert_retained_text_edit_paints_like_fresh(rows: usize, row: usize) {
         retained.frame(300, 400).expect("retained frame").commands()
     );
     let after = retained.text_system().shaping_stats();
-    println!(
-        "retained edit rows={rows}: ready={} late={}",
-        (after.unique_jobs - before.unique_jobs) - (after.late_misses - before.late_misses),
-        after.late_misses - before.late_misses
-    );
+    assert!(after.cache_misses - before.cache_misses <= 2);
     assert_eq!(
         retained.retained_root_relayout_generation,
         local_generation + 1,
@@ -4707,17 +4683,12 @@ fn retained_geometry_dependent_text_edits_match_fresh_uncached() {
         fresh.set_text_shaping_options(options);
         let expected = format!("{:?}", fresh.frame(320, 240).unwrap().commands());
         assert_eq!(actual, expected, "{name}");
-        println!(
-            "retained {name}: selected_root={} ready={} late={}",
-            retained.retained_root_relayout_generation - generation,
-            (after.unique_jobs - before.unique_jobs) - (after.late_misses - before.late_misses),
-            after.late_misses - before.late_misses
-        );
+        assert_eq!(after.cache_misses - before.cache_misses, 1, "{name}");
     }
 }
 
 #[test]
-fn shaping_benchmark_real_fixtures_are_ready_and_equivalent() {
+fn the_benchmark_fixtures_shape_every_paragraph_once_in_one_batch() {
     mod fixture {
         include!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -4741,96 +4712,10 @@ fn shaping_benchmark_real_fixtures_are_ready_and_equivalent() {
             "fixture.ttf",
             include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         );
-        crate::layout::FIXTURE_GATE.with(|c| c.set((0, 0, 0)));
-        crate::layout::INPUT_OWNERSHIP.with(|c| c.set((0, 0)));
-        crate::text::SPAN_OWNERSHIP.with(|c| c.set((0, 0)));
-        crate::text::READY_KEY_WORK.with(|c| c.set((0, 0, 0, 0)));
-        crate::text::BORROWED_KEY_WORK.with(|c| c.set((0, 0)));
         document.frame(800, 600).expect("fixture frame");
-        let (style_total, style_shared) = crate::layout::INPUT_OWNERSHIP.with(|c| c.get());
-        let (span_total, span_shared) = crate::text::SPAN_OWNERSHIP.with(|c| c.get());
-        assert!(style_total > 0 && span_total > 0);
-        assert_eq!(
-            span_shared, span_total,
-            "formatting borrows prepared span storage"
-        );
-        assert_eq!(
-            style_shared, style_total,
-            "eager keys borrow measured context style"
-        );
-        assert_eq!(
-            crate::layout::FIXTURE_GATE.with(|c| c.get()),
-            (2048, 2048, 2048),
-            "{case}"
-        );
-        assert_eq!(
-            crate::text::READY_KEY_WORK.with(|c| c.get().3),
-            2048,
-            "{case}: one eager key per group"
-        );
-        assert_eq!(
-            crate::text::BORROWED_KEY_WORK.with(|c| c.get()),
-            (2048, 2048),
-            "{case}"
-        );
+        let stats = document.text_system().shaping_stats();
+        assert_eq!((stats.batches, stats.cache_misses), (1, 2048), "{case}");
     }
-}
-
-#[test]
-fn later_invalid_actual_group_rejects_before_context_updates() {
-    let html = "<html><body><p>eligible one</p><p>fallback <span>inline</span></p><p>eligible three</p></body></html>";
-    let mut document = LiveryDocument::new(
-        ScriptedDom::from_serialized_document(html),
-        StyleSet::cambium(&["p { margin: 0; }"]),
-        Device::screen(800.0, 600.0),
-    );
-    crate::layout::FIXTURE_UPDATES.with(|c| c.set(0));
-    crate::layout::FIXTURE_FAULT.with(|c| c.set(Some(4)));
-    let error = document
-        .frame(800, 600)
-        .err()
-        .expect("invalid physical job must reject frame");
-    assert!(
-        format!("{error:?}").contains("index: 4, kind: PassGeneration"),
-        "{error:?}"
-    );
-    assert_eq!(crate::layout::FIXTURE_UPDATES.with(|c| c.get()), 0);
-    let stats = document.text_system().shaping_stats();
-    assert_eq!(
-        (stats.batches, stats.unique_jobs, stats.cache_misses),
-        (0, 0, 0)
-    );
-}
-
-#[test]
-fn late_batch_failure_does_not_publish_document_frame() {
-    let html = "<html><body><p>ready text first</p><p><span style='padding-left:10%'>deferred text second</span></p></body></html>";
-    let mut document = LiveryDocument::new(
-        ScriptedDom::from_serialized_document(html),
-        StyleSet::cambium(&["p { margin: 0; }"]),
-        Device::screen(800.0, 600.0),
-    );
-    let generation = document.generation();
-    let layout_generation = document.layout_generation();
-    crate::text::LATE_FAULT.with(|f| f.set(1));
-    let error = document
-        .frame(800, 600)
-        .err()
-        .expect("late failure rejects the frame");
-    assert!(
-        format!("{error:?}").contains("late inline batch rejected"),
-        "{error:?}"
-    );
-    assert!(!document.has_current_frame());
-    assert!(document.cached.is_none());
-    assert!(document.layout.is_none());
-    assert_eq!(document.generation(), generation);
-    assert_eq!(document.layout_generation(), layout_generation);
-    let stats = document.text_system().shaping_stats();
-    assert!(
-        stats.batches > 0 && stats.cache_misses > 0 && stats.retained_entries > 0,
-        "the earlier successful batch remains published in the shaping cache"
-    );
 }
 
 mod mutation_oracle;

@@ -236,12 +236,14 @@ button, input[type=button i], input[type=submit i], input[type=reset i], input[t
 input[type=button i], input[type=submit i], input[type=reset i], input[type=color i] {
     overflow: clip !important;
 }
-input[type=color i] { padding: 3px 2px; }
+input[type=color i] { padding: 3px 2px; inline-size: 50px; block-size: 27px; }
 meter, progress {
     display: inline-block;
     box-sizing: border-box;
     vertical-align: -0.2em;
 }
+meter { inline-size: 5em; block-size: 1em; }
+progress { inline-size: 10em; block-size: 1em; }
 button:disabled, input:disabled, select:disabled, textarea:disabled, option:disabled,
 optgroup:disabled {
     color: GrayText;

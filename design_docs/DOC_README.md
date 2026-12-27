@@ -79,6 +79,7 @@ landing notes and the Realms status history, is archived whole as
 
 ### DOM, scripting and the event model
 
+- [Browser standards, continuation for Codex](2026-12-27_browser_standards_continuation_plan.md): finish and land slots, the console, basic page functions and focus in shadow trees, then `window.open` and three open checks; planned.
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
 - [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 in progress, 4 and 5 open; per-listener microtask checkpoint for task-dispatched events (§8); one table for all event classes (§10).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.

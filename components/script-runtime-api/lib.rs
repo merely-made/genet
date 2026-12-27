@@ -44,6 +44,7 @@ mod fetch;
 mod file_reader;
 mod forbidden;
 pub mod form_encoding;
+mod focus;
 mod form_data;
 mod form_submission;
 pub use form_submission::FormKeyModifiers;
@@ -221,6 +222,8 @@ pub struct HostState {
     /// What the fragment of the page's address points to.
     pub target_node: Option<NodeId>,
     pub(crate) focused_node: Option<NodeId>,
+    pub(crate) enters_frame: bool,
+    pub(crate) focus_start: Option<NodeId>,
     pub(crate) focus_cue: genet_events::focus::FocusCue,
     pub pointer: Option<(f32, f32)>,
     /// What got the focus and has to be scrolled into view with the next layout.
@@ -338,6 +341,11 @@ impl HostState {
 
     pub fn page_focus(&self) -> PageFocus<NodeId> {
         self.focused_node
+            .filter(|&id| self.dom.is_live(id))
+            .filter(|&id| {
+                !self.dom.element_name(id).is_some_and(|name| &*name.local == "iframe")
+                    && !self.agent.upgrade().is_some_and(|a| a.borrow().window_blurred)
+            })
             .filter(|&id| FocusScope::new(&self.dom, self.dom.document()).available(id))
             .map(|id| PageFocus::on(&self.dom, id, self.focus_cue.shows()))
             .unwrap_or_default()
@@ -690,6 +698,8 @@ pub(crate) struct AgentState {
     pub(crate) dom_adoption: dom::adoption::AgentDomState,
     pub(crate) events: Rc<RefCell<genet_events::Registry>>,
     pub(crate) pointers: pointer_input::Pointers,
+    pub(crate) window_blurred: bool,
+    pub(crate) focus_outside: bool,
     /// The control in which an input method is composing text.
     pub(crate) composing: Option<NodeId>,
     pub(crate) foreign_invoker: Option<Rc<RefCell<Box<dyn genet_events::Invoker>>>>,

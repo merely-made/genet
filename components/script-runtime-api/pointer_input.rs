@@ -11,7 +11,7 @@ mod track;
 use std::cell::RefMut;
 
 use genet_scripted_dom::NodeId;
-use layout_dom_api::PagePointer;
+use layout_dom_api::{LayoutDom, PagePointer};
 use script_engine_api::ScriptEngine;
 
 pub use self::aim::Spot as PointerSpot;
@@ -101,6 +101,16 @@ impl<E: ScriptEngine> Runtime<E> {
         self.pointers(|pointers| !pointers.resting().is_empty())
     }
 
+    /// Place a stationary mouse over a newly displayed page without inventing a move.
+    pub fn place_mouse(&mut self, place: (f64, f64)) -> Result<(), E::Error> {
+        let input = PointerInput::mouse(PointerAction::Move, place, Default::default());
+        if let Some(id) = self.pointers(|pointers| pointers.note(&input)) {
+            self.pointer(id).moved_from = Some(place);
+            self.settle_pointer(id, -1)?;
+        }
+        Ok(())
+    }
+
     /// Tells the page about elements that came under a resting pointer because the layout changed
     /// or something scrolled.
     pub fn settle_pointers(&mut self) -> Result<(), E::Error> {
@@ -151,6 +161,23 @@ impl<E: ScriptEngine> Runtime<E> {
             outcome.is_refused = answer.is_cancelled;
         }
         Ok(outcome)
+    }
+
+    /// Offer selection to the document before starting a drag outside a native control.
+    pub fn start_selection(&mut self, spot: Spot) -> Result<bool, E::Error> {
+        let Ok(host) = self.host_in_realm(spot.realm) else { return Ok(false) };
+        {
+            let host = host.borrow();
+            if !host.dom.is_connected(spot.node)
+                || host.dom.element_name(spot.node).is_some_and(|name| {
+                    matches!(name.local.as_str(), "input" | "textarea" | "select" | "button")
+                })
+            {
+                return Ok(false);
+            }
+        }
+        Ok(self.private_form_host(spot.node.raw(), "selectStart", "")?
+            && self.holds_node(spot.realm, spot.node))
     }
 
     fn press_pointer(

@@ -334,7 +334,7 @@ pub(crate) fn install<E: ScriptEngine>(
     Ok(())
 }
 impl<E: ScriptEngine> crate::Runtime<E> {
-    fn private_form_host_result(&mut self, raw: u64, op: &str, details: &str, checkpoint: bool) -> Result<Option<String>, E::Error> {
+    pub(crate) fn private_form_host_result(&mut self, raw: u64, op: &str, details: &str, checkpoint: bool) -> Result<Option<String>, E::Error> {
         let Some((realm, _)) = adoption::owner_host(&self.host, NodeId::from_raw(raw)) else {
             return Ok(None);
         };
@@ -456,6 +456,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         let Some((_, host)) = adoption::owner_host(&self.host, node) else { return };
         let mut host = host.borrow_mut();
         let target = FocusScope::new(&host.dom, host.dom.document()).pointer(node);
+        host.focus_start = Some(node);
         if target != host.focused_node {
             host.focus_cue.press(target.is_some());
         }
@@ -468,7 +469,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         }
     }
 
-    fn note_key(&mut self, raw: u64, key: &str, down: bool, modifiers: FormKeyModifiers) {
+    pub(crate) fn note_key(&mut self, raw: u64, key: &str, down: bool, modifiers: FormKeyModifiers) {
         let shortcut = modifiers.alt
             || modifiers.ctrl
             || modifiers.meta
@@ -484,25 +485,13 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         Ok(self.private_form_host_result(raw, "hostKeyRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
 
-    pub fn focused_node(&self) -> Option<NodeId> {
-        let host = self.host.borrow();
-        host.focused_node
-            .filter(|&id| FocusScope::new(&host.dom, host.dom.document()).available(id))
-    }
-
-    pub fn dispatch_focused_key(&mut self, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
-        let raw = self.host.borrow().dom.document().raw();
-        self.note_key(raw, key, down, modifiers);
-        self.private_form_host(raw, "focusKey", &key_details(key, down, repeat, modifiers))
-    }
-
     pub fn dispatch_pointer_focus(&mut self, raw: u64) -> Result<bool, E::Error> {
         self.note_focus_press(NodeId::from_raw(raw));
         self.private_form_host(raw, "focusPointer", "")
     }
 }
 
-fn key_details(key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> String {
+pub(crate) fn key_details(key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> String {
     format!(
         "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",
         crate::js_str(key), down, repeat, modifiers.alt, modifiers.ctrl, modifiers.meta, modifiers.shift

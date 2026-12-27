@@ -4074,8 +4074,9 @@ fn t5_scripted_existing_target_and_missing_decline<E:script_engine_api::ScriptEn
 fn t5_scripted_focus_blur_detach_revalidation<E:script_engine_api::ScriptEngine+'static>() {
     let (mut s,fetch)=t5_script_session::<E>(T5_SCRIPT_FORM);t5_script_focus::<E>(&mut s);
     s.input(document_session_api::SessionInput::Focus(false));t5_script_key(&mut *s,SessionButtonState::Pressed,Default::default(),false);
-    t5_script_eval::<E>(&mut s,"if(events.length)throw Error('host blur clears key target');");
-    t5_script_focus::<E>(&mut s);t5_script_eval::<E>(&mut s,"q.remove()");
+    t5_script_eval::<E>(&mut s,"if(events.length || document.activeElement!==q || document.hasFocus())throw Error('host blur keeps the field but ignores keys');");
+    s.input(document_session_api::SessionInput::Focus(true));
+    t5_script_eval::<E>(&mut s,"if(document.activeElement!==q || !document.hasFocus())throw Error('focus did not return');q.remove()");
     t5_script_key(&mut *s,SessionButtonState::Pressed,Default::default(),false);t5_script_drain(&mut *s);assert!(fetch.requests.lock().unwrap().is_empty());
 }
 #[cfg(feature="scripted")]

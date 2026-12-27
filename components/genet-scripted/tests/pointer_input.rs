@@ -49,9 +49,8 @@ impl<E: ScriptEngine> Page<E> {
             lines_read: 0,
         };
         page.turn();
-        page.point(PointerAction::Move, None);
+        page.document.place_mouse(page.place);
         page.turn();
-        page.lines();
         page
     }
 
@@ -77,6 +76,19 @@ impl<E: ScriptEngine> Page<E> {
         });
     }
 
+    fn key(&mut self, key: &str, down: bool, shift: bool) {
+        let doc = &mut self.document;
+        let cancelled = doc.dispatch_host_key(key, down, false, false, false, false, shift);
+        if down && !cancelled {
+            if key == "Tab" {
+                doc.move_focus(shift, false);
+            } else if key.len() == 1 {
+                doc.host_text_input("insert", key, "insertText");
+            }
+        }
+        doc.finish_host_key();
+    }
+
     fn step(&mut self, step: &str) {
         let (kind, rest) = step.split_once(' ').unwrap_or((step, ""));
         let words: Vec<&str> = rest.split(' ').collect();
@@ -86,6 +98,18 @@ impl<E: ScriptEngine> Page<E> {
             _ => PointerButton::Primary,
         };
         match kind {
+            "press" => {
+                let key = rest.strip_prefix("Shift+").unwrap_or(rest);
+                let shift = key != rest;
+                if shift {
+                    self.key("Shift", true, true);
+                }
+                self.key(key, true, shift);
+                self.key(key, false, shift);
+                if shift {
+                    self.key("Shift", false, false);
+                }
+            },
             "move" => {
                 self.place = (words[0].parse().unwrap(), words[1].parse().unwrap());
                 self.point(PointerAction::Move, None);
@@ -109,7 +133,10 @@ impl<E: ScriptEngine> Page<E> {
 /// Plays the steps of `recorded` and answers what the page wrote, in the same form.
 fn replay<E: ScriptEngine>(html: &str, recorded: &str) -> Vec<String> {
     let mut page = Page::<E>::open(html);
-    let mut lines = Vec::new();
+    let mut lines = page.lines();
+    if recorded.starts_with("> ") {
+        lines.clear();
+    }
     for step in recorded.lines().filter_map(|line| line.strip_prefix("> ")) {
         lines.push(format!("> {step}"));
         page.step(step);
@@ -137,12 +164,7 @@ fn as_in_chrome<E: ScriptEngine>(name: &str, html: &str, recorded: &str) {
     for (in_chrome, by_standard) in AS_THE_STANDARD_SAYS {
         wanted = wanted.replace(in_chrome, by_standard);
     }
-    let is_compared = |line: &&str| {
-        !line.contains("selectstart ")
-            && !line.contains("focus window")
-            && !line.contains("blur window")
-    };
-    let expected: Vec<&str> = wanted.lines().filter(is_compared).collect();
+    let expected: Vec<&str> = wanted.lines().collect();
     let lines = replay::<E>(html, recorded);
     if let Ok(folder) = std::env::var("POINTER_LOGS") {
         std::fs::write(format!("{folder}/{name}.txt"), lines.join("\n") + "\n").unwrap();
@@ -219,4 +241,4 @@ macro_rules! recorded {
     };
 }
 
-recorded!(targets, clicks, capture, frames, frame_drag);
+recorded!(targets, clicks, capture, frames, frame_drag, keys);

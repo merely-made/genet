@@ -116,6 +116,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted-worker/lib.rs`
 - `components/genet-scripted/capture.rs`
 - `components/genet-scripted/document.rs`
+- `components/genet-scripted/document/input.rs`
 - `components/genet-scripted/document/pointer.rs`
 - `components/genet-scripted/host.rs`
 - `components/genet-scripted/lib.rs`
@@ -125,6 +126,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted/livery/style_sheets.rs`
 - `components/genet-scripted/tests/fixtures/pointer/log.js`
 - `components/genet-scripted/tests/fixtures/pointer/typed.js`
+- `components/genet-scripted/tests/host_input.rs`
 - `components/genet-scripted/tests/import_rules.rs`
 - `components/genet-scripted/tests/layer_rules.rs`
 - `components/genet-scripted/tests/pointer_input.rs`
@@ -366,6 +368,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/events.rs`
 - `components/script-runtime-api/events/erase.rs`
 - `components/script-runtime-api/fetch.rs`
+- `components/script-runtime-api/focus.rs`
 - `components/script-runtime-api/font_loading.js`
 - `components/script-runtime-api/harness.rs`
 - `components/script-runtime-api/indexeddb.rs`

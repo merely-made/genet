@@ -177,7 +177,7 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
                     return ParsePause::Script(script);
                 },
                 TokenizerResult::Done => {
-                    if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
+                    if self.policy.has_creations() {
                         return ParsePause::Created;
                     }
                     if self.written.get() == 0 || !self.feed_next_chunk() {
@@ -205,7 +205,7 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
             .text
             .find('>')
             .map(|end| end + 1)
-            .filter(|&cut| self.policy.upgrade_at_creation() && cut < chunk.text.len());
+            .filter(|&cut| self.policy.has_defined_elements() && cut < chunk.text.len());
         let next = match after_tag {
             Some(cut) => {
                 let (next, rest) = chunk.split_at(cut as u32);
@@ -236,14 +236,14 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
 
     pub fn resume(&self) -> ParsePause {
         self.written.set(0);
-        if self.policy.upgrade_at_creation() {
+        if self.policy.has_defined_elements() {
             self.reclaim_input();
         }
         loop {
             match self.feed_input() {
                 TokenizerResult::Script(node) => return ParsePause::Script(node),
                 TokenizerResult::Done => {
-                    if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
+                    if self.policy.has_creations() {
                         return ParsePause::Created;
                     }
                     if !self.feed_next_chunk() {
@@ -257,11 +257,9 @@ impl<A: DomAccess> HtmlDocumentParser<A> {
 
     pub fn parser_guard(&self) -> (Vec<NodeId>, Option<NodeId>, Option<NodeId>) {
         let sink = &self.parser.tokenizer.sink.sink;
-        (
-            sink.created_unpopped.borrow().iter().copied().collect(),
-            *sink.anchor.borrow(),
-            *sink.form_element.borrow(),
-        )
+        let open = sink.created_unpopped.borrow();
+        let (anchor, form) = (*sink.anchor.borrow(), *sink.form_element.borrow());
+        guarded(&self.policy, open.iter().copied(), anchor, form)
     }
 
     pub fn script_already_started(&self, node: NodeId) -> bool {

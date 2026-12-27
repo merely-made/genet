@@ -133,14 +133,31 @@ fn a_document_with_no_root_shows_only_the_error() {
 }
 
 #[test]
-fn custom_elements_pause_so_they_can_upgrade_in_place() {
-    let (dom, parser) = parser(&format!("<x-a xmlns='{XHTML}'><x-b/></x-a>"));
-    parser.policy().set_upgrade_at_creation(true);
+fn the_parser_waits_while_a_defined_element_is_built() {
+    let (dom, parser) = parser(&format!("<x-a xmlns='{XHTML}' id='a'><x-b/><x-c/></x-a>"));
+    let policy = parser.policy().clone();
+    policy.set_defined_elements(["x-a".to_owned(), "x-c".to_owned()]);
     assert_eq!(parser.resume(), ParsePause::Created);
-    let created = parser.policy().take_custom_candidates();
-    assert_eq!(created.len(), 1);
-    assert_eq!(local(&dom.borrow(), created[0]), "x-a");
+    let handle = policy.next_creation().expect("x-a waits");
+    assert_eq!(local(&dom.borrow(), handle), "x-a");
+    let made = {
+        let dom = &mut *dom.borrow_mut();
+        assert!(children(dom, dom.document()).is_empty());
+        let name = dom.element_name(handle).expect("a name").clone();
+        let made = dom.create_element(name);
+        policy.settle_creation(dom, made);
+        policy.insert_creation(dom);
+        assert_eq!(children(dom, dom.document()), [made]);
+        made
+    };
     assert_eq!(parser.resume(), ParsePause::Created);
+    let last = policy.next_creation().expect("x-c waits");
+    policy.settle_creation(&mut dom.borrow_mut(), last);
+    policy.insert_creation(&mut dom.borrow_mut());
+    assert_eq!(parser.resume(), ParsePause::Done);
+    let dom = dom.borrow();
+    let names: Vec<_> = children(&dom, made).iter().map(|&node| local(&dom, node)).collect();
+    assert_eq!(names, ["x-b", "x-c"]);
 }
 
 #[test]

@@ -10,8 +10,10 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
             continue;
         }
         let line = match candidate {
+            ReactionCandidate::Upgradable(_) => upgradable(node, dom),
             ReactionCandidate::Connected(_) => format!("C\t{}", node.raw()),
             ReactionCandidate::Disconnected(_) => format!("D\t{}", node.raw()),
+            ReactionCandidate::Moved(_) => format!("M\t{}", node.raw()),
             ReactionCandidate::Adopted {
                 old_document,
                 new_document,
@@ -49,6 +51,115 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
         out.push_str(&line);
     }
     out
+}
+
+fn upgradable(node: NodeId, dom: &ScriptedDom) -> String {
+    let local = dom.qualified_node_name_key(node).map_or("", |name| &*name.local);
+    let is_value = dom.is_value(node).map(str::to_owned);
+    format!("U\t{}\t{}\t{}", node.raw(), escape_key(local), old_field(is_value.as_ref()))
+}
+
+pub(crate) struct Upgradables;
+impl<E: ScriptEngine> NativeFn<E> for Upgradables {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let root = cx.arg(0);
+        let Some(root) = cx.owned_node(&root)? else {
+            return cx.make_string("");
+        };
+        let local = is_argument::<E>(cx, 1)?;
+        let is_value = is_argument::<E>(cx, 2)?;
+        let lines = root.with_dom(|dom| {
+            let found = match &local {
+                Some(local) => dom.upgrade_candidates_named(root.id(), local, is_value.as_deref()),
+                None => dom.upgrade_candidates(root.id()),
+            };
+            let lines: Vec<_> = found.into_iter().map(|id| upgradable(id, dom)).collect();
+            lines.join("\n")
+        });
+        cx.make_string(&lines)
+    }
+}
+
+pub(crate) struct IsValue;
+impl<E: ScriptEngine> NativeFn<E> for IsValue {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let node = cx.arg(0);
+        let Some(node) = cx.owned_node(&node)? else {
+            return Ok(cx.make_null());
+        };
+        match node.with_dom(|dom| dom.is_value(node.id()).map(str::to_owned)) {
+            Some(value) => cx.key_to_value(&value),
+            None => Ok(cx.make_null()),
+        }
+    }
+}
+
+pub(crate) struct Connected;
+impl<E: ScriptEngine> NativeFn<E> for Connected {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let node = cx.arg(0);
+        let is_connected = match cx.owned_node(&node)? {
+            Some(node) => node.with_dom(|dom| dom.is_connected(node.id())),
+            None => false,
+        };
+        if is_connected {
+            cx.make_string("1")
+        } else {
+            Ok(cx.undefined())
+        }
+    }
+}
+
+pub(crate) struct SetPrefix;
+impl<E: ScriptEngine> NativeFn<E> for SetPrefix {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let (node, prefix) = (cx.arg(0), cx.arg(1));
+        let prefix = cx.key_from_value(&prefix)?;
+        if let Some(node) = cx.owned_node(&node)? {
+            node.with_dom(|dom| dom.set_name_prefix(node.id(), &prefix));
+        }
+        Ok(cx.undefined())
+    }
+}
+
+pub(crate) struct CreateLike;
+impl<E: ScriptEngine> NativeFn<E> for CreateLike {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let source = cx.arg(0);
+        let Some(source) = cx.owned_node(&source)? else {
+            return Ok(cx.undefined());
+        };
+        let (name, is_value) = source.with_dom(|dom| {
+            let name = dom.qualified_node_name_key(source.id()).cloned();
+            (name, dom.is_value(source.id()).map(str::to_owned))
+        });
+        let (Some(name), Some(host)) = (name, super::adoption::current_host(cx)) else {
+            return Ok(cx.undefined());
+        };
+        let copy = create_named(&mut host.borrow_mut().dom, name, is_value.as_deref());
+        reflect_pinned::<E>(cx, copy.raw())
+    }
+}
+
+pub(super) fn create_named(
+    dom: &mut ScriptedDom,
+    name: QualName,
+    is_value: Option<&str>,
+) -> NodeId {
+    let id = dom.create_element_key(name);
+    if let Some(value) = is_value {
+        dom.set_is_value(id, value);
+    }
+    id
+}
+
+pub(super) fn is_argument<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    index: usize,
+) -> Result<Option<String>, E::Error> {
+    let value = cx.arg(index);
+    let value = cx.key_from_value(&value)?;
+    Ok(value.strip_prefix('=').map(str::to_owned))
 }
 
 pub(crate) struct State;
@@ -141,6 +252,11 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<SetRecording>("__ceRecording", 1)?;
     engine.set_function::<Take>("__ceTake", 0)?;
     engine.set_function::<Adopted>("__ceAdopted", 3)?;
+    engine.set_function::<Upgradables>("__ceUpgradables", 3)?;
+    engine.set_function::<IsValue>("__ceIsValue", 1)?;
+    engine.set_function::<SetPrefix>("__ceSetPrefix", 2)?;
+    engine.set_function::<Connected>("__ceConnected", 1)?;
+    engine.set_function::<CreateLike>("__ceCreateLike", 1)?;
     engine.set_function::<ReactionMembers>("__ceReactionMembers", 0)?;
     Ok(())
 }

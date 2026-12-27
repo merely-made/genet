@@ -428,6 +428,9 @@ impl ScriptedDom {
         }
         for child in &new_children {
             self.attach_silent(root, *child);
+            if was_connected {
+                self.record_connected(*child);
+            }
         }
         self.nodes_arrived(&new_children);
     }
@@ -613,9 +616,13 @@ impl ScriptedDom {
         let root = self.install_shadow_root(host, init, true);
         if let Some(contents) = self.template_contents_of(template) {
             let children = std::mem::take(&mut self.node_mut(contents).children);
+            let is_connected = self.reaction_recording && self.is_connected(root);
             for child in children {
                 self.node_mut(child).parent = None;
                 self.attach_silent(root, child);
+                if is_connected {
+                    self.record_connected(child);
+                }
             }
         }
         let kids = &mut self.node_mut(host).children;

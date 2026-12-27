@@ -52,6 +52,7 @@ pub(crate) fn clone_into<D: LayoutDom>(
                 for attr in src.attributes(child) {
                     dst.set_attribute(el, attr.name.clone(), attr.value);
                 }
+                dst.take_is_value_from_attributes(el);
                 dst.append_child(dst_parent, el);
                 clone_into(src, child, dst, el);
                 if let Some(state) = src.form_control_state(child) {

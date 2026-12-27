@@ -200,6 +200,7 @@ struct Node {
     option_state: Option<SelectOptionState>,
     custom_validity_message: Option<String>,
     custom_state: CustomElementState,
+    is_value: Option<Box<str>>,
     internals: Option<Box<internals::Internals>>,
 }
 
@@ -228,6 +229,7 @@ impl Node {
             option_state: None,
             custom_validity_message: None,
             custom_state: CustomElementState::Uncustomized,
+            is_value: None,
             internals: None,
         }
     }
@@ -594,6 +596,7 @@ impl ScriptedDom {
             }
         }
         node.set_name_key(name);
+        node.settle_custom_state();
         self.try_push(node)
     }
 
@@ -1633,6 +1636,8 @@ impl ScriptedDom {
                         key(attr.value),
                     ));
                 }
+                node.is_value = node.is_attribute();
+                node.settle_custom_state();
                 if node.option_state.is_some() {
                     node.option_state.as_mut().unwrap().selected = node.attrs.iter().any(|entry| {
                         entry.name.ns == markup5ever::ns!()
@@ -2191,10 +2196,7 @@ impl LayoutDomMut for ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.attach_at(parent, child, reference);
         if was_connected {
-            self.record_disconnected(child);
-        }
-        if self.reaction_recording && self.is_connected(child) {
-            self.record_connected(child);
+            self.record_moved(child);
         }
         if let Some(from_parent) = from_parent {
             self.record_child_list(from_parent, Vec::new(), vec![child], was_previous, was_next);

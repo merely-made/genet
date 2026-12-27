@@ -114,11 +114,21 @@ impl SerializableNode<'_> {
             TraversalScope::IncludeNode => match node.kind {
                 NodeKind::Element => match &node.name {
                     Some(name) => {
+                        let is_value = node
+                            .is_value
+                            .as_deref()
+                            .filter(|_| node.is_attribute().is_none());
+                        let is_name = is_value.map(|_| {
+                            let local = markup5ever::LocalName::from("is");
+                            markup5ever::QualName::new(None, markup5ever::ns!(), local)
+                        });
                         serializer.html.start_elem(
                             name.clone(),
-                            node.attrs
-                                .iter()
-                                .map(|entry| (&entry.name, entry.value.as_str())),
+                            is_name.as_ref().zip(is_value).into_iter().chain(
+                                node.attrs
+                                    .iter()
+                                    .map(|entry| (&entry.name, entry.value.as_str())),
+                            ),
                         )?;
                         self.serialize_shadow_root(serializer)?;
                         self.serialize_children(serializer)?;

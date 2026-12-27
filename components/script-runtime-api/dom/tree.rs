@@ -75,7 +75,11 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElement {
         } else {
             attr_qual(&tag)
         };
-        match with_dom::<E, _>(cx, |dom| dom.create_element_key(name)) {
+        let is_value = super::custom_elements::is_argument::<E>(cx, 2)?;
+        let create = |dom: &mut ScriptedDom| {
+            super::custom_elements::create_named(dom, name, is_value.as_deref())
+        };
+        match with_dom::<E, _>(cx, create) {
             Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
             None => Ok(cx.undefined()),
         }

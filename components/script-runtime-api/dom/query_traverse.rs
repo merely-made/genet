@@ -382,7 +382,11 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElementNS {
             Namespace::from(ns.as_str()),
             LocalName::from(local.as_str()),
         );
-        match with_dom::<E, _>(cx, |dom| dom.create_element_key(qual)) {
+        let is_value = super::custom_elements::is_argument::<E>(cx, 2)?;
+        let create = |dom: &mut ScriptedDom| {
+            super::custom_elements::create_named(dom, qual, is_value.as_deref())
+        };
+        match with_dom::<E, _>(cx, create) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }

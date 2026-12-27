@@ -13,7 +13,7 @@ pub(crate) struct AgentDomState {
     hooks: BTreeMap<RealmId, Rc<dyn Any>>,
     observing: HashSet<RealmId>,
     observer_groups: BTreeMap<RealmId, usize>,
-    reacting: HashSet<RealmId>,
+    is_reacting: bool,
 }
 
 impl AgentDomState {
@@ -27,7 +27,6 @@ impl AgentDomState {
         self.hooks.remove(&realm);
         self.observing.remove(&realm);
         self.observer_groups.remove(&realm);
-        self.reacting.remove(&realm);
     }
 
     pub(crate) fn retire_reflector(&mut self, raw: u64) {
@@ -304,7 +303,7 @@ impl<E: ScriptEngine> NativeFn<E> for RegisterHooks {
                     .entry(realm)
                     .or_insert_with(|| Rc::new(hook));
                 let observing = !state.dom_adoption.observing.is_empty();
-                let reacting = !state.dom_adoption.reacting.is_empty();
+                let reacting = state.dom_adoption.is_reacting;
                 drop(state);
                 host.borrow_mut().dom.set_observing(observing);
                 host.borrow_mut().dom.set_reaction_recording(reacting);
@@ -502,24 +501,23 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 Ok(cx.undefined())
             },
             "ceActive" => {
-                let value = cx.arg(1);
-                let on = cx.value_to_string(&value)? == "true";
-                let realm = cx.current_realm();
                 if let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) {
-                    let (hosts, any) = {
-                        let mut a = agent.borrow_mut();
-                        if on {
-                            a.dom_adoption.reacting.insert(realm);
-                        } else {
-                            a.dom_adoption.reacting.remove(&realm);
-                        }
-                        (super::retained::all_stores(&a), !a.dom_adoption.reacting.is_empty())
-                    };
+                    agent.borrow_mut().dom_adoption.is_reacting = true;
+                    let hosts = super::retained::all_stores(&agent.borrow());
                     for host in hosts.values() {
-                        host.borrow_mut().dom.set_reaction_recording(any);
+                        host.borrow_mut().dom.set_reaction_recording(true);
                     }
                 }
                 Ok(cx.undefined())
+            },
+            "ceReport" | "cePrototype" => {
+                let function = cx.arg(1);
+                let given = cx.arg(2);
+                let realm = match cx.function_realm(&function) {
+                    Some(realm) => realm,
+                    None => cx.current_realm(),
+                };
+                call_hook::<E>(cx, realm, &op, vec![given])
             },
             "ceFlush" => {
                 let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
@@ -541,11 +539,17 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                     if encoded.is_empty() {
                         continue;
                     }
-                    for &realm in hosts.keys() {
-                        if agent.borrow().frames.same_origin(*source, realm) {
-                            let blob = cx.make_string(&encoded)?;
-                            call_hook::<E>(cx, realm, "ceRecords", vec![blob])?;
-                        }
+                    let reader = {
+                        let agent = agent.borrow();
+                        let current = cx.current_realm();
+                        [current, *source].into_iter().chain(hosts.keys().copied()).find(|realm| {
+                            agent.dom_adoption.hooks.contains_key(realm)
+                                && agent.frames.same_origin(*source, *realm)
+                        })
+                    };
+                    if let Some(realm) = reader {
+                        let blob = cx.make_string(&encoded)?;
+                        call_hook::<E>(cx, realm, "ceRecords", vec![blob])?;
                     }
                 }
                 Ok(cx.undefined())

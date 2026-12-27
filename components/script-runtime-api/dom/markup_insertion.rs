@@ -43,6 +43,7 @@ pub struct MarkupState {
     pub(crate) paused: VecDeque<NodeId>,
     pub(crate) blocking: Option<NodeId>,
     pub(crate) writes_refused: u32,
+    pub(crate) creating: Option<Rc<ParserPolicy>>,
 }
 
 impl MarkupState {
@@ -110,6 +111,31 @@ fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() ->
     host.dom.set_parser_guard(open, anchor, form);
     super::body_load::capture_policy(host);
     out
+}
+
+fn refresh_parser_guard(host: &mut HostState) {
+    if let Some(stream) = &host.markup.open_stream {
+        let (open, anchor, form) = stream.parser.parser_guard();
+        host.dom.set_parser_guard(open, anchor, form);
+    }
+}
+
+struct FinishParsed;
+impl<E: ScriptEngine> NativeFn<E> for FinishParsed {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let made = cx.arg(0);
+        let made = cx.owned_node(&made)?.map(|node| node.id());
+        with_host::<E, _>(cx, |host| {
+            if let Some(policy) = host.markup.creating.clone() {
+                match made {
+                    Some(made) => policy.settle_creation(&mut host.dom, made),
+                    None => policy.insert_creation(&mut host.dom),
+                }
+                refresh_parser_guard(host);
+            }
+        });
+        Ok(cx.undefined())
+    }
 }
 
 fn open_stream_close(host: &mut HostState) {
@@ -388,6 +414,7 @@ pub(crate) fn install<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<ReadyStateOf>("__readyState", 0)?;
     engine.set_function::<CurrentScript>("__currentScript", 0)?;
+    engine.set_function::<FinishParsed>("__ceFinishParsed", 1)?;
     engine.set_function::<DocMayOpen>("__docMayOpen", 1)?;
     engine.set_function::<DocMayWrite>("__docMayWrite", 1)?;
     engine.set_function::<DocOpen>("__docOpen", 1)?;

@@ -14,8 +14,9 @@ use crate::{NodeId, SharedHost, checkpoint, document_load, scripts};
 
 const REFRESH: &str = "globalThis.__refreshFrameWindows && __refreshFrameWindows()";
 const REBIND: &str = "globalThis.__rebindDocument && __rebindDocument()";
-const POLICY: &str = "(globalThis.__ceDefinedCount ? __ceDefinedCount() : 0) + ',' + \
-                      (globalThis.__ceShadowDisabledNames ? __ceShadowDisabledNames() : '')";
+const POLICY: &str = "globalThis.__ceDefinedNames ? __ceDefinedNames() : '\\t'";
+
+const INSERT: &str = "globalThis.__ceInsertParsed && __ceInsertParsed()";
 
 pub(crate) struct ParserScript(SharedHost);
 
@@ -60,32 +61,35 @@ fn refresh_policy<'cx, E: ScriptEngine + 'cx>(
     let Some(state) = loader.eval_text(POLICY) else {
         return;
     };
-    let mut parts = state.split(',').filter(|part| !part.is_empty());
-    policy.set_upgrade_at_creation(parts.next().is_some_and(|count| count != "0"));
-    policy.set_shadow_disabled(parts.map(str::to_owned));
+    let (defined, disabled) = state.split_once('\t').unwrap_or_default();
+    let names = |list: &str| -> Vec<String> {
+        list.split('\n').filter(|name| !name.is_empty()).map(str::to_owned).collect()
+    };
+    policy.set_defined_elements(names(defined));
+    policy.set_shadow_disabled(names(disabled));
 }
 
-fn upgrade_created<'cx, E: ScriptEngine + 'cx>(
+fn build_created<'cx, E: ScriptEngine + 'cx>(
     loader: &mut Loader<'_, 'cx, E>,
-    policy: &ParserPolicy,
+    policy: &Rc<ParserPolicy>,
 ) {
-    let created = policy.take_custom_candidates();
-    let live = {
-        let host = loader.page.host.borrow();
-        created
-            .into_iter()
-            .filter(|&id| host.dom.is_live(id))
-            .map(|id| id.raw().to_string())
-            .collect::<Vec<_>>()
-            .join(",")
-    };
-    if live.is_empty() {
-        return;
+    let page = loader.page.host.clone();
+    let outer = page.borrow_mut().markup.creating.replace(policy.clone());
+    while let Some(handle) = policy.next_creation() {
+        checkpoint::clean_up_after_script::<E>(loader.cx, &loader.page.agent);
+        page.borrow_mut().markup.writes_refused += 1;
+        let build = format!("globalThis.__ceBuildParsed && __ceBuildParsed('{}')", handle.raw());
+        let _ = E::eval_from_call(loader.cx, &build);
+        page.borrow_mut().markup.writes_refused -= 1;
+        let _ = E::eval_from_call(loader.cx, INSERT);
+        if policy.next_creation() == Some(handle) {
+            let dom = &mut page.borrow_mut().dom;
+            policy.settle_creation(dom, handle);
+            policy.insert_creation(dom);
+        }
+        refresh_policy(loader, policy);
     }
-    let source = format!("globalThis.__ceUpgradeParsed && __ceUpgradeParsed('{live}')");
-    loader.page.host.borrow_mut().markup.writes_refused += 1;
-    let _ = E::eval_from_call(loader.cx, &source);
-    loader.page.host.borrow_mut().markup.writes_refused -= 1;
+    page.borrow_mut().markup.creating = outer;
 }
 
 pub(crate) fn pump<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) -> Pumped {
@@ -116,7 +120,7 @@ pub(crate) fn pump<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) 
         let Some(policy) = &policy else {
             return Pumped::Dry;
         };
-        upgrade_created(loader, policy);
+        build_created(loader, policy);
         let ends = {
             let mut host = page.host.borrow_mut();
             host.markup.paused.extend(policy.take_foreign_scripts());
@@ -134,7 +138,7 @@ pub(crate) fn pump<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) 
             return Pumped::Dry;
         }
         open_stream_close(&mut page.host.borrow_mut());
-        upgrade_created(loader, policy);
+        build_created(loader, policy);
         let foreign = policy.take_foreign_scripts();
         page.host.borrow_mut().markup.paused.extend(foreign);
     }

@@ -14,6 +14,7 @@ pub use a11y::{
     document_a11y_projection_with_generated_text, document_a11y_projection_with_scroll,
     document_a11y_projection_with_style,
 };
+pub use document_session_api::DocumentA11yRole;
 pub use genet_livery::TextSystem;
 pub use inspect::{ContentReport, OutlineEntry, content_report};
 pub use render::{

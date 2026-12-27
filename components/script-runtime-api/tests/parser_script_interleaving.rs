@@ -581,8 +581,8 @@ fn a_parsed_element_upgrades_at_creation<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.seen.length)"), "3");
     assert_eq!(
         read(&mut rt, "window.seen.join(',')"),
-        "1,2,3",
-        "each upgrade runs at creation, before the next element is parsed"
+        "0,1,2",
+        "each element is built before it is inserted, and before the next one is parsed"
     );
 }
 

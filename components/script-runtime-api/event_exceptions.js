@@ -22,20 +22,20 @@
     try { return reportString(ex); } catch (ignored) { return errorText(ex); }
   }
   function reportException(ex, filename, label, text, muted) {
-    var msg = text === undefined ? errorText(ex) : text;
+    var msg = text === undefined ? errorText(ex) : text, notCanceled = true;
     if (!reporting) {
       reporting = true;
       try {
         var details = { __proto__: null, cancelable: true, message: muted ? 'Script error.' : msg,
           filename: muted ? '' : filename || '', error: muted ? null : ex };
         var ev = eventCore.make('ErrorEvent', 'error', details);
-        var notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
+        notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
         if (notCanceled && workerErrorSink) workerErrorSink(msg, details.filename, 0, 0);
       } catch (ignored) {
       }
       reporting = false;
     }
-    if (reportConsole) {
+    if (notCanceled && reportConsole) {
       evApply(reportConsole, undefined, [label + msg]);
     }
   }

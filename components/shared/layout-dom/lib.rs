@@ -718,13 +718,29 @@ const SHADOW_HOST_LOCAL_NAMES: &[&str] = &[
 ];
 
 pub fn may_host_shadow_tree(local: &str) -> bool {
-    SHADOW_HOST_LOCAL_NAMES.contains(&local) || is_valid_custom_element_local_name(local)
+    SHADOW_HOST_LOCAL_NAMES.contains(&local) || is_custom_element_name(local)
 }
 
-fn is_valid_custom_element_local_name(local: &str) -> bool {
+const RESERVED_NAMES: [&str; 8] = [
+    "annotation-xml",
+    "color-profile",
+    "font-face",
+    "font-face-src",
+    "font-face-uri",
+    "font-face-format",
+    "font-face-name",
+    "missing-glyph",
+];
+
+pub fn is_custom_element_name(local: &str) -> bool {
+    let ends_a_name = |byte: u8| {
+        byte.is_ascii_uppercase()
+            || matches!(byte, 0 | b'\t' | b'\n' | 0x0C | b'\r' | b' ' | b'/' | b'>')
+    };
     local.starts_with(|c: char| c.is_ascii_lowercase())
         && local.contains('-')
-        && !local.bytes().any(|b| b.is_ascii_uppercase())
+        && !local.bytes().any(ends_a_name)
+        && !RESERVED_NAMES.contains(&local)
 }
 
 #[derive(Clone, Copy, Debug)]

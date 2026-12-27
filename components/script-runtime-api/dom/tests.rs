@@ -1131,7 +1131,7 @@ fn custom_elements_html_constructor_works<E: ScriptEngine>() {
          class FancyButton extends HTMLButtonElement { constructor(){ super(); this.ready = 'yes'; } }\
          customElements.define('fancy-button', FancyButton, { extends: 'button' });\
          var button = new FancyButton();\
-         console.log(String(button instanceof FancyButton) + ',' + String(button instanceof HTMLButtonElement) + ',' + button.localName + ',' + button.getAttribute('is') + ',' + button.ready);\
+         console.log(String(button instanceof FancyButton) + ',' + String(button instanceof HTMLButtonElement) + ',' + button.localName + ',' + String(button.getAttribute('is')) + ',' + button.outerHTML + ',' + button.ready);\
          class PlainCtor {}\
          customElements.define('plain-ctor-el', PlainCtor);\
          var plain = Reflect.construct(HTMLElement, [], PlainCtor);\
@@ -1154,7 +1154,7 @@ fn custom_elements_html_constructor_works<E: ScriptEngine>() {
             "TypeError",
             "true,true,fancy-el,FANCY-EL",
             "true,true,sub-fancy",
-            "true,true,button,fancy-button,yes",
+            "true,true,button,null,<button is=\"fancy-button\"></button>,yes",
             "true,undefined,undefined",
             "TypeError",
             "TypeError",
@@ -1183,10 +1183,8 @@ fn custom_elements_customized_builtins_work<E: ScriptEngine>() {
     rt.eval(
         "globalThis.ceLog = [];\
          function logReaction(s){ ceLog.push(s); }\
-         function FancyButton(){ this.setAttribute('upgraded', 'yes'); }\
+         class FancyButton extends HTMLButtonElement { constructor(){ super(); this.setAttribute('upgraded', 'yes'); } }\
          FancyButton.observedAttributes = ['data-state', 'disabled'];\
-         FancyButton.prototype = Object.create(HTMLButtonElement.prototype);\
-         FancyButton.prototype.constructor = FancyButton;\
          FancyButton.prototype.connectedCallback = function(){ logReaction('connected:' + this.id); this.setAttribute('connected', 'yes'); };\
          FancyButton.prototype.disconnectedCallback = function(){ logReaction('disconnected:' + this.id); };\
          FancyButton.prototype.attributeChangedCallback = function(name, oldValue, newValue){ logReaction('attr:' + this.id + ':' + name + ':' + String(oldValue) + '>' + String(newValue)); };\
@@ -1196,22 +1194,18 @@ fn custom_elements_customized_builtins_work<E: ScriptEngine>() {
          old.setAttribute('data-state', 'hot');\
          old.disabled = true;\
          var made = document.createElement('button', { is: 'x-fancy' });\
-         console.log(made.getAttribute('is') + ',' + String(made instanceof FancyButton) + ',' + made.getAttribute('upgraded') + ',' + String(made.isConnected));\
+         console.log(String(made.getAttribute('is')) + ',' + String(made instanceof FancyButton) + ',' + made.getAttribute('upgraded') + ',' + String(made.isConnected));\
          document.body.appendChild(made);\
          document.body.removeChild(made);\
          console.log(String(made.isConnected) + ',' + String(made.getAttribute('connected')));\
          console.log(String(document.getElementById('plain') instanceof FancyButton));\
-         function XCard(){ this.flag = 'card'; }\
-         XCard.prototype = Object.create(HTMLElement.prototype);\
-         XCard.prototype.constructor = XCard;\
+         class XCard extends HTMLElement { constructor(){ super(); this.flag = 'card'; } }\
          XCard.prototype.connectedCallback = function(){ logReaction('connected-card:' + this.id); };\
          customElements.define('x-card', XCard);\
          var card = document.getElementById('card');\
          console.log(String(card instanceof XCard) + ',' + String(card instanceof HTMLElement) + ',' + card.flag);\
          var detached = document.createElement('button', { is: 'x-late' });\
-         function LateButton(){ this.setAttribute('late', 'yes'); }\
-         LateButton.prototype = Object.create(HTMLButtonElement.prototype);\
-         LateButton.prototype.constructor = LateButton;\
+         class LateButton extends HTMLButtonElement { constructor(){ super(); this.setAttribute('late', 'yes'); } }\
          customElements.define('x-late', LateButton, { extends: 'button' });\
          console.log(String(detached instanceof LateButton));\
          customElements.upgrade(detached);\
@@ -1236,7 +1230,7 @@ fn custom_elements_customized_builtins_work<E: ScriptEngine>() {
         rt.host().borrow().console,
         vec![
             "true,true,yes,yes",
-            "x-fancy,true,yes,false",
+            "null,true,yes,false",
             "false,yes",
             "false",
             "true,true,card",
@@ -1271,9 +1265,7 @@ fn custom_elements_adoption_works<E: ScriptEngine>() {
         "document.title = 'main';\
          globalThis.adoptLog = [];\
          function logAdopt(s){ adoptLog.push(s); }\
-         function XAdopt(){}\
-         XAdopt.prototype = Object.create(HTMLElement.prototype);\
-         XAdopt.prototype.constructor = XAdopt;\
+         class XAdopt extends HTMLElement {}\
          XAdopt.prototype.connectedCallback = function(){ logAdopt('connected:' + this.ownerDocument.title); };\
          XAdopt.prototype.disconnectedCallback = function(){ logAdopt('disconnected'); };\
          XAdopt.prototype.adoptedCallback = function(oldDocument, newDocument){ logAdopt('adopted:' + oldDocument.title + '>' + newDocument.title); };\
@@ -1298,7 +1290,8 @@ fn custom_elements_adoption_works<E: ScriptEngine>() {
         "console.log(String(node.ownerDocument === otherDoc));\
          console.log('step2:' + adoptLog.join('|'));\
          adoptLog = [];\
-         globalThis.detached = otherDoc.createElement('x-adopt');\
+         globalThis.detached = otherDoc.adoptNode(document.createElement('x-adopt'));\
+         adoptLog = [];\
          console.log(String(detached.ownerDocument === otherDoc));\
          document.adoptNode(detached);",
     )
@@ -1309,7 +1302,7 @@ fn custom_elements_adoption_works<E: ScriptEngine>() {
         "console.log(String(detached.ownerDocument === document));\
          console.log('step3:' + adoptLog.join('|'));\
          adoptLog = [];\
-         globalThis.connected = otherDoc.createElement('x-adopt');\
+         globalThis.connected = document.createElement('x-adopt');\
          otherDoc.body.appendChild(connected);",
     )
     .expect("custom elements connected setup script");
@@ -3478,7 +3471,8 @@ fn census_p4_parser_upgrade_policy_does_not_reenter_constructor<E: ScriptEngine>
         &NoScriptLoader,
     );
     rt.eval(
-        "globalThis.calls = 0; globalThis.armed = false; globalThis.initialCaught = false;\
+        "globalThis.calls = 0; globalThis.armed = false; globalThis.reported = [];\
+         onerror = function(message, file, line, column, error) { reported.push(error.message); return true; };\
          class CensusP4 extends HTMLElement {\
            constructor() { super(); calls++;\
              if (calls === 1) throw new TypeError('expected initial parser upgrade failure');\
@@ -3486,9 +3480,9 @@ fn census_p4_parser_upgrade_policy_does_not_reenter_constructor<E: ScriptEngine>
            }\
          }\
          var node = document.querySelector('census-p4-element');\
-         try { customElements.define('census-p4-element', CensusP4); }\
-         catch (e) { if (e && e.message === 'expected initial parser upgrade failure') initialCaught = true; else throw e; }\
-         if (!initialCaught || calls !== 1) throw new Error('unexpected initial parser upgrade: ' + calls);",
+         customElements.define('census-p4-element', CensusP4);\
+         if (reported.join() !== 'expected initial parser upgrade failure' || calls !== 1)\
+           throw new Error('unexpected initial parser upgrade: ' + calls + reported);",
     )
     .expect("capture expected initial parser-upgrade failure");
     rt.eval("document.body.removeChild(node);")

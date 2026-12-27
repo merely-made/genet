@@ -27,10 +27,9 @@ pub struct ParserPolicy {
 #[derive(Default)]
 struct PolicyState {
     shadow_disabled: HashSet<String>,
-    custom_candidates: Vec<NodeId>,
+    creations: Creations,
     foreign_scripts: Vec<NodeId>,
     parser_created_scripts: HashSet<NodeId>,
-    upgrade_at_creation: bool,
 }
 
 impl ParserPolicy {
@@ -40,22 +39,6 @@ impl ParserPolicy {
 
     pub fn set_shadow_disabled(&self, names: impl IntoIterator<Item = String>) {
         self.inner.borrow_mut().shadow_disabled = names.into_iter().collect();
-    }
-
-    pub fn take_custom_candidates(&self) -> Vec<NodeId> {
-        std::mem::take(&mut self.inner.borrow_mut().custom_candidates)
-    }
-
-    pub fn set_upgrade_at_creation(&self, on: bool) {
-        self.inner.borrow_mut().upgrade_at_creation = on;
-    }
-
-    pub fn upgrade_at_creation(&self) -> bool {
-        self.inner.borrow().upgrade_at_creation
-    }
-
-    pub fn has_custom_candidates(&self) -> bool {
-        !self.inner.borrow().custom_candidates.is_empty()
     }
 
     pub fn take_foreign_scripts(&self) -> Vec<NodeId> {
@@ -72,10 +55,6 @@ impl ParserPolicy {
 
     fn shadow_is_disabled(&self, local: &str) -> bool {
         self.inner.borrow().shadow_disabled.contains(local)
-    }
-
-    fn note_custom_candidate(&self, id: NodeId) {
-        self.inner.borrow_mut().custom_candidates.push(id);
     }
 
     fn note_foreign_script(&self, id: NodeId) {
@@ -141,9 +120,22 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
         *anchor = Some(parent);
     }
 
+    fn element_of(&self, handle: &NodeId) -> NodeId {
+        self.policy.element_of(*handle)
+    }
+
+    fn element_in(&self, child: NodeOrText<NodeId>) -> NodeOrText<NodeId> {
+        match child {
+            NodeOrText::AppendNode(node) => NodeOrText::AppendNode(self.element_of(&node)),
+            text => text,
+        }
+    }
+
     fn append_node_or_text(&self, parent: NodeId, child: NodeOrText<NodeId>) {
         match child {
-            NodeOrText::AppendNode(node) => self.access.with(|dom| dom.append_child(parent, node)),
+            NodeOrText::AppendNode(node) => {
+                insert_parsed_node(&self.access, &self.policy, parent, node, None);
+            },
             NodeOrText::AppendText(text) => {
                 let node = self.access.with(|dom| {
                 if let Some(last) = dom.dom_children(parent).last() {
@@ -179,9 +171,10 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn elem_name<'a>(&'a self, target: &'a NodeId) -> ScriptedElemName {
+        let target = self.element_of(target);
         self.access.with(|dom| {
             ScriptedElemName(
-                dom.element_name(*target)
+                dom.element_name(target)
                     .expect("node is not an element")
                     .clone(),
             )
@@ -191,7 +184,7 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> NodeId {
         let is_foreign_script = name.ns != ns!(html) && &*name.local == "script";
         let is_form = &*name.local == "form";
-        let id = create_parsed_element(&self.access, &self.policy, name, &attrs);
+        let id = create_parsed_element(&self.access, &self.policy, name, attrs);
         if flags.template {
             let contents = self.access.with(|dom| dom.ensure_template_contents(id));
             self.content_target.borrow_mut().insert(id, contents);
@@ -220,14 +213,15 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn append(&self, parent: &NodeId, child: NodeOrText<NodeId>) {
+        let (parent, child) = (self.element_of(parent), self.element_in(child));
         self.note_insertion(
-            *parent,
+            parent,
             match &child {
                 NodeOrText::AppendNode(node) => Some(*node),
                 NodeOrText::AppendText(_) => None,
             },
         );
-        self.append_node_or_text(*parent, child);
+        self.append_node_or_text(parent, child);
     }
 
     fn pop(&self, node: &NodeId) {
@@ -236,13 +230,14 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
             *self.form_element.borrow_mut() = None;
         }
         let mut anchor = self.anchor.borrow_mut();
-        if *anchor == Some(*node) {
-            *anchor = self.access.with(|dom| dom.parent(*node));
+        let element = self.element_of(node);
+        if anchor.is_some_and(|anchor| self.element_of(&anchor) == element) {
+            *anchor = self.access.with(|dom| dom.parent(element));
         }
     }
 
     fn append_before_sibling(&self, sibling: &NodeId, child: NodeOrText<NodeId>) {
-        let sibling = *sibling;
+        let (sibling, child) = (self.element_of(sibling), self.element_in(child));
         if let Some(parent) = self.access.with(|dom| dom.parent(sibling)) {
             self.note_insertion(
                 parent,
@@ -253,12 +248,11 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
             );
         }
         match child {
-            NodeOrText::AppendNode(node) => self.access.with(|dom| {
-                let Some(parent) = dom.parent(sibling) else {
-                    return;
-                };
-                dom.insert_before(parent, node, Some(sibling));
-            }),
+            NodeOrText::AppendNode(node) => {
+                if let Some(parent) = self.access.with(|dom| dom.parent(sibling)) {
+                    insert_parsed_node(&self.access, &self.policy, parent, node, Some(sibling));
+                }
+            },
             NodeOrText::AppendText(text) => {
                 let node = self.access.with(|dom| {
                 let parent = dom.parent(sibling)?;
@@ -285,11 +279,13 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
         prev_element: &NodeId,
         child: NodeOrText<NodeId>,
     ) {
-        let has_parent = self.access.with(|dom| dom.parent(*element).is_some());
+        let table = self.element_of(element);
+        let has_parent = self.access.with(|dom| dom.parent(table).is_some());
         if has_parent {
             self.append_before_sibling(element, child);
         } else {
-            self.append_node_or_text(*prev_element, child);
+            let child = self.element_in(child);
+            self.append_node_or_text(self.element_of(prev_element), child);
         }
     }
 
@@ -319,7 +315,7 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn same_node(&self, x: &NodeId, y: &NodeId) -> bool {
-        x == y
+        self.element_of(x) == self.element_of(y)
     }
 
     fn set_quirks_mode(&self, mode: QuirksMode) {
@@ -343,13 +339,15 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn remove_from_parent(&self, target: &NodeId) {
-        self.access.with(|dom| dom.remove_child(*target));
+        let target = self.element_of(target);
+        self.access.with(|dom| dom.remove_child(target));
     }
 
     fn reparent_children(&self, node: &NodeId, new_parent: &NodeId) {
-        let children: Vec<NodeId> = self.access.with(|dom| dom.dom_children(*node).collect());
+        let (node, new_parent) = (self.element_of(node), self.element_of(new_parent));
+        let children: Vec<NodeId> = self.access.with(|dom| dom.dom_children(node).collect());
         for child in children {
-            self.access.with(|dom| dom.append_child(*new_parent, child));
+            self.access.with(|dom| dom.append_child(new_parent, child));
         }
     }
 
@@ -358,8 +356,9 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn allow_declarative_shadow_roots(&self, intended_parent: &NodeId) -> bool {
+        let intended_parent = self.element_of(intended_parent);
         let local = self.access.with(|dom| {
-            dom.element_name(*intended_parent)
+            dom.element_name(intended_parent)
                 .map(|n| n.local.to_string())
         });
         match local {
@@ -374,7 +373,7 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
         template: &NodeId,
         attrs: &[Attribute],
     ) -> bool {
-        let host = *location;
+        let host = self.element_of(location);
         let template = *template;
         let attr = |name: &str| {
             attrs
@@ -423,33 +422,21 @@ pub enum ParsePause {
     Done,
 }
 
-fn create_parsed_element<A: DomAccess>(
-    access: &A,
+fn guarded(
     policy: &ParserPolicy,
-    name: QualName,
-    attributes: &[Attribute],
-) -> NodeId {
-    let is_script = &*name.local == "script";
-    let is_custom_candidate = name.ns == ns!(html)
-        && (name.local.contains('-') || attributes.iter().any(|a| *a.name.local == *"is"));
-    let id = access.with(|dom| {
-        let id = dom.create_element(name);
-        for attribute in attributes {
-            dom.set_attribute(id, attribute.name.clone(), &attribute.value);
-        }
-        id
-    });
-    if is_custom_candidate {
-        policy.note_custom_candidate(id);
-    }
-    if is_script {
-        policy.note_parser_created_script(id);
-    }
-    id
+    open: impl IntoIterator<Item = NodeId>,
+    anchor: Option<NodeId>,
+    form: Option<NodeId>,
+) -> (Vec<NodeId>, Option<NodeId>, Option<NodeId>) {
+    let mut open: Vec<NodeId> = open.into_iter().map(|id| policy.element_of(id)).collect();
+    open.extend(policy.nodes_in_creation());
+    (open, anchor.map(|id| policy.element_of(id)), form)
 }
 
+mod creation;
 mod document_parser;
 mod xml_document;
+use creation::{Creations, create_parsed_element, insert_parsed_node};
 pub use document_parser::HtmlDocumentParser;
 pub use xml_document::XmlDocumentParser;
 pub(crate) use xml_document::parse_xml_document;
@@ -551,10 +538,6 @@ mod tests {
         }
     }
 
-    fn policy_drain<A: DomAccess>(parser: &HtmlDocumentParser<A>) {
-        parser.policy().take_custom_candidates();
-    }
-
     fn parse_pauses(html: &str) -> (Rc<RefCell<ScriptedDom>>, Vec<String>) {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
@@ -564,9 +547,7 @@ mod tests {
         loop {
             match parser.resume() {
                 ParsePause::Done => break,
-                ParsePause::Created => {
-                    policy_drain(&parser);
-                },
+                ParsePause::Created => unreachable!("no element is defined"),
                 ParsePause::Script(node) => {
                     let text = {
                         let dom = dom.borrow();
@@ -656,10 +637,10 @@ mod tests {
 
     #[test]
     fn each_script_writes_right_behind_itself() {
-        for upgrade_at_creation in [false, true] {
+        for defined in [None, Some("x-other".to_owned())] {
             let dom = Rc::new(RefCell::new(ScriptedDom::new()));
             let policy = Rc::new(ParserPolicy::new());
-            policy.set_upgrade_at_creation(upgrade_at_creation);
+            policy.set_defined_elements(defined);
             let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
             parser.push_source("<body><script>outer</script><i id=source></i>");
             assert!(matches!(parser.resume(), ParsePause::Script(_)));

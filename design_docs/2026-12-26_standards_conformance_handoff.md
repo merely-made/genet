@@ -189,14 +189,19 @@ Emblem's `pictograph`, Cambium, Graphshell and Turnstone use `paint_list_api` to
 ## What changed for hosts
 
 Cambium, Graphshell, Turnstone, Woodshed, Emblem and Isocosm take Genet by `branch = "main"`. None of them used
-the removed names when they were searched.
+the removed names when they were searched. Cambium (`9a958ff7`) compiles against this without a change; the
+others weren't compiled.
 
 - **No host sets `Device.resolution`** (only `genet-scripted/livery.rs` does). Boxes, pictures and baselines are
   painted on whole device pixels now, so at a window scale other than 1 they snap to whole CSS pixels until the
   host gives its window's scale there. `resolution` media queries become right with it. A host's vector images
   keep their exact place.
-- Cambium's `tests/tip_layout.rs` waited for this; run it, and `.command-menu-bar` once `inline-flex` works. Its
-  own workarounds for transforms in scroll sizes and for right-to-left tables stay needed.
+- **Three of Cambium's tests need a new number**: `check` in `cambium-rootstock/src/semantics/text/measure/tests.rs`
+  compares the top of a letter's box with that of the painted selection. A letter is as high as its font's
+  content area now (16px in the test), the selection as the line (20px); compare their middles. The other
+  1,646 tests of `cambium`, `cambium-rootstock` and `cambium-desktop` pass.
+- Try `.command-menu-bar` once `inline-flex` works. Cambium's workarounds for transforms in scroll sizes and for
+  right-to-left tables stay needed.
 - Sizes that move: buttons and drop-downs are as wide as their label, floats beside text count in shrink-to-fit
   widths, an inline element has one box per line as high as its font, `Range` and `text_rects` give the font's
   content area, a minimum wins over a smaller maximum, positioned boxes follow their containing block in
@@ -230,6 +235,9 @@ run each. The drafts are also on the branch `standards-drafts` of this repositor
 - WPT: `genet-wpt` on this machine for reference tests (`wpt/dirs.py`, whole folders side by side), upstream
   wptrunner on the M4 (`~/Code/output/genet-conformance-20261222/runset1.sh <build> <list> <out>`). Use one
   device pixel per CSS pixel. Lists: `bigA.txt`, `bigB.txt`, `worse20.txt`, `worseA22.txt`, `worseB22.txt`.
+  Builds: `after24` (this rewrite) and `main22` (main before it). `build24.sh` makes one from a worktree
+  `~/Code/worktrees/genet-conformance`, which is gone and has to be made again; `tools/` holds the scripts that
+  compare runs.
   Numbers in the [Buckram
   receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-07_buckram_remaining_plan_receipts.md).
 - Compare a new fault with `main` before calling it a regression, and with a second browser before calling it a

@@ -178,6 +178,11 @@ impl Registry {
     pub fn has_non_passive(&self, targets: &[TargetKey], event_type: &str) -> bool {
         targets.iter().any(|t| {
             self.lists.get(t).is_some_and(|list| {
+                let event_type = if event_type == "wheel" && !self.has_listener(*t, event_type) {
+                    "mousewheel"
+                } else {
+                    event_type
+                };
                 list.iter()
                     .any(|l| *l.event_type == *event_type && !l.passive)
             })

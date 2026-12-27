@@ -130,11 +130,9 @@ impl<E: ScriptEngine> Runtime<E> {
         let host = host.borrow();
         let scope = FocusScope::new(&host.dom, host.dom.document());
         scope.sequential_where(after, back, false, |node| {
-            geometry.as_ref().is_none_or(|g| {
-                g.client_rects(node.raw())
-                    .iter()
-                    .any(|r| r[2] > 0.0 && r[3] > 0.0)
-            })
+            geometry
+                .as_ref()
+                .is_none_or(|g| g.rendered_for_focus(node.raw()))
         })
     }
 

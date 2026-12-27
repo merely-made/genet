@@ -42,6 +42,11 @@ pub struct InvokeResult {
 pub trait Invoker {
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult;
 
+    /// An older name for the same event, only at targets without a listener for its type.
+    fn fallback_type(&self) -> Option<&'static str> {
+        None
+    }
+
     fn listener_generation(&self, _target: TargetKey, _listener: &Listener) -> Option<u64> {
         None
     }
@@ -124,7 +129,12 @@ pub fn dispatch_walk(
             }
             let target = items[..=index].iter().rev().find_map(|i| i.adjusted);
             registry.borrow_mut().set_current(dispatch_id, Some(item.target));
-            let listeners = registry.borrow().snapshot(item.target, &event.event_type);
+            let mut listeners = registry.borrow().snapshot(item.target, &event.event_type);
+            if listeners.is_empty() {
+                if let Some(legacy) = invoker.fallback_type() {
+                    listeners = registry.borrow().snapshot(item.target, legacy);
+                }
+            }
             for listener in listeners {
                 if listener.is_removed() {
                     continue;

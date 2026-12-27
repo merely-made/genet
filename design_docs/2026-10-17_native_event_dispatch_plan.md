@@ -467,8 +467,14 @@ field active, commits pending edits and suppresses input until it returns.
 The focus generation in `dom/bootstrap.js` belongs to the agent: even a
 listener in another document can overtake the current change.
 
+Tab checks whether CSS renders a candidate, not whether the box has
+positive area. Even an empty container can be a tab stop.
+
 The wheel follows the hit path, independently of focus and capture. It
-fires once. Unless cancelled, the first box or viewport with room consumes
+fires once. As in [Blink](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/dom/events/event_target.cc#L987-L1018),
+a target without a `wheel` listener can receive that same trusted event
+under the older name `mousewheel`. Cancellation and object identity carry
+through to the next target. Unless cancelled, the first box or viewport with room consumes
 the movement. Livery records actual changes, including script and focus
 scrolls. `script-runtime-api/scroll.rs` takes one snapshot across documents
 before dispatching resize, scroll and scrollend ahead of animation callbacks.

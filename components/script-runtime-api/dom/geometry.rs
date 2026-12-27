@@ -80,6 +80,10 @@ pub trait GeometryHandler {
 
     fn client_rects(&self, node: u64) -> Vec<[f32; 4]>;
 
+    fn rendered_for_focus(&self, node: u64) -> bool {
+        !self.client_rects(node).is_empty()
+    }
+
     fn metrics(&self, node: u64) -> Option<ElementMetrics>;
 
     fn set_scroll(&self, node: u64, left: Option<f32>, top: Option<f32>);

@@ -2114,6 +2114,20 @@ impl GeometryHandler for LiveryGeometry {
         .flatten()
     }
 
+    fn rendered_for_focus(&self, node: u64) -> bool {
+        use livery::values::{Display, Visibility};
+        let node = NodeId::from_raw(node);
+        self.with_layout(|host, state| {
+            let frame = state.frame.as_ref()?;
+            let style = frame.styles.get(node)?;
+            if style.visibility != Visibility::Visible || style.display == Display::Contents {
+                return Some(false);
+            }
+            let path = std::iter::successors(Some(node), |&id| layout_dom_api::flat_parent(&host.dom, id));
+            Some(!path.filter_map(|id| frame.styles.get(id)).any(|s| s.display == Display::None))
+        }).flatten().unwrap_or(false)
+    }
+
     fn client_rects(&self, node: u64) -> Vec<[f32; 4]> {
         let node = NodeId::from_raw(node);
         self.with_layout(|host, state| {

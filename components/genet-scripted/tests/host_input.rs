@@ -214,6 +214,51 @@ fn view_events<E: ScriptEngine>() {
     );
 }
 
+fn fallback<E: ScriptEngine>() {
+    let mut doc = open::<E>(SCROLLERS);
+    doc.evaluate(
+        r#"
+        var log=[], saved, hit=document.querySelector('#hit'), box=document.querySelector('#box');
+        hit.addEventListener('mousewheel', e => {
+            saved=e;
+            log.push(e.type+':'+e.isTrusted+':'+e.cancelable);
+            e.preventDefault();
+        }, {passive:false});
+        box.addEventListener('wheel',e=>log.push(e.type+':'+(e===saved)+':'+e.defaultPrevented));
+        box.addEventListener('mousewheel',()=>log.push('duplicate'));
+        hit.dispatchEvent(new WheelEvent('wheel', {bubbles:true}));
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        doc.evaluate_to_string("log.splice(0).join('/')").unwrap(),
+        "wheel:false:false"
+    );
+    assert!(doc.scroll_at(15.0, 15.0, 0.0, 30.0));
+    assert_eq!(
+        doc.evaluate_to_string("log.concat(saved.type,box.scrollTop).join('/')")
+            .unwrap(),
+        "mousewheel:true:true/wheel:true:true/wheel/0"
+    );
+}
+
+fn zero_boxes<E: ScriptEngine>() {
+    let mut doc = open::<E>(
+        r#"<!doctype html><style>
+        #zero {width:0;height:0} .gone {display:none} .invisible {visibility:hidden}
+        </style><div class=gone><input></div><input class=invisible>
+        <div id=zero tabindex=0></div><object id=obj type=text/html></object>
+        <video id=vid controls></video><button id=last>done</button>"#,
+    );
+    for expected in ["zero", "obj", "vid", "last"] {
+        assert!(doc.move_focus(false, false));
+        assert_eq!(
+            doc.evaluate_to_string("document.activeElement.id").unwrap(),
+            expected
+        );
+    }
+}
+
 fn retired_scroller<E: ScriptEngine>() {
     let mut doc = open::<E>(SCROLLERS);
     doc.evaluate(
@@ -233,6 +278,14 @@ fn retired_scroller<E: ScriptEngine>() {
 
 macro_rules! cases {
     ($engine:ty) => {
+        #[test]
+        fn trusted_wheel_uses_one_event_and_a_per_target_legacy_name() {
+            super::fallback::<$engine>();
+        }
+        #[test]
+        fn tab_reaches_rendered_zero_size_boxes_but_not_hidden_fields() {
+            super::zero_boxes::<$engine>();
+        }
         #[test]
         fn fragment_starts_tab_and_only_the_child_matches_focus() {
             super::fragment::<$engine>();

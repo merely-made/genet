@@ -4539,3 +4539,11 @@ fn scripted_session_selected_text_serves_copy() {
         &ScriptedSessionEngine::<script_engine_boa::BoaEngine, _>::new("genet.scripted", NoFetch),
     );
 }
+
+#[cfg(all(feature = "scripted", genet_vano, target_pointer_width = "64"))]
+#[test]
+fn nova_scripted_session_selected_text_serves_copy() {
+    selected_text_follows_document_and_control_selection(
+        &ScriptedSessionEngine::<script_engine_nova::NovaEngine, _>::new("genet.scripted", NoFetch),
+    );
+}

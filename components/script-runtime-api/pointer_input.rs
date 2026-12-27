@@ -168,12 +168,13 @@ impl<E: ScriptEngine> Runtime<E> {
         let Ok(host) = self.host_in_realm(spot.realm) else { return Ok(false) };
         {
             let host = host.borrow();
-            if !host.dom.is_connected(spot.node)
-                || host.dom.element_name(spot.node).is_some_and(|name| {
-                    matches!(name.local.as_str(), "input" | "textarea" | "select" | "button")
-                })
-            {
+            if !host.dom.is_connected(spot.node) {
                 return Ok(false);
+            }
+            if host.dom.element_name(spot.node).is_some_and(|name| {
+                matches!(name.local.as_str(), "input" | "textarea" | "select" | "button")
+            }) {
+                return Ok(true);
             }
         }
         Ok(self.private_form_host(spot.node.raw(), "selectStart", "")?

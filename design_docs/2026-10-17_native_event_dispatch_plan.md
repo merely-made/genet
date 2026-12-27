@@ -563,7 +563,7 @@ check then resolves on the preceding Meta+v. Keep modifier releases and
 listener checkpoints intact. Two keyboard files require manual input.
 Evidence: `Code/testing/genet/shaders-focus-1214/{baseline,verified}`.
 
-Remaining boundaries: rendering-time fixup (including ResizeObserver),
+Remaining boundaries as of 2026-12-14: rendering-time fixup (including ResizeObserver),
 computed visibility, cross-document focus chains, focus scrolling and
 directional focusgroup behavior. The shared native/Cambium traversal and
 focus-exit gates are still open. These are automated scripted-host checks,
@@ -682,3 +682,15 @@ there.
 Open: `StorageEvent` (with web storage), `DeviceMotionEvent`,
 `DeviceOrientationEvent`, `SecurityPolicyViolationEvent`,
 `PromiseRejectionEvent`.
+
+## Decisions
+
+### native_event_dispatch D1 (2026-12-27, new)
+
+Mark: "Keep session wrapping and support leaving the page for browser hosts, using one traversal with a host option (Recommended)"
+
+`Runtime::move_focus(back, wrap)` applies the option only after the top
+document runs out of candidates. The document session passes `true`;
+a browser host passes `false` and can take focus when the walk exits.
+
+Links: area input · summary Let the host choose whether Tab wraps at the page edge

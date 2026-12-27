@@ -187,6 +187,21 @@ fn only_elements_that_somebody_listens_to_are_asked<E: ScriptEngine>() {
     assert_eq!((lines.as_str(), asked().as_str()), ("five error", "five"));
 }
 
+fn detached_styles_wait_through_collection<E: ScriptEngine>() {
+    let mut rt = page::<E>(&Sheets::default());
+    rt.eval(
+        "add('heard', 'at hand').remove();
+             document.head.appendChild(make('unheard')).remove();",
+    )
+    .expect("append and remove");
+    rt.collect_garbage();
+    rt.run_microtasks();
+    rt.collect_garbage();
+    assert_eq!(run(&mut rt, ""), "heard load");
+    rt.collect_garbage();
+    assert_eq!(run(&mut rt, ""), "");
+}
+
 fn the_window_waits_for_its_sheets<E: ScriptEngine>() {
     let sheets = Sheets::default();
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -241,5 +256,6 @@ both!(
     a_style_element_tells_after_each_change,
     links_follow_their_attributes,
     only_elements_that_somebody_listens_to_are_asked,
+    detached_styles_wait_through_collection,
     the_window_waits_for_its_sheets,
 );

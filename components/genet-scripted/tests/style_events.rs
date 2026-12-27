@@ -335,6 +335,27 @@ fn sheets_stay_when_the_address_changes<E: ScriptEngine>() {
     assert!(page.asked().iter().all(|path| !path.ends_with(".css")));
 }
 
+fn pending_loads_follow_a_style_into_a_frame<E: ScriptEngine>() {
+    let mut page = Page::<E>::open(&[], &format!("{HELPERS}<iframe id=f></iframe>"));
+    let lines = page.run(
+        "var child = at('f').contentDocument;
+         var s = make('style', 'moved');
+         s.onload = event => log(event.type, event.target === s, s.ownerDocument === child);
+         document.head.append(s);
+         child.head.append(s);",
+    );
+    assert_eq!(lines, ["load true true", "load true true"]);
+    page.document
+        .evaluate("document.head.append(s);")
+        .expect("queue a load in the outer document");
+    page.document
+        .evaluate("child.adoptNode(s);")
+        .expect("move it before the task runs");
+    page.turn(4);
+    assert_eq!(page.lines(), ["load true true"]);
+    assert!(page.run("").is_empty());
+}
+
 fn frames_and_shadow_trees_tell_their_own_elements<E: ScriptEngine>() {
     let body = "<iframe srcdoc=\"<style id=inner onload=parent.told(event)></style>\"></iframe><div id=host></div>";
     let mut page = Page::<E>::open(&[], &format!("{HELPERS}{body}"));
@@ -386,5 +407,6 @@ on_both_engines!(
     a_sheet_that_nobody_waits_for_is_loaded_late,
     inserted_imports_load,
     sheets_stay_when_the_address_changes,
+    pending_loads_follow_a_style_into_a_frame,
     frames_and_shadow_trees_tell_their_own_elements,
 );

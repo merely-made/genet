@@ -490,7 +490,10 @@ impl HostState {
         if root == LayoutDom::document(&self.dom) {
             return true;
         }
-        let pending: Vec<_> = self.scripts.pending().collect();
+        let pending: Vec<_> = self.scripts.pending()
+            .chain(self.dom.waiting_style_owners())
+            .chain(self.style_events.waiting())
+            .collect();
         pending
             .into_iter()
             .any(|node| self.tree_root_of(node) == Some(root))

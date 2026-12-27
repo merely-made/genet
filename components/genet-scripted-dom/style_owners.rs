@@ -53,6 +53,11 @@ impl ScriptedDom {
         !self.style_owners.changed.is_empty()
     }
 
+    /// Owners whose script objects must survive until the next checkpoint.
+    pub fn waiting_style_owners(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.style_owners.waiting()
+    }
+
     /// The style and link elements that have come into the document since the last call, or changed
     /// so that their sheets have to be read again. The one that changed last comes last.
     pub fn take_changed_style_owners(&mut self) -> Vec<ChangedSheet> {
@@ -164,6 +169,43 @@ mod tests {
     fn changed(dom: &mut ScriptedDom) -> Vec<(NodeId, u32)> {
         let changed = dom.take_changed_style_owners().into_iter();
         changed.map(|sheet| (sheet.owner, sheet.changes)).collect()
+    }
+
+    #[test]
+    fn a_detached_owner_lives_until_its_change_is_taken() {
+        let (mut dom, root, style, link) = page();
+        dom.append_child(root, style);
+        dom.remove(style);
+        dom.remove(link);
+        dom.collect([]);
+        assert!(dom.is_live(style));
+        assert!(!dom.is_live(link));
+        assert_eq!(changed(&mut dom), [(style, 1)]);
+        dom.collect([]);
+        assert!(!dom.is_live(style));
+    }
+
+    #[test]
+    fn changes_follow_their_subtree_and_keep_their_counts() {
+        let (mut source, root, style, link) = page();
+        let mut destination = ScriptedDom::new();
+        let group = element(&mut source, "div");
+        source.append_child(root, group);
+        source.append_child(group, style);
+        source.set_text_content(style, "p {}");
+        source.append_child(root, link);
+        source.remove(group);
+        source
+            .transfer_detached_subtree_preserving_mutations_to(&mut destination, group)
+            .expect("move the group");
+        source.collect([]);
+        destination.collect([]);
+        assert!(!source.is_live(style));
+        assert_eq!(changed(&mut source), [(link, 1)]);
+        assert!(destination.is_live(group));
+        assert_eq!(changed(&mut destination), [(style, 2)]);
+        destination.collect([]);
+        assert!(!destination.is_live(style));
     }
 
     #[test]

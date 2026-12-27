@@ -113,6 +113,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     shadow::install(engine)?;
     custom_elements::install(engine)?;
+    registries::install(engine)?;
     event_handlers::install(engine)?;
     markup_insertion::install(engine)?;
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
@@ -148,7 +149,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<SetAttribute<true>>("__setAttribute", 3)?;
     engine.set_function::<SetAttribute<false>>("__setContentAttribute", 3)?;
     engine.set_function::<SetTextContent>("__setTextContent", 2)?;
-    engine.set_function::<GetInnerHtml>("__getInnerHtml", 1)?;
+    engine.set_function::<GetInnerHtml>("__getInnerHtml", 2)?;
     engine.set_function::<SetInnerHtml>("__setInnerHtml", 2)?;
     engine.set_function::<GetElementById>("__getElementById", 2)?;
     engine.set_function::<NamedElement>("__namedElement", 2)?;
@@ -179,7 +180,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<DocumentCompatMode>("__documentCompatMode", 1)?;
     engine.set_function::<DocumentEncodingName>("__documentEncodingName", 1)?;
     engine.set_function::<CopyDocumentEncoding>("__copyDocumentEncoding", 2)?;
-    engine.set_function::<GetOuterHtml>("__getOuterHtml", 1)?;
+    engine.set_function::<GetOuterHtml>("__getOuterHtml", 2)?;
     engine.set_function::<ParseDocument>("__parseDocument", 2)?;
     engine.set_function::<AttributeRecords<false>>("__attributeRecords", 2)?;
     engine.set_function::<AttributeRecords<true>>("__hasAttributes", 1)?;
@@ -743,6 +744,7 @@ mod internals;
 mod plain_content;
 mod plain_moves;
 mod query_traverse;
+pub(crate) mod registries;
 mod selection;
 mod shadow;
 pub(crate) mod style_block;

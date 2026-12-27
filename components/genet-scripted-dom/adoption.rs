@@ -278,6 +278,7 @@ impl ScriptedDom {
         self.details_changes = kept;
         destination.details_changes.extend(moved);
         self.move_reaction_candidates_to(destination, &moving);
+        self.registries.hand_over(&mut destination.registries);
     }
 }
 

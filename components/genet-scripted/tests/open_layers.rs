@@ -121,7 +121,7 @@ fn scrolling_to_an_element_happens_at_once<E: ScriptEngine>() {
         "document.body.insertAdjacentHTML('beforeend',
              '<div style=\"height: 900px\"></div><details id=more><summary>more</summary>' +
              '<div id=box style=\"height: 100px; overflow: auto\"><div style=\"height: 300px\"></div>' +
-             '<p id=deep style=\"margin: 0; height: 20px\">deep</p></div></details>');
+             '<p id=deep style=\"margin: 0; font: 10px/20px serif\">deep</p></div></details>');
          var deep = document.getElementById('deep'), box = document.getElementById('box');
          var top_ = () => Math.round(deep.getBoundingClientRect().top);",
     );

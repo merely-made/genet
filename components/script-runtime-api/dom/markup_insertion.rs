@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
+use genet_scripted_dom::ElementRegistry;
 use genet_scripted_dom::parser::{DocumentParser, ParsePause, ParserPolicy};
 use layout_dom_api::LayoutDom;
 
@@ -125,15 +126,21 @@ impl<E: ScriptEngine> NativeFn<E> for FinishParsed {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let made = cx.arg(0);
         let made = cx.owned_node(&made)?.map(|node| node.id());
-        with_host::<E, _>(cx, |host| {
-            if let Some(policy) = host.markup.creating.clone() {
-                match made {
-                    Some(made) => policy.settle_creation(&mut host.dom, made),
-                    None => policy.insert_creation(&mut host.dom),
-                }
-                refresh_parser_guard(host);
-            }
+        let placed = with_host::<E, _>(cx, |host| {
+            let policy = host.markup.creating.clone()?;
+            let placed = match made {
+                Some(made) => {
+                    policy.settle_creation(&mut host.dom, made);
+                    None
+                },
+                None => policy.insert_creation(&mut host.dom),
+            };
+            refresh_parser_guard(host);
+            placed
         });
+        if let Some(node) = placed.flatten() {
+            root_connected_subtree::<E>(cx, node);
+        }
         Ok(cx.undefined())
     }
 }
@@ -421,7 +428,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<DocWrite>("__docWrite", 2)?;
     engine.set_function::<DocClose>("__docClose", 1)?;
     engine.set_function::<CopyScriptStarted>("__copyScriptStarted", 2)?;
-    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 5)?;
+    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 6)?;
     Ok(())
 }
 
@@ -444,6 +451,11 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
         let scripts = cx.arg(4);
         let runnable = cx.value_to_string(&scripts)? == "runnable";
         let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
+        let target = cx.arg(5);
+        let registry = match cx.owned_node(&target)? {
+            Some(target) => target.with_dom(|dom| dom.registry_for_children(target.id())),
+            None => ElementRegistry::Global,
+        };
         let fragment = context.with_host(|host| {
             let parsed = host.dom.parse_dom_fragment(
                 context.id(),
@@ -452,6 +464,7 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
                 mode != "xml",
                 mode == "html-scripting",
             )?;
+            host.dom.inherit_registries(parsed.root, registry);
             mark_fragment_scripts(host, parsed.root, runnable);
             host.markup.already_started.extend(parsed.open_script);
             Some(parsed.root)

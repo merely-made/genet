@@ -144,6 +144,12 @@ impl ScriptedDom {
             .is_some_and(|data| data.declarative)
     }
 
+    pub fn set_shadow_declarative(&mut self, root: NodeId, is_declarative: bool) {
+        if let Some(data) = self.shadow_roots.get_mut(&root.raw()) {
+            data.declarative = is_declarative;
+        }
+    }
+
     pub fn has_shadow_roots(&self) -> bool {
         !self.shadow_roots.is_empty()
     }
@@ -614,11 +620,21 @@ impl ScriptedDom {
         let init = self.declarative_shadow_init(template)?;
         let host = self.node(template).parent?;
         let root = self.install_shadow_root(host, init, true);
+        let keeps_null = self
+            .attribute(
+                template,
+                &Namespace::from(""),
+                &LocalName::from("shadowrootcustomelementregistry"),
+            )
+            .is_some();
+        self.set_declarative_registry(root, keeps_null);
+        let registry = self.registry_for_children(root);
         if let Some(contents) = self.template_contents_of(template) {
             let children = std::mem::take(&mut self.node_mut(contents).children);
             let is_connected = self.reaction_recording && self.is_connected(root);
             for child in children {
                 self.node_mut(child).parent = None;
+                self.inherit_registries(child, registry);
                 self.attach_silent(root, child);
                 if is_connected {
                     self.record_connected(child);

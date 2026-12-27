@@ -1,8 +1,9 @@
 # The component model: custom elements, ElementInternals and shadow trees
 
-**Status (2026-12-26).** P1 reactions (`0853113f75a`), the P2 registry
-validation change (`9cef9b62b34`) and P3 are built. P2 remains open for
-definition and upgrade, in progress. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
+**Status (2026-12-26).** P1 (reactions), P2 (definition and upgrade), P3
+(ARIA and ElementInternals) and P5 (scoped registries) are built. P4, P6 and
+P7 are open; [what P2 and P5 leave](#what-p2-and-p5-leave) lists the known
+gaps. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
 moved `CustomElementRegistry.html` from 39/46 to 44/46 on both engines with
 zero lost passes across the four selected files. The two remaining assertions
 cover `connectedMoveCallback` lookup and shadow-including upgrade order.
@@ -119,6 +120,8 @@ constructor's properties.
   Symbol conversion, move callback delivery and the remaining P2 work open.
   The [November 18 comparison](#matched-custom-element-registry-check-2026-11-18)
   covers the four selected registry and upgrade files.
+- Built 2026-12-26. [How elements come into being](#how-elements-come-into-being)
+  says how.
 
 **P3. ARIA reflection, then ElementInternals.** ARIA reflection from
 `wai-aria.idl` through the interface table, then form-associated custom
@@ -138,13 +141,119 @@ elements as a native listed-control kind, then CustomStateSet with `:state()`.
 - `elementFromPoint` on Document and ShadowRoot.
 - `delegatesFocus`.
 
-**P5. Scoped registries.** Per Mark's scope ruling.
+**P5. Scoped registries.** Per Mark's scope ruling. Built 2026-12-26.
+[Registries](#registries) says how.
 
 **P6. Adoption and moveBefore.**
 
 **P7. Remaining `dom` interfaces and `html/dom` reflection.**
 
+## How elements come into being
+
+**State.** An element's custom state is set when it is created: "undefined"
+for an HTML element with a valid custom name or an is value, otherwise
+"uncustomized". The is value is a field of the arena node, apart from the
+attribute `is`, and is written back out by the serializer when there is no
+such attribute. `layout_dom_api::is_custom_element_name` is the one place that
+knows which names are valid.
+
+**Asking for an upgrade.** The arena records an `Upgradable` candidate when an
+"undefined" element is connected, and `Moved` for `moveBefore`. The script
+side looks the definition up when it drains the records. `define` asks the
+arena for the "undefined" elements with that name in shadow-including tree
+order.
+
+**One agent, one set of reactions.** The reactions stack, the backup queue,
+the definitions of elements and the construction map live on the agent and are
+shared by its realms, which closes F6.
+
+**Constructors.** `createElement`, `createElementNS` and the parser run the
+constructor of an autonomous element at once and check what it returns; a
+failure is reported and leaves an `HTMLUnknownElement` in the state "failed".
+Copies, imports and markup set by scripts create the element first and upgrade
+it through a reaction, so their constructors see the attributes.
+
+**The parser.** `genet-scripted-dom/parser/creation.rs`. The runtime tells the
+parser which names are defined. An element with such a name is put off without
+its attributes and place, the parser stops with `ParsePause::Created`, the
+script side builds the element, and the parser then sets the attributes,
+inserts it and goes on. The element that the script made replaces the parser's
+handle everywhere. Input is cut at each `>` while anything is defined, so the
+parser never runs past an element that a script still has to build.
+
+## Registries
+
+**Where it is kept.** `genet-scripted-dom/registries.rs`. Every element,
+shadow root and document node carries an `ElementRegistry`:
+
+| Value | Meaning |
+|---|---|
+| `Global` | The registry of the window of the node's document. In a document without a window that is none |
+| `Null` | None |
+| `KeptNull` | None, asked for by the attribute `customelementregistry` or `shadowrootcustomelementregistry`. Adoption doesn't change it |
+| `Scoped(id)` | A registry that a script made |
+
+The arena doesn't know a node's document (F4), so the script side says whether
+it has a window wherever that matters. A page that uses no other registry
+pays one flag check (`uses_registries`).
+
+**Who gets which.** Parsed and pasted content takes the registry of its place
+(`registry_for_children`, `inherit_registries`). Copies keep their own and
+fall back to the given one when they have none (`ElementRegistry::copied`).
+Adoption gives an element without a registry the one of the new window, unless
+its parent has another (`settle_adopted_registries`). `initialize` reaches
+every element below its root that has none.
+
+**Definitions of a scoped registry** reach the documents in which it was used.
+The arena records `RegistryUsed` the first time a node with that registry is
+connected in a document, and `define` walks those documents in that order.
+
+**Markup.** The serializer writes `customelementregistry` where an element's
+registry differs from the one its place would give it, and
+`shadowrootcustomelementregistry` on the template of a shadow root.
+
+**Lifetime.** The agent keeps every scoped registry until it ends, because the
+number in the arena is all that an element holds.
+
+## What P2 and P5 leave
+
+- The prototype of `Reflect.construct(HTMLElement, [], newTarget)` when
+  `newTarget` is a proxy or a bound function: the engines' `function_realm`
+  answers nothing for those. 11 checks in `htmlconstructor/`.
+- Setting `aria…Elements` and `CSSStyleDeclaration`, `DOMStringMap` and
+  `DOMTokenList` members doesn't run the reactions at the end of each member.
+- The parser for XML doesn't count constructors as running, so
+  `document.write` in one isn't refused.
+- `:state( name )` isn't serialized without its inner spaces.
+- The callbacks of web animations and `new CSSStyleSheet()` wait for those
+  features.
+- `shadowrootcustomelementregistry` isn't read by `Document.parseHTMLUnsafe`,
+  whose document is parsed without the script side.
+- `ElementInternals-setFormValue.html` submits a form into a frame in each of
+  its 55 checks and runs out of time.
+
 ## Findings
+
+**F11, 2026-12-26: a class can be lost to the garbage collector.** An element
+gets the prototype of its class when the constructor runs, and only its
+wrapper knows it. The wrapper of an element that the parser placed wasn't kept
+alive by the document, so a collection between two script tags brought the
+element back as a plain one. Placing an element now keeps its wrappers, as an
+insertion by a script always did.
+
+**F10, 2026-12-26: what the standard says that was a surprise.**
+- Markup set on a disconnected element is upgraded too, since the fragment
+  takes its registry from the element it is parsed for.
+- A constructor that makes another element of its own kind before `super()`
+  gets the element under construction, and its own `super()` then throws.
+- A constructor that throws after `super()` during an upgrade leaves the
+  element with the prototype of its class and the state "failed".
+- `document.open()` in a `connectedCallback` is allowed while the parser runs;
+  only constructors and attribute reactions refuse it.
+- A shadow root may be inserted like a fragment. Only `adoptNode` refuses it.
+- `createElement` in a document without a window fails for a scoped
+  definition: the constructor makes its element in the window's document, and
+  the check for another document refuses it.
 
 **F1, 2026-10-20: measurement.** The frozen "before" runner was built from main
 `16b971188f3` with a clean tree. The lockfile digest is `2cb3d086…`, the same one
@@ -238,7 +347,7 @@ are drained agent-wide (`ceFlush`), and each realm enqueues only for the
 elements its own registry upgraded. So when one realm's member mutates an
 element another realm defined, that element's reactions arrive through the
 other realm's backup queue instead of at the end of the member. Recorded as a
-residual for the adoption phase.
+residual for the adoption phase. Closed 2026-12-26: the stack is the agent's.
 
 **F8, 2026-10-21: the first "after" maps.** `custom-elements` rose 2,251 →
 2,643 on Boa and 2,255 → 2,647 on Vano, with 12 lost rows on each engine.
@@ -376,6 +485,12 @@ large reflection files already sit near the 120 s budget on Vano.
     - The 421 changed rows are the subtests those two files now report.
   - **`dom` on Boa:** the same three reaction gains (+3 subtests, two more
     files pass), and no file crossed the budget.
+
+- 2026-12-26: **P2 and P5 built.** `custom-elements` went from 3,007 of 4,063
+  to 3,930 of 4,102 passing checks and `shadow-dom` from 6,286 to 12,826 of
+  14,930, on Nova. The web test driver answers questions about roles and names
+  from the accessibility tree. Counts and lost tests are in the
+  [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-20_component_model_plan_receipts.md).
 
 ### Matched custom element registry check, 2026-11-18
 

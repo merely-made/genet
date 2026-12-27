@@ -70,6 +70,8 @@ impl<E: ScriptEngine> NativeFn<E> for PlainMarkup {
         else {
             return Ok(cx.make_null());
         };
+        let registry = host.dom.registry(node);
+        host.dom.inherit_registries(parsed.root, registry);
         mark_fragment_scripts(&mut host, parsed.root, false);
         host.markup.already_started.extend(parsed.open_script);
         put(&mut host, |dom| dom.replace_inner_fragment(node, parsed.root));

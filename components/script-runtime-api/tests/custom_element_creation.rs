@@ -386,6 +386,21 @@ fn the_children_of_a_shadow_root_can_be_placed<E: ScriptEngine>() {
     );
 }
 
+fn a_built_in_the_parser_placed_keeps_its_class<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.eval(HELPERS).expect("helpers");
+    rt.parse_document_interleaved(
+        "<script>class Mine extends HTMLFormElement { constructor() { super(); throw new RangeError(); } }\
+         customElements.define('x-form', Mine, { extends: 'form' });</script>\
+         <form id=f is=x-form><input></form>",
+        &NoScriptLoader,
+    );
+    rt.collect_garbage();
+    rt.collect_garbage();
+    let said = run(&mut rt, "say(by('f') instanceof Mine);");
+    assert_eq!(said, ["error|RangeError", "true"]);
+}
+
 macro_rules! both_engines {
     ($($body:ident),* $(,)?) => {
         mod boa {
@@ -411,4 +426,5 @@ both_engines!(
     written_elements_are_built_as_they_are_parsed,
     detached_markup_is_upgraded_at_once,
     the_children_of_a_shadow_root_can_be_placed,
+    a_built_in_the_parser_placed_keeps_its_class,
 );

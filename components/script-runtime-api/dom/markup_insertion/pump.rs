@@ -9,12 +9,13 @@ use super::{
     open_stream_abort, open_stream_begin, open_stream_close, stream_policy, stream_push_source,
     stream_step,
 };
+use crate::dom::registries;
 use crate::modules::Loader;
 use crate::{NodeId, SharedHost, checkpoint, document_load, scripts};
 
 const REFRESH: &str = "globalThis.__refreshFrameWindows && __refreshFrameWindows()";
 const REBIND: &str = "globalThis.__rebindDocument && __rebindDocument()";
-const POLICY: &str = "globalThis.__ceDefinedNames ? __ceDefinedNames() : '\\t'";
+const POLICY: &str = "globalThis.__ceDefinedNames ? __ceDefinedNames() : ''";
 
 const INSERT: &str = "globalThis.__ceInsertParsed && __ceInsertParsed()";
 
@@ -61,12 +62,12 @@ fn refresh_policy<'cx, E: ScriptEngine + 'cx>(
     let Some(state) = loader.eval_text(POLICY) else {
         return;
     };
-    let (defined, disabled) = state.split_once('\t').unwrap_or_default();
-    let names = |list: &str| -> Vec<String> {
-        list.split('\n').filter(|name| !name.is_empty()).map(str::to_owned).collect()
-    };
-    policy.set_defined_elements(names(defined));
-    policy.set_shadow_disabled(names(disabled));
+    policy.set_definitions(state.split('\n').filter_map(|line| {
+        let mut fields = line.split('\t');
+        let registry = registries::decode(fields.next()?);
+        let name = fields.next()?.to_owned();
+        Some((registry, name, fields.next() == Some("1")))
+    }));
 }
 
 fn build_created<'cx, E: ScriptEngine + 'cx>(

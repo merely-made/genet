@@ -56,7 +56,10 @@ mod forms_directionality;
 pub use forms_directionality::{FormDirection, text_directionality};
 mod forms_directionality_data;
 pub mod parser;
+mod registries;
+pub use registries::ElementRegistry;
 mod serialize;
+pub use serialize::MarkupOptions;
 mod shadow;
 mod top_layer;
 pub use shadow::{
@@ -201,6 +204,7 @@ struct Node {
     custom_validity_message: Option<String>,
     custom_state: CustomElementState,
     is_value: Option<Box<str>>,
+    registry: ElementRegistry,
     internals: Option<Box<internals::Internals>>,
 }
 
@@ -230,6 +234,7 @@ impl Node {
             custom_validity_message: None,
             custom_state: CustomElementState::Uncustomized,
             is_value: None,
+            registry: ElementRegistry::Global,
             internals: None,
         }
     }
@@ -315,6 +320,7 @@ pub struct ScriptedDom {
     document_formats: std::collections::HashMap<u64, document_format::DocumentFormat>,
     reaction_recording: bool,
     reaction_candidates: Vec<ReactionCandidate>,
+    registries: registries::Registries,
     handler_attribute_changes: Vec<HandlerAttributeChange>,
     arena_id: u32,
 }
@@ -432,6 +438,7 @@ impl ScriptedDom {
             slot_changes: Vec::new(),
             reaction_recording: false,
             reaction_candidates: Vec::new(),
+            registries: registries::Registries::default(),
             handler_attribute_changes: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
@@ -1095,6 +1102,7 @@ impl ScriptedDom {
             dom.connect_autofocus(copied);
         }
         let root = dom.root;
+        dom.inherit_registries(root, ElementRegistry::Global);
         dom.nodes_arrived(&[root]);
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
         dom.set_document_format(root, format);
@@ -1481,6 +1489,7 @@ impl ScriptedDom {
         self.checked_radios
             .retain(|id| nodes.contains_key(&id.raw()));
         self.own_controls.retain(|id| nodes.contains_key(&id.raw()));
+        self.registries.forget_dead(|id| nodes.contains_key(&id.raw()));
         pruned
     }
 
@@ -1637,6 +1646,7 @@ impl ScriptedDom {
                     ));
                 }
                 node.is_value = node.is_attribute();
+                let keeps_null = node.keeps_null_registry();
                 node.settle_custom_state();
                 if node.option_state.is_some() {
                     node.option_state.as_mut().unwrap().selected = node.attrs.iter().any(|entry| {
@@ -1645,6 +1655,9 @@ impl ScriptedDom {
                     });
                 }
                 let id = self.push(node);
+                if keeps_null {
+                    self.set_registry(id, ElementRegistry::KeptNull);
+                }
                 self.record_handler_attributes_of(id);
                 id
             },

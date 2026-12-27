@@ -1,4 +1,5 @@
 use super::mutation_observer::{escape_key, old_field};
+use super::registries::{CopyRule, code, decode};
 use super::*;
 use genet_scripted_dom::{CustomElementState, ReactionCandidate};
 
@@ -44,6 +45,9 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
             ReactionCandidate::DisabledChanged { is_disabled, .. } => {
                 format!("O\t{}\t{}", node.raw(), u8::from(*is_disabled))
             },
+            ReactionCandidate::RegistryUsed { registry, .. } => {
+                format!("S\t{}\t{registry}", node.raw())
+            },
         };
         if !out.is_empty() {
             out.push('\n');
@@ -53,10 +57,16 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
     out
 }
 
-fn upgradable(node: NodeId, dom: &ScriptedDom) -> String {
+pub(super) fn upgradable(node: NodeId, dom: &ScriptedDom) -> String {
     let local = dom.qualified_node_name_key(node).map_or("", |name| &*name.local);
     let is_value = dom.is_value(node).map(str::to_owned);
-    format!("U\t{}\t{}\t{}", node.raw(), escape_key(local), old_field(is_value.as_ref()))
+    format!(
+        "U\t{}\t{}\t{}\t{}",
+        node.raw(),
+        escape_key(local),
+        old_field(is_value.as_ref()),
+        code(dom.registry(node)),
+    )
 }
 
 pub(crate) struct Upgradables;
@@ -68,10 +78,12 @@ impl<E: ScriptEngine> NativeFn<E> for Upgradables {
         };
         let local = is_argument::<E>(cx, 1)?;
         let is_value = is_argument::<E>(cx, 2)?;
+        let registry = is_argument::<E>(cx, 3)?.map(|registry| decode(&registry));
         let lines = root.with_dom(|dom| {
+            let (root, is_value) = (root.id(), is_value.as_deref());
             let found = match &local {
-                Some(local) => dom.upgrade_candidates_named(root.id(), local, is_value.as_deref()),
-                None => dom.upgrade_candidates(root.id()),
+                Some(local) => dom.upgrade_candidates_named(root, registry, local, is_value),
+                None => dom.upgrade_candidates(root, registry),
             };
             let lines: Vec<_> = found.into_iter().map(|id| upgradable(id, dom)).collect();
             lines.join("\n")
@@ -126,17 +138,24 @@ pub(crate) struct CreateLike;
 impl<E: ScriptEngine> NativeFn<E> for CreateLike {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let source = cx.arg(0);
+        let rule = CopyRule::read::<E>(cx, 1)?;
         let Some(source) = cx.owned_node(&source)? else {
             return Ok(cx.undefined());
         };
-        let (name, is_value) = source.with_dom(|dom| {
+        let (name, is_value, registry) = source.with_dom(|dom| {
             let name = dom.qualified_node_name_key(source.id()).cloned();
-            (name, dom.is_value(source.id()).map(str::to_owned))
+            let is_value = dom.is_value(source.id()).map(str::to_owned);
+            (name, is_value, dom.registry(source.id()))
         });
         let (Some(name), Some(host)) = (name, super::adoption::current_host(cx)) else {
             return Ok(cx.undefined());
         };
-        let copy = create_named(&mut host.borrow_mut().dom, name, is_value.as_deref());
+        let copy = {
+            let dom = &mut host.borrow_mut().dom;
+            let copy = create_named(dom, name, is_value.as_deref());
+            dom.set_registry(copy, rule.apply(registry));
+            copy
+        };
         reflect_pinned::<E>(cx, copy.raw())
     }
 }
@@ -252,11 +271,11 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<SetRecording>("__ceRecording", 1)?;
     engine.set_function::<Take>("__ceTake", 0)?;
     engine.set_function::<Adopted>("__ceAdopted", 3)?;
-    engine.set_function::<Upgradables>("__ceUpgradables", 3)?;
+    engine.set_function::<Upgradables>("__ceUpgradables", 4)?;
     engine.set_function::<IsValue>("__ceIsValue", 1)?;
     engine.set_function::<SetPrefix>("__ceSetPrefix", 2)?;
     engine.set_function::<Connected>("__ceConnected", 1)?;
-    engine.set_function::<CreateLike>("__ceCreateLike", 1)?;
+    engine.set_function::<CreateLike>("__ceCreateLike", 2)?;
     engine.set_function::<ReactionMembers>("__ceReactionMembers", 0)?;
     Ok(())
 }

@@ -22,7 +22,11 @@ struct Page {
 fn page(source: &str, defined: &[&str]) -> Page {
     let dom = Rc::new(RefCell::new(ScriptedDom::new()));
     let policy = Rc::new(ParserPolicy::new());
-    policy.set_defined_elements(defined.iter().map(|&name| name.to_owned()));
+    policy.set_definitions(
+        defined
+            .iter()
+            .map(|&name| (ElementRegistry::Global, name.to_owned(), false)),
+    );
     let parser = HtmlDocumentParser::new(CellAccess(dom.clone()), policy.clone());
     parser.push_source(source);
     Page {

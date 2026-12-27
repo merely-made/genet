@@ -166,7 +166,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetInnerHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.inner_html_units(id.id(), false));
+        let options = super::registries::markup_options::<E>(cx, 1)?;
+        let html = id.with_dom(|dom| dom.inner_html_units(id.id(), &options));
         cx.make_dom_string(&html)
     }
 }
@@ -759,7 +760,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.outer_html_units(id.id()));
+        let options = super::registries::markup_options::<E>(cx, 1)?;
+        let html = id.with_dom(|dom| dom.outer_html_units(id.id(), &options));
         cx.make_dom_string(&html)
     }
 }

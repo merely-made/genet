@@ -1,7 +1,7 @@
 use layout_dom_api::is_custom_element_name;
 use markup5ever::{Prefix, ns};
 
-use crate::{Node, NodeId, NodeKind, QualName, ScriptedDom};
+use crate::{ElementRegistry, Node, NodeId, NodeKind, QualName, ScriptedDom};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CustomElementState {
@@ -61,6 +61,10 @@ pub enum ReactionCandidate {
         node: NodeId,
         is_disabled: bool,
     },
+    RegistryUsed {
+        document: NodeId,
+        registry: u32,
+    },
 }
 
 impl ReactionCandidate {
@@ -73,7 +77,8 @@ impl ReactionCandidate {
             Self::Adopted { node, .. }
             | Self::AttributeChanged { node, .. }
             | Self::FormChanged { node, .. }
-            | Self::DisabledChanged { node, .. } => *node,
+            | Self::DisabledChanged { node, .. }
+            | Self::RegistryUsed { document: node, .. } => *node,
         }
     }
 }
@@ -121,21 +126,37 @@ impl ScriptedDom {
         if let Some(node) = self.nodes.get_mut(&id.raw())
             && let Some(name) = node.name.clone()
         {
-            node.set_name_key(QualName::new(Some(Prefix::from(prefix)), name.ns, name.local));
+            node.set_name_key(QualName::new(
+                Some(Prefix::from(prefix)),
+                name.ns,
+                name.local,
+            ));
         }
     }
 
-    pub fn upgrade_candidates(&self, root: NodeId) -> Vec<NodeId> {
-        self.shadow_including(root, |state| state == CustomElementState::Undefined)
+    pub fn upgrade_candidates(
+        &self,
+        root: NodeId,
+        registry: Option<ElementRegistry>,
+    ) -> Vec<NodeId> {
+        let mut found = self.shadow_including(root, |node| {
+            node.kind == NodeKind::Element && node.custom_state == CustomElementState::Undefined
+        });
+        found.retain(|&id| {
+            self.may_be_upgraded(id)
+                && registry.is_none_or(|registry| self.registry(id) == registry)
+        });
+        found
     }
 
     pub fn upgrade_candidates_named(
         &self,
         root: NodeId,
+        registry: Option<ElementRegistry>,
         local: &str,
         is_value: Option<&str>,
     ) -> Vec<NodeId> {
-        let mut found = self.upgrade_candidates(root);
+        let mut found = self.upgrade_candidates(root, registry);
         found.retain(|&id| {
             let name = self.qualified_node_name_key(id);
             name.is_some_and(|name| &*name.local == local)
@@ -187,17 +208,16 @@ impl ScriptedDom {
     }
 
     pub fn is_connected(&self, id: NodeId) -> bool {
+        self.document_around(id).is_some()
+    }
+
+    pub(crate) fn document_around(&self, id: NodeId) -> Option<NodeId> {
         let mut cursor = id;
         loop {
-            let Some(node) = self.nodes.get(&cursor.raw()) else {
-                return false;
-            };
-            match node.parent {
-                Some(parent) => cursor = parent,
-                None => match self.shadow_host_of(cursor) {
-                    Some(host) => cursor = host,
-                    None => return node.kind == NodeKind::Document,
-                },
+            let node = self.nodes.get(&cursor.raw())?;
+            match node.parent.or_else(|| self.shadow_host_of(cursor)) {
+                Some(above) => cursor = above,
+                None => return (node.kind == NodeKind::Document).then_some(cursor),
             }
         }
     }
@@ -219,13 +239,27 @@ impl ScriptedDom {
         if !self.reaction_recording {
             return;
         }
-        for node in self.shadow_including(root, |state| {
-            matches!(state, CustomElementState::Custom | CustomElementState::Undefined)
+        let mut document = None;
+        for node in self.shadow_including(root, |node| {
+            matches!(node.registry, ElementRegistry::Scoped(_))
+                || matches!(
+                    node.custom_state,
+                    CustomElementState::Custom | CustomElementState::Undefined
+                )
         }) {
-            self.reaction_candidates.push(match self.custom_element_state(node) {
-                CustomElementState::Custom => ReactionCandidate::Connected(node),
-                _ => ReactionCandidate::Upgradable(node),
-            });
+            if matches!(self.registry(node), ElementRegistry::Scoped(_)) {
+                document = document.or_else(|| self.document_around(root));
+                if let Some(document) = document {
+                    self.use_registry(document, self.registry(node));
+                }
+            }
+            if self.custom_element_state(node) == CustomElementState::Custom {
+                self.reaction_candidates
+                    .push(ReactionCandidate::Connected(node));
+            } else if self.may_be_upgraded(node) {
+                self.reaction_candidates
+                    .push(ReactionCandidate::Upgradable(node));
+            }
         }
     }
 
@@ -240,7 +274,8 @@ impl ScriptedDom {
     fn record_customs(&mut self, root: NodeId, fact: fn(NodeId) -> ReactionCandidate) {
         if self.reaction_recording {
             let customs = self.custom_inclusive_descendants(root);
-            self.reaction_candidates.extend(customs.into_iter().map(fact));
+            self.reaction_candidates
+                .extend(customs.into_iter().map(fact));
         }
     }
 
@@ -251,25 +286,27 @@ impl ScriptedDom {
         old_value: Option<String>,
         new_value: Option<String>,
     ) {
-        if !self.reaction_recording || self.custom_element_state(node) != CustomElementState::Custom {
+        if !self.reaction_recording || self.custom_element_state(node) != CustomElementState::Custom
+        {
             return;
         }
-        self.reaction_candidates.push(ReactionCandidate::AttributeChanged {
-            node,
-            name: name.clone(),
-            old_value,
-            new_value,
-        });
+        self.reaction_candidates
+            .push(ReactionCandidate::AttributeChanged {
+                node,
+                name: name.clone(),
+                old_value,
+                new_value,
+            });
     }
 
     pub(crate) fn custom_inclusive_descendants(&self, root: NodeId) -> Vec<NodeId> {
-        self.shadow_including(root, |state| state == CustomElementState::Custom)
+        self.shadow_including(root, |node| node.custom_state == CustomElementState::Custom)
     }
 
-    fn shadow_including(
+    pub(crate) fn shadow_including(
         &self,
         root: NodeId,
-        is_wanted: impl Fn(CustomElementState) -> bool,
+        is_wanted: impl Fn(&Node) -> bool,
     ) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack = vec![root];
@@ -277,7 +314,7 @@ impl ScriptedDom {
             let Some(node) = self.nodes.get(&id.raw()) else {
                 continue;
             };
-            if node.kind == NodeKind::Element && is_wanted(node.custom_state) {
+            if is_wanted(node) {
                 out.push(id);
             }
             stack.extend(node.children.iter().rev().copied());
@@ -441,9 +478,15 @@ mod tests {
         dom.append_child(root, el);
         dom.take_reaction_candidates();
         LayoutDomMut::remove(&mut dom, el);
-        assert!(dom.is_live(el), "removal freed a node a reaction still names");
+        assert!(
+            dom.is_live(el),
+            "removal freed a node a reaction still names"
+        );
         dom.collect(std::iter::empty());
-        assert!(dom.is_live(el), "collection freed a node a reaction still names");
+        assert!(
+            dom.is_live(el),
+            "collection freed a node a reaction still names"
+        );
         assert_eq!(
             dom.take_reaction_candidates(),
             vec![ReactionCandidate::Disconnected(el)]

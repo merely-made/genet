@@ -13,7 +13,7 @@ use layout_dom_api::{
 };
 
 use crate::document_format::MarkupSyntax;
-use crate::{NodeId, ScriptedDom};
+use crate::{ElementRegistry, NodeId, ScriptedDom};
 
 pub trait DomAccess {
     fn with<R>(&self, f: impl FnOnce(&mut ScriptedDom) -> R) -> R;
@@ -26,7 +26,6 @@ pub struct ParserPolicy {
 
 #[derive(Default)]
 struct PolicyState {
-    shadow_disabled: HashSet<String>,
     creations: Creations,
     foreign_scripts: Vec<NodeId>,
     parser_created_scripts: HashSet<NodeId>,
@@ -35,10 +34,6 @@ struct PolicyState {
 impl ParserPolicy {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn set_shadow_disabled(&self, names: impl IntoIterator<Item = String>) {
-        self.inner.borrow_mut().shadow_disabled = names.into_iter().collect();
     }
 
     pub fn take_foreign_scripts(&self) -> Vec<NodeId> {
@@ -51,10 +46,6 @@ impl ParserPolicy {
 
     pub fn clear_parser_created_script(&self, id: NodeId) {
         self.inner.borrow_mut().parser_created_scripts.remove(&id);
-    }
-
-    fn shadow_is_disabled(&self, local: &str) -> bool {
-        self.inner.borrow().shadow_disabled.contains(local)
     }
 
     fn note_foreign_script(&self, id: NodeId) {
@@ -357,14 +348,11 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
 
     fn allow_declarative_shadow_roots(&self, intended_parent: &NodeId) -> bool {
         let intended_parent = self.element_of(intended_parent);
-        let local = self.access.with(|dom| {
-            dom.element_name(intended_parent)
-                .map(|n| n.local.to_string())
+        let host = self.access.with(|dom| {
+            let name = dom.element_name(intended_parent)?;
+            Some((dom.registry(intended_parent), name.local.to_string()))
         });
-        match local {
-            Some(local) => !self.policy.shadow_is_disabled(&local),
-            None => true,
-        }
+        host.is_none_or(|(registry, local)| !self.policy.refuses_shadow(registry, &local))
     }
 
     fn attach_declarative_shadow(
@@ -403,7 +391,10 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
             {
                 return None;
             }
-            Some(dom.attach_shadow_unchecked(host, init, true))
+            let root = dom.attach_shadow_unchecked(host, init, true);
+            let keeps_null = attr("shadowrootcustomelementregistry").is_some();
+            dom.set_declarative_registry(root, keeps_null);
+            Some(root)
         });
         match root {
             Some(root) => {
@@ -637,10 +628,10 @@ mod tests {
 
     #[test]
     fn each_script_writes_right_behind_itself() {
-        for defined in [None, Some("x-other".to_owned())] {
+        for defined in [None, Some((ElementRegistry::Global, "x-other".to_owned(), false))] {
             let dom = Rc::new(RefCell::new(ScriptedDom::new()));
             let policy = Rc::new(ParserPolicy::new());
-            policy.set_defined_elements(defined);
+            policy.set_definitions(defined);
             let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
             parser.push_source("<body><script>outer</script><i id=source></i>");
             assert!(matches!(parser.resume(), ParsePause::Script(_)));
@@ -703,13 +694,18 @@ mod tests {
     fn a_disabled_definition_leaves_the_template_ordinary() {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
-        policy.set_shadow_disabled(["shadow-disabled".to_owned()]);
+        policy.set_definitions([(ElementRegistry::Global, "shadow-disabled".to_owned(), true)]);
         let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), Rc::clone(&policy));
         parser.push_source(
             "<body><shadow-disabled><template shadowrootmode=open><span></span></template>\
              </shadow-disabled></body>",
         );
-        while !matches!(parser.resume(), ParsePause::Done) {}
+        while !matches!(parser.resume(), ParsePause::Done) {
+            while let Some(handle) = policy.next_creation() {
+                policy.settle_creation(&mut dom.borrow_mut(), handle);
+                policy.insert_creation(&mut dom.borrow_mut());
+            }
+        }
         parser.end();
         let dom = dom.borrow();
         let host = find_local(&dom, "shadow-disabled").expect("host");

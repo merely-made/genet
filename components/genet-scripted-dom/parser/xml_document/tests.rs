@@ -136,7 +136,9 @@ fn a_document_with_no_root_shows_only_the_error() {
 fn the_parser_waits_while_a_defined_element_is_built() {
     let (dom, parser) = parser(&format!("<x-a xmlns='{XHTML}' id='a'><x-b/><x-c/></x-a>"));
     let policy = parser.policy().clone();
-    policy.set_defined_elements(["x-a".to_owned(), "x-c".to_owned()]);
+    policy.set_definitions(
+        ["x-a", "x-c"].map(|name| (crate::ElementRegistry::Global, name.to_owned(), false)),
+    );
     assert_eq!(parser.resume(), ParsePause::Created);
     let handle = policy.next_creation().expect("x-a waits");
     assert_eq!(local(&dom.borrow(), handle), "x-a");

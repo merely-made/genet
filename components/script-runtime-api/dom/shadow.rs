@@ -66,6 +66,7 @@ impl<E: ScriptEngine> NativeFn<E> for AttachShadow {
         let outcome = with_dom::<E, _>(cx, |dom| {
             let local = dom
                 .element_name(host_id)
+                .filter(|name| name.ns == markup5ever::ns!(html))
                 .map(|name| name.local.as_str().to_owned());
             match local {
                 Some(local) if may_host_shadow_tree(&local) => dom.attach_shadow(host_id, init),
@@ -258,8 +259,16 @@ impl<E: ScriptEngine> NativeFn<E> for GetHtmlWithShadow {
             return cx.make_string("");
         };
         let include_v = cx.arg(1);
-        let include = cx.value_to_string(&include_v)? == "1";
-        let html = raw.with_dom(|dom| dom.inner_html_units(raw.id(), include));
+        let mut options = super::registries::markup_options::<E>(cx, 2)?;
+        options.serializable_shadow_roots = cx.value_to_string(&include_v)? == "1";
+        for index in 3.. {
+            let root = cx.arg(index);
+            let Some(root) = cx.owned_node(&root)? else {
+                break;
+            };
+            options.shadow_roots.push(root.id());
+        }
+        let html = raw.with_dom(|dom| dom.inner_html_units(raw.id(), &options));
         cx.make_dom_string(&html)
     }
 }
@@ -280,6 +289,6 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<TemplateHostOf>("__templateHost", 1)?;
     engine.set_function::<TemplateOwnerDocument>("__templateOwnerDocument", 1)?;
     engine.set_function::<RealizeDeclarativeShadow>("__realizeDeclarativeShadow", 1)?;
-    engine.set_function::<GetHtmlWithShadow>("__getHTML", 2)?;
+    engine.set_function::<GetHtmlWithShadow>("__getHTML", 4)?;
     Ok(())
 }

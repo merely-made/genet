@@ -50,8 +50,9 @@ fn undefined_elements_ask_for_an_upgrade_when_they_are_connected() {
     assert_eq!(dom.take_reaction_candidates(), asked);
     dom.remove_child(outer);
     assert!(!dom.has_reaction_candidates());
-    assert_eq!(dom.upgrade_candidates(outer), [outer, inner]);
-    assert_eq!(dom.upgrade_candidates_named(outer, "x-b", None), [inner]);
+    assert_eq!(dom.upgrade_candidates(outer, None), [outer, inner]);
+    let named = dom.upgrade_candidates_named(outer, None, "x-b", None);
+    assert_eq!(named, [inner]);
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn a_move_inside_the_page_is_one_reaction() {
 fn the_is_value_outlives_its_attribute() {
     let mut dom = ScriptedDom::from_serialized_document("<body><button is=x-b>go</button>");
     let root = dom.document();
-    let button = dom.upgrade_candidates(root)[0];
+    let button = dom.upgrade_candidates(root, None)[0];
     dom.remove_attribute(button, plain("is"));
     assert_eq!(dom.is_value(button), Some("x-b"));
     let written = dom.outer_html(button);

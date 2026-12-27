@@ -9,7 +9,7 @@
 //! constants on the structs, so call sites read identically to the previous enum form.
 
 #[cfg(feature = "parse")]
-use crate::util::parse::{CssParseResult, FromCss, Parser, Token};
+use crate::util::parse::{CssParseError, CssParseResult, FromCss, Parser};
 
 use crate::style::Direction;
 
@@ -144,6 +144,14 @@ pub enum AlignmentSafety {
     /// Falls back to the start edge when the subject would overflow, to avoid data
     /// loss.
     Safe,
+    #[allow(missing_docs)]
+    SafeTowardsEnd,
+}
+
+impl AlignmentSafety {
+    pub(crate) const fn is_safe(self) -> bool {
+        matches!(self, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd)
+    }
 }
 
 /// Used to control how child nodes are aligned.
@@ -205,7 +213,7 @@ impl AlignItems {
     /// Returns `true` iff this carries the `safe` overflow-position modifier.
     #[inline]
     pub const fn is_safe(self) -> bool {
-        matches!(self.safety, AlignmentSafety::Safe)
+        self.safety.is_safe()
     }
 
     /// Returns this alignment with the given overflow-position modifier.
@@ -268,7 +276,7 @@ impl AlignItems {
 
 #[cfg(feature = "parse")]
 impl FromCss for AlignItems {
-    fn from_css<'i>(input: &mut Parser<'i, '_>) -> CssParseResult<'i, Self> {
+    fn from_css<'i>(input: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let first = input.expect_ident()?.clone();
         cssparser::match_ignore_ascii_case! { &*first,
             "safe" => {
@@ -281,7 +289,7 @@ impl FromCss for AlignItems {
                     "self-start" => Ok(Self::SAFE_SELF_START),
                     "self-end" => Ok(Self::SAFE_SELF_END),
                     "center" => Ok(Self::SAFE_CENTER),
-                    _ => Err(input.new_unexpected_token_error(Token::Ident(pos))),
+                    _ => Err(CssParseError::unexpected_token()),
                 }
             },
             "unsafe" => {
@@ -294,7 +302,7 @@ impl FromCss for AlignItems {
                     "self-start" => AlignItemsKeyword::SelfStart,
                     "self-end" => AlignItemsKeyword::SelfEnd,
                     "center" => AlignItemsKeyword::Center,
-                    _ => return Err(input.new_unexpected_token_error(Token::Ident(pos))),
+                    _ => return Err(CssParseError::unexpected_token()),
                 };
                 Ok(Self { keyword, safety: AlignmentSafety::Unsafe })
             },
@@ -308,7 +316,7 @@ impl FromCss for AlignItems {
             "center" => Ok(Self::CENTER),
             "baseline" => Ok(Self::BASELINE),
             "stretch" => Ok(Self::STRETCH),
-            _ => Err(input.new_unexpected_token_error(Token::Ident(first))),
+            _ => Err(CssParseError::unexpected_token()),
         }
     }
 }
@@ -393,7 +401,7 @@ impl AlignContent {
     /// Returns `true` iff this carries the `safe` overflow-position modifier.
     #[inline]
     pub const fn is_safe(self) -> bool {
-        matches!(self.safety, AlignmentSafety::Safe)
+        self.safety.is_safe()
     }
 
     /// Returns this alignment with the given overflow-position modifier.
@@ -411,7 +419,7 @@ impl AlignContent {
 
 #[cfg(feature = "parse")]
 impl FromCss for AlignContent {
-    fn from_css<'i>(input: &mut Parser<'i, '_>) -> CssParseResult<'i, Self> {
+    fn from_css<'i>(input: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let first = input.expect_ident()?.clone();
         cssparser::match_ignore_ascii_case! { &*first,
             "safe" => {
@@ -422,7 +430,7 @@ impl FromCss for AlignContent {
                     "flex-start" => Ok(Self::SAFE_FLEX_START),
                     "flex-end" => Ok(Self::SAFE_FLEX_END),
                     "center" => Ok(Self::SAFE_CENTER),
-                    _ => Err(input.new_unexpected_token_error(Token::Ident(pos))),
+                    _ => Err(CssParseError::unexpected_token()),
                 }
             },
             "unsafe" => {
@@ -433,7 +441,7 @@ impl FromCss for AlignContent {
                     "flex-start" => AlignContentKeyword::FlexStart,
                     "flex-end" => AlignContentKeyword::FlexEnd,
                     "center" => AlignContentKeyword::Center,
-                    _ => return Err(input.new_unexpected_token_error(Token::Ident(pos))),
+                    _ => return Err(CssParseError::unexpected_token()),
                 };
                 Ok(Self { keyword, safety: AlignmentSafety::Unsafe })
             },
@@ -447,7 +455,7 @@ impl FromCss for AlignContent {
             "space-between" => Ok(Self::SPACE_BETWEEN),
             "space-evenly" => Ok(Self::SPACE_EVENLY),
             "space-around" => Ok(Self::SPACE_AROUND),
-            _ => Err(input.new_unexpected_token_error(Token::Ident(first))),
+            _ => Err(CssParseError::unexpected_token()),
         }
     }
 }
@@ -496,12 +504,33 @@ const ALIGN_ITEMS_NAMES: &[&str] = &[
     "UnsafeSelfStart",
     "UnsafeSelfEnd",
     "UnsafeCenter",
+    "SafeTowardsEndNormal",
+    "SafeTowardsEndStart",
+    "SafeTowardsEndEnd",
+    "SafeTowardsEndFlexStart",
+    "SafeTowardsEndFlexEnd",
+    "SafeTowardsEndSelfStart",
+    "SafeTowardsEndSelfEnd",
+    "SafeTowardsEndCenter",
+    "SafeTowardsEndBaseline",
+    "SafeTowardsEndStretch",
 ];
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for AlignItems {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let name = match (self.keyword, self.safety) {
+        if self.safety == AlignmentSafety::SafeTowardsEnd {
+            let keyword = Self { keyword: self.keyword, safety: AlignmentSafety::Default };
+            return serializer.collect_str(&format_args!("SafeTowardsEnd{}", keyword.name()));
+        }
+        serializer.serialize_str(self.name())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl AlignItems {
+    fn name(self) -> &'static str {
+        match (self.keyword, self.safety) {
             (AlignItemsKeyword::Start, AlignmentSafety::Default) => "Start",
             (AlignItemsKeyword::End, AlignmentSafety::Default) => "End",
             (AlignItemsKeyword::FlexStart, AlignmentSafety::Default) => "FlexStart",
@@ -526,8 +555,8 @@ impl serde::Serialize for AlignItems {
             (AlignItemsKeyword::SelfStart, AlignmentSafety::Safe) => "SafeSelfStart",
             (AlignItemsKeyword::SelfEnd, AlignmentSafety::Safe) => "SafeSelfEnd",
             (AlignItemsKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
-        };
-        serializer.serialize_str(name)
+            (_, AlignmentSafety::SafeTowardsEnd) => unreachable!(),
+        }
     }
 }
 
@@ -541,6 +570,13 @@ impl<'de> serde::Deserialize<'de> for AlignItems {
                 fmt.write_str("an AlignItems variant tag string")
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                if let Some(keyword) = v.strip_prefix("SafeTowardsEnd") {
+                    let alignment: AlignItems = self.visit_str(keyword)?;
+                    if alignment.safety != AlignmentSafety::Default {
+                        return Err(E::unknown_variant(v, ALIGN_ITEMS_NAMES));
+                    }
+                    return Ok(alignment.with_safety(AlignmentSafety::SafeTowardsEnd));
+                }
                 Ok(match v {
                     "Normal" => AlignItems::NORMAL,
                     "Start" => AlignItems::START,
@@ -598,12 +634,33 @@ const ALIGN_CONTENT_NAMES: &[&str] = &[
     "UnsafeFlexStart",
     "UnsafeFlexEnd",
     "UnsafeCenter",
+    "SafeTowardsEndNormal",
+    "SafeTowardsEndStart",
+    "SafeTowardsEndEnd",
+    "SafeTowardsEndFlexStart",
+    "SafeTowardsEndFlexEnd",
+    "SafeTowardsEndCenter",
+    "SafeTowardsEndStretch",
+    "SafeTowardsEndSpaceBetween",
+    "SafeTowardsEndSpaceEvenly",
+    "SafeTowardsEndSpaceAround",
 ];
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for AlignContent {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let name = match (self.keyword, self.safety) {
+        if self.safety == AlignmentSafety::SafeTowardsEnd {
+            let keyword = Self { keyword: self.keyword, safety: AlignmentSafety::Default };
+            return serializer.collect_str(&format_args!("SafeTowardsEnd{}", keyword.name()));
+        }
+        serializer.serialize_str(self.name())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl AlignContent {
+    fn name(self) -> &'static str {
+        match (self.keyword, self.safety) {
             (AlignContentKeyword::Start, AlignmentSafety::Default) => "Start",
             (AlignContentKeyword::End, AlignmentSafety::Default) => "End",
             (AlignContentKeyword::FlexStart, AlignmentSafety::Default) => "FlexStart",
@@ -624,8 +681,8 @@ impl serde::Serialize for AlignContent {
             (AlignContentKeyword::FlexStart, AlignmentSafety::Safe) => "SafeFlexStart",
             (AlignContentKeyword::FlexEnd, AlignmentSafety::Safe) => "SafeFlexEnd",
             (AlignContentKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
-        };
-        serializer.serialize_str(name)
+            (_, AlignmentSafety::SafeTowardsEnd) => unreachable!(),
+        }
     }
 }
 
@@ -639,6 +696,13 @@ impl<'de> serde::Deserialize<'de> for AlignContent {
                 fmt.write_str("an AlignContent variant tag string")
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                if let Some(keyword) = v.strip_prefix("SafeTowardsEnd") {
+                    let alignment: AlignContent = self.visit_str(keyword)?;
+                    if alignment.safety != AlignmentSafety::Default {
+                        return Err(E::unknown_variant(v, ALIGN_CONTENT_NAMES));
+                    }
+                    return Ok(alignment.with_safety(AlignmentSafety::SafeTowardsEnd));
+                }
                 Ok(match v {
                     "Normal" => AlignContent::NORMAL,
                     "Start" => AlignContent::START,

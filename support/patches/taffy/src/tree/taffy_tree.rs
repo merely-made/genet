@@ -1,8 +1,10 @@
 //! Contains [TaffyTree](crate::tree::TaffyTree): the default implementation of [LayoutTree](crate::tree::LayoutTree), and the error type for Taffy.
+use crate::style::CalcHandle;
 #[cfg(not(feature = "std"))]
 use slotmap::SecondaryMap;
 #[cfg(feature = "std")]
-use slotmap::SparseSecondaryMap as SecondaryMap;
+/// Node contexts, hashed with FxHash.
+type SecondaryMap<K, V> = slotmap::SparseSecondaryMap<K, V, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>;
 use slotmap::{DefaultKey, SlotMap};
 
 #[cfg(feature = "block_layout")]
@@ -15,23 +17,27 @@ use crate::tree::{
     RoundTree, RunMode, TraversePartialTree, TraverseTree,
 };
 use crate::util::debug::{debug_log, debug_log_node};
-use crate::util::sys::{new_const_children_vec, new_vec_with_capacity, Box, ChildrenVec, Vec};
+use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_with_capacity};
 
+use crate::CacheTree;
 use crate::compute::{
     compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
     round_layout,
 };
-use crate::CacheTree;
 
+#[cfg(feature = "grid_lanes")]
+use crate::compute::compute_grid_lanes_layout;
 #[cfg(feature = "block_layout")]
-use crate::{compute::compute_block_layout, LayoutBlockContainer};
+use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
-use crate::{compute::compute_flexbox_layout, LayoutFlexboxContainer};
+use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{compute::compute_grid_layout, LayoutGridContainer};
+use crate::{LayoutGridContainer, compute::compute_grid_layout};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
+#[cfg(feature = "grid_lanes")]
+use crate::compute::grid::DetailedGridLanesInfo;
 use crate::tree::layout::DetailedLayoutInfo;
 
 /// The error Taffy generates on invalid operations
@@ -145,7 +151,7 @@ impl NodeData {
 
 /// An entire tree of UI nodes. The entry point to Taffy's high-level API.
 ///
-/// Allows you to build a tree of UI nodes, run Taffy's layout algorithms over that tree, and then access the resultant layout.]
+/// Allows you to build a tree of UI nodes, run Taffy's layout algorithms over that tree, and then access the resultant layout.
 #[derive(Debug, Clone)]
 pub struct TaffyTree<NodeContext = ()> {
     /// The [`NodeData`] for each node stored in this tree
@@ -213,7 +219,7 @@ impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.nodes[node_id.into()].cache.get(input)
     }
 
@@ -251,6 +257,8 @@ impl<NodeContext> PrintTree for TaffyTree<NodeContext> {
             }
             #[cfg(feature = "grid")]
             (_, Display::Grid) => "GRID",
+            #[cfg(feature = "grid_lanes")]
+            (_, Display::GridLanes) => "GRID-LANES",
         }
     }
 
@@ -324,6 +332,8 @@ where
                 (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
                 #[cfg(feature = "grid")]
                 (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
+                #[cfg(feature = "grid_lanes")]
+                (Display::GridLanes, true) => compute_grid_lanes_layout(tree, node_id, inputs),
                 (_, false) => {
                     let node_key = node_id.into();
                     let style = &tree.taffy.nodes[node_key].style;
@@ -402,7 +412,7 @@ where
     }
 
     #[inline(always)]
-    fn resolve_calc_value(&self, _val: *const (), _basis: f32) -> f32 {
+    fn resolve_calc_value(&self, _val: CalcHandle, _basis: f32) -> f32 {
         0.0
     }
 
@@ -451,7 +461,7 @@ impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, Meas
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.taffy.nodes[node_id.into()].cache.get(input)
     }
 
@@ -552,6 +562,13 @@ where
     fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
         self.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
     }
+
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn set_detailed_grid_lanes_info(&mut self, node_id: NodeId, detailed_grid_lanes_info: DetailedGridLanesInfo) {
+        self.taffy.nodes[node_id.into()].detailed_layout_info =
+            DetailedLayoutInfo::GridLanes(Box::new(detailed_grid_lanes_info));
+    }
 }
 
 // RoundTree impl for TaffyView
@@ -605,6 +622,9 @@ impl<NodeContext> TaffyTree<NodeContext> {
             nodes: SlotMap::with_capacity(capacity),
             children: SlotMap::with_capacity(capacity),
             parents: SlotMap::with_capacity(capacity),
+            #[cfg(feature = "std")]
+            node_context_data: SecondaryMap::with_capacity_and_hasher(capacity, Default::default()),
+            #[cfg(not(feature = "std"))]
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
         }
@@ -1013,10 +1033,10 @@ impl<NodeContext> TaffyTree<NodeContext> {
 mod tests {
 
     use super::*;
-    use crate::{Line, RequestedAxis, SizingMode};
     use crate::style::{Dimension, Display, FlexDirection, FlexWrap};
     use crate::style_helpers::*;
     use crate::util::sys;
+    use crate::{Line, RequestedAxis, SizingMode};
 
     fn size_measure_function(
         inputs: LayoutInput,
@@ -1043,12 +1063,8 @@ mod tests {
             size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
             ..Default::default()
         };
-        let first = taffy
-            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-            .unwrap();
-        let second = taffy
-            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-            .unwrap();
+        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
+        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
         let inner = taffy
             .new_with_children(
                 Style {
@@ -1242,12 +1258,8 @@ mod tests {
             size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
             ..Default::default()
         };
-        let first = taffy
-            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-            .unwrap();
-        let second = taffy
-            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-            .unwrap();
+        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
+        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
         let inner = taffy
             .new_with_children(
                 Style {
@@ -1284,25 +1296,16 @@ mod tests {
 
     #[test]
     fn wrapped_column_flex_item_auto_minimum_sums_intrinsic_lines() {
-        assert_eq!(
-            wrapped_column_flex_item_intrinsic_height(SizingMode::ContentSizeForAutomaticMinimum),
-            100.0
-        );
+        assert_eq!(wrapped_column_flex_item_intrinsic_height(SizingMode::ContentSizeForAutomaticMinimum), 100.0);
     }
 
     #[test]
     fn wrapped_column_flex_item_content_size_uses_largest_intrinsic_line() {
         let mut taffy: TaffyTree<Size<f32>> = TaffyTree::new();
-        let item_style = Style {
-            size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
-            ..Default::default()
-        };
-        let first = taffy
-            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-            .unwrap();
-        let second = taffy
-            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-            .unwrap();
+        let item_style =
+            Style { size: Size { width: Dimension::length(100.0), height: Dimension::auto() }, ..Default::default() };
+        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
+        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
         let inner = taffy
             .new_with_children(
                 Style {
@@ -1724,29 +1727,48 @@ mod genet_order_tests {
     fn content_basis_does_not_recover_ignored_main_size_through_ratio() {
         use crate::style::{AlignItems, AlignSelf, Dimension, LengthPercentageAuto};
         let mut tree: TaffyTree<Size<f32>> = TaffyTree::new();
-        let item = tree.new_leaf_with_context(Style {
-            size: Size { width: Dimension::length(500.0), height: Dimension::auto() },
-            min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() },
-            flex_basis: Dimension::content(),
-            flex_shrink: 0.0,
-            aspect_ratio: Some(2.0),
-            align_self: Some(AlignSelf::START),
-            ..Style::default()
-        }, Size { width: 80.0, height: 40.0 }).unwrap();
-        let root = tree.new_with_children(Style {
-            display: Display::Flex,
-            align_items: AlignItems::START,
-            size: Size { width: Dimension::length(1000.0), height: Dimension::auto() },
-            ..Style::default()
-        }, &[item]).unwrap();
-        tree.compute_layout_with_measure(root,
+        let item = tree
+            .new_leaf_with_context(
+                Style {
+                    size: Size { width: Dimension::length(500.0), height: Dimension::auto() },
+                    min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() },
+                    flex_basis: Dimension::content(),
+                    flex_shrink: 0.0,
+                    aspect_ratio: Some(2.0),
+                    align_self: Some(AlignSelf::START),
+                    ..Style::default()
+                },
+                Size { width: 80.0, height: 40.0 },
+            )
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    align_items: AlignItems::START,
+                    size: Size { width: Dimension::length(1000.0), height: Dimension::auto() },
+                    ..Style::default()
+                },
+                &[item],
+            )
+            .unwrap();
+        tree.compute_layout_with_measure(
+            root,
             Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent },
             |inputs, _, context, style| {
                 let intrinsic = context.copied().unwrap_or(Size::ZERO);
-                compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| {
-                    Size { width: known.width.unwrap_or(intrinsic.width), height: known.height.unwrap_or(intrinsic.height) }
-                })
-            }).unwrap();
+                compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, _| Size {
+                        width: known.width.unwrap_or(intrinsic.width),
+                        height: known.height.unwrap_or(intrinsic.height),
+                    },
+                )
+            },
+        )
+        .unwrap();
         assert_eq!(tree.layout(item).unwrap().size.width, 80.0);
     }
     use super::*;
@@ -1755,23 +1777,25 @@ mod genet_order_tests {
     #[test]
     fn grid_auto_placement_uses_order_from_borrowed_style() {
         let mut tree: TaffyTree<()> = TaffyTree::new();
-        let first = tree.new_leaf(Style {
-            order: 1,
-            size: Size { width: length(20.0), height: length(10.0) },
-            ..Style::default()
-        }).unwrap();
-        let second = tree.new_leaf(Style {
-            order: 0,
-            size: Size { width: length(20.0), height: length(10.0) },
-            ..Style::default()
-        }).unwrap();
-        let root = tree.new_with_children(Style {
-            display: Display::Grid,
-            size: Size { width: length(40.0), height: length(10.0) },
-            grid_template_columns: vec![length(20.0), length(20.0)],
-            ..Style::default()
-        }, &[first, second]).unwrap();
-        tree.compute_layout(root, Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent }).unwrap();
+        let first = tree
+            .new_leaf(Style { order: 1, size: Size { width: length(20.0), height: length(10.0) }, ..Style::default() })
+            .unwrap();
+        let second = tree
+            .new_leaf(Style { order: 0, size: Size { width: length(20.0), height: length(10.0) }, ..Style::default() })
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::Grid,
+                    size: Size { width: length(40.0), height: length(10.0) },
+                    grid_template_columns: vec![length(20.0), length(20.0)],
+                    ..Style::default()
+                },
+                &[first, second],
+            )
+            .unwrap();
+        tree.compute_layout(root, Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent })
+            .unwrap();
         assert_eq!(tree.layout(second).unwrap().location.x, 0.0);
         assert_eq!(tree.layout(first).unwrap().location.x, 20.0);
     }

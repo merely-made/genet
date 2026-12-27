@@ -261,6 +261,7 @@ pages!(
     balanced_columns,
     beside_floats,
     blocks,
+    bottom_start_flex,
     centered_dialogs,
     clearance,
     clipped_axes,

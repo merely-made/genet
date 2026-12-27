@@ -8,13 +8,17 @@ use crate::style::{
     AlignContent, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CoreStyle, GridItemStyle, Overflow,
     Position,
 };
-use crate::tree::{Layout, LayoutPartialTreeExt, NodeId, OofCandidates, SizingMode};
+use crate::tree::{
+    Layout, LayoutInput, LayoutPartialTreeExt, NodeId, OofCandidates, RequestedAxis, RunMode, SizingMode,
+};
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 
 #[cfg(feature = "content_size")]
-use crate::compute::common::scrollable_overflow::compute_scrollable_overflow_contribution;
-use crate::compute::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
+use crate::compute::common::scrollable_overflow::{
+    ScrollableOverflowContainer, compute_scrollable_overflow_contribution,
+};
+use crate::compute::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 use crate::{AbsoluteAxis, BoxSizing, Direction, LayoutGridContainer};
 
 /// Align the grid tracks within the grid according to the align-content (rows) or
@@ -90,14 +94,17 @@ pub(super) fn align_and_position_item(
     order: u32,
     grid_area: Rect<f32>,
     // Percentage basis for the item's styles. Grid passes the grid area size; grid lanes (css-grid-3) items
-    // have the container's content box as their containing block in the stacking axis.
-    containing_block_size: Size<f32>,
+    // have the container's content box as their containing block in the stacking axis, which is `None` in
+    // the block axis of an auto-height container.
+    containing_block_size: Size<Option<f32>>,
     container_alignment_styles: InBothAbsAxis<AlignItems>,
+    // Axes where `normal` self-alignment behaves as `start` instead of `stretch` (the stacking axis of grid lanes,
+    // css-grid-3 §6.4).
+    normal_as_start: InBothAbsAxis<bool>,
     baseline_shim: f32,
     direction: Direction,
-    container_border_box_width: f32,
-    container_border: Rect<f32>,
-    #[cfg(feature = "content_size")] container_is_scroll_container: bool,
+    #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
+    #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     bubbled_candidates: &mut OofCandidates,
 ) -> (Rect<f32>, f32, f32, Option<f32>) {
     let grid_area_size = Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top };
@@ -130,17 +137,15 @@ pub(super) fn align_and_position_item(
     let inset_horizontal = style
         .inset()
         .horizontal_components()
-        .map(|size| size.resolve_to_option(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+        .map(|size| size.maybe_resolve(containing_block_size.width, |val, basis| tree.calc(val, basis)));
     let inset_vertical = style
         .inset()
         .vertical_components()
-        .map(|size| size.resolve_to_option(containing_block_size.height, |val, basis| tree.calc(val, basis)));
-    let padding = style
-        .padding()
-        .map(|p| p.resolve_or_zero(Some(containing_block_size.width), |val, basis| tree.calc(val, basis)));
-    let border = style
-        .border()
-        .map(|p| p.resolve_or_zero(Some(containing_block_size.width), |val, basis| tree.calc(val, basis)));
+        .map(|size| size.maybe_resolve(containing_block_size.height, |val, basis| tree.calc(val, basis)));
+    let padding =
+        style.padding().map(|p| p.resolve_or_zero(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+    let border =
+        style.border().map(|p| p.resolve_or_zero(containing_block_size.width, |val, basis| tree.calc(val, basis)));
     let padding_border_size = (padding + border).sum_axes();
 
     let box_sizing_adjustment =
@@ -172,24 +177,29 @@ pub(super) fn align_and_position_item(
     let alignment_styles = InBothAbsAxis {
         horizontal: match justify_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.width.is_some() || size_style.width.is_sizing_keyword() || is_replaced {
-                    AlignSelf::START
+                if normal_as_start.horizontal
+                    || inherent_size.width.is_some()
+                    || size_style.width.is_sizing_keyword()
+                    || is_replaced
+                {
+                    AlignSelf { keyword: AlignItemsKeyword::Start, ..justify_self }
                 } else {
-                    AlignSelf::STRETCH
+                    AlignSelf { keyword: AlignItemsKeyword::Stretch, ..justify_self }
                 }
             }
             _ => justify_self,
         },
         vertical: match align_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.height.is_some()
+                if normal_as_start.vertical
+                    || inherent_size.height.is_some()
                     || size_style.height.is_sizing_keyword()
                     || aspect_ratio.is_some()
                     || is_replaced
                 {
-                    AlignSelf::START
+                    AlignSelf { keyword: AlignItemsKeyword::Start, ..align_self }
                 } else {
-                    AlignSelf::STRETCH
+                    AlignSelf { keyword: AlignItemsKeyword::Stretch, ..align_self }
                 }
             }
             _ => align_self,
@@ -200,7 +210,7 @@ pub(super) fn align_and_position_item(
     // resolve against the WIDTH of the grid area.
     let margin = style
         .margin()
-        .map(|margin| margin.resolve_to_option(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+        .map(|margin| margin.maybe_resolve(containing_block_size.width, |val, basis| tree.calc(val, basis)));
 
     drop(style);
 
@@ -216,7 +226,7 @@ pub(super) fn align_and_position_item(
         resolve_sizing_keyword(
             size_style.width,
             Some(grid_area_minus_item_margins_size.width),
-            Some(containing_block_size.width),
+            containing_block_size.width,
             |val, basis| tree.calc(val, basis),
         )
     });
@@ -224,7 +234,7 @@ pub(super) fn align_and_position_item(
         resolve_sizing_keyword(
             size_style.height,
             Some(grid_area_minus_item_margins_size.height),
-            Some(containing_block_size.height),
+            containing_block_size.height,
             |val, basis| tree.calc(val, basis),
         )
     });
@@ -238,7 +248,7 @@ pub(super) fn align_and_position_item(
             .measure_child_size_both(
                 node,
                 Size::NONE,
-                containing_block_size.map(Option::Some),
+                containing_block_size,
                 Size { width: *available_width, height: *available_height },
                 SizingMode::InherentSize,
                 Line::FALSE,
@@ -265,7 +275,7 @@ pub(super) fn align_and_position_item(
                     tree.measure_child_size(
                         node,
                         Size::NONE,
-                        containing_block_size.map(Option::Some),
+                        containing_block_size,
                         Size {
                             width: available_width,
                             height: AvailableSpace::Definite(grid_area_minus_item_margins_size.height),
@@ -284,7 +294,7 @@ pub(super) fn align_and_position_item(
         //  - The node does not have auto margins in this axis.
         if margin.left.is_some()
             && margin.right.is_some()
-            && alignment_styles.horizontal == AlignSelf::STRETCH
+            && alignment_styles.horizontal.keyword == AlignItemsKeyword::Stretch
             && !position.is_out_of_flow()
         {
             return Some(grid_area_minus_item_margins_size.width);
@@ -296,6 +306,9 @@ pub(super) fn align_and_position_item(
     // Reapply aspect ratio after stretch and absolute position width adjustments
     let Size { width, height } = Size { width, height: inherent_size.height }.maybe_apply_aspect_ratio(aspect_ratio);
 
+    // A height measured from the item's contents is not definite, so percentages within the item
+    // must not resolve against it.
+    let mut height_is_definite = true;
     let height = height.or_else(|| {
         if position.is_out_of_flow() {
             if let (Some(top), Some(bottom)) = (inset_vertical.start, inset_vertical.end) {
@@ -307,11 +320,12 @@ pub(super) fn align_and_position_item(
             return Some(match resolution {
                 SizingKeywordResolution::Exact(height) => height,
                 SizingKeywordResolution::Measure(available_height) => {
+                    height_is_definite = false;
                     keyword_measured_size.height.unwrap_or_else(|| {
                         tree.measure_child_size(
                             node,
                             Size { width, height: None },
-                            containing_block_size.map(Option::Some),
+                            containing_block_size,
                             Size {
                                 width: width
                                     .map(AvailableSpace::Definite)
@@ -333,7 +347,7 @@ pub(super) fn align_and_position_item(
         //  - The node does not have auto margins in this axis.
         if margin.top.is_some()
             && margin.bottom.is_some()
-            && alignment_styles.vertical == AlignSelf::STRETCH
+            && alignment_styles.vertical.keyword == AlignItemsKeyword::Stretch
             && !position.is_out_of_flow()
         {
             return Some(grid_area_minus_item_margins_size.height);
@@ -352,7 +366,7 @@ pub(super) fn align_and_position_item(
         tree.measure_child_size_both(
             node,
             Size { width, height },
-            containing_block_size.map(Option::Some),
+            containing_block_size,
             grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
             SizingMode::InherentSize,
             Line::FALSE,
@@ -362,13 +376,18 @@ pub(super) fn align_and_position_item(
         Size { width, height }
     };
 
-    let mut layout_output = tree.perform_child_layout(
+    let mut layout_output = tree.compute_child_layout(
         node,
-        size,
-        containing_block_size.map(Option::Some),
-        grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
-        SizingMode::InherentSize,
-        Line::FALSE,
+        LayoutInput {
+            run_mode: RunMode::PerformLayout,
+            sizing_mode: SizingMode::InherentSize,
+            axis: RequestedAxis::Both,
+            known_dimensions: size,
+            known_dimensions_are_definite: Size { width: true, height: height_is_definite },
+            parent_size: containing_block_size,
+            available_space: grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
+            vertical_margins_are_collapsible: Line::FALSE,
+        },
     );
 
     // Resolve final size
@@ -434,20 +453,16 @@ pub(super) fn align_and_position_item(
 
     #[cfg(feature = "content_size")]
     let contribution = {
-        // Contributions to the container's scrollable overflow rect are measured from the
-        // container's padding-box origin (mirrored for RTL), matching the scrollable overflow region.
-        let contribution_location = if direction.is_rtl() {
-            Point { x: container_border_box_width - (x + width) - container_border.right, y: y - container_border.top }
-        } else {
-            Point { x: x - container_border.left, y: y - container_border.top }
-        };
+        let contribution_location = Point { x: x - padding_box_inset.left, y: y - padding_box_inset.top };
         compute_scrollable_overflow_contribution(
             contribution_location,
             Size { width, height },
-            layout_output.scrollable_overflow_rect,
+            layout_output.scrollable_overflow_rect.rect(),
+            border,
             overflow,
             contain,
-            container_is_scroll_container,
+            overflow_container,
+            resolved_margin,
         )
     };
     #[cfg(not(feature = "content_size"))]

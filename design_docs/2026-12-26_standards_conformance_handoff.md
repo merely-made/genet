@@ -31,7 +31,8 @@ own proposal, not a ruling, unless it says Mark.
    `wasmtime`. Measure `wasm/core` on both first ([WebAssembly plan](2026-11-25_webassembly_pages_plan.md),
    question 4).
 3. A new `genet-taffy` release: `AlignmentSafety::SafeTowardsEnd` (draft below) and the 22 upstream fixes
-   missing since 0.15.1 ([grid plan](2026-12-08_css_grid_plan.md), F20).
+   missing since 0.15.1 ([grid plan](2026-12-08_css_grid_plan.md), F20). **Answered 2026-12-27: "Yeah,
+   absolutely."** `genet-taffy 0.17.0` has both (`support/patches/taffy/GENET_PATCHES.md`).
 
 ## Unfinished table work ([Buckram plan](2026-12-07_buckram_remaining_plan.md), B5)
 

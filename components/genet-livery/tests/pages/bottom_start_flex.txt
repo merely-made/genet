@@ -1,0 +1,216 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; } .x { display: flex; width: 60px; height: 50px; margin: 40px } .x > div { flex: none; width: 20px; height: 30px } .v { writing-mode: vertical-rl; direction: rtl } .s { writing-mode: sideways-lr }
+== vertical-rl rtl row overflow justify-content:safe center
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:safe center"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:safe end
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:safe end"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:safe start
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:safe start"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:unsafe center
+.box a 80 65 20 30
+.box b 80 35 20 30
+<div class="x v" style="justify-content:unsafe center"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:unsafe end
+.box a 80 70 20 30
+.box b 80 40 20 30
+<div class="x v" style="justify-content:unsafe end"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:center
+.box a 80 65 20 30
+.box b 80 35 20 30
+<div class="x v" style="justify-content:center"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:space-around
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:space-around"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:space-evenly
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:space-evenly"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row overflow justify-content:space-between
+.box a 80 60 20 30
+.box b 80 30 20 30
+<div class="x v" style="justify-content:space-between"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl row fits justify-content:safe center
+.box a 80 50 20 30
+<div class="x v" style="justify-content:safe center"><div class=a style=""></div></div>
+== vertical-rl rtl row-reverse overflow justify-content:safe center
+.box a 80 30 20 30
+.box b 80 60 20 30
+<div class="x v" style="flex-direction:row-reverse;justify-content:safe center"><div class=a style=""></div><div class=b style=""></div></div>
+== vertical-rl rtl column overflow align-items:safe center
+.box a 80 20 20 70
+.box b 60 60 20 10
+<div class="x v" style="flex-direction:column;align-items:safe center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== vertical-rl rtl column overflow align-items:safe end
+.box a 80 20 20 70
+.box b 60 40 20 10
+<div class="x v" style="flex-direction:column;align-items:safe end"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== vertical-rl rtl column overflow align-items:safe start
+.box a 80 20 20 70
+.box b 60 80 20 10
+<div class="x v" style="flex-direction:column;align-items:safe start"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== vertical-rl rtl column overflow align-items:unsafe center
+.box a 80 30 20 70
+.box b 60 60 20 10
+<div class="x v" style="flex-direction:column;align-items:unsafe center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== vertical-rl rtl column overflow align-items:center
+.box a 80 30 20 70
+.box b 60 60 20 10
+<div class="x v" style="flex-direction:column;align-items:center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== vertical-rl rtl column wrap overflow align-content:safe center
+.box a 60 60 40 30
+.box b 60 30 40 30
+<div class="x v" style="flex-flow:column wrap;align-content:safe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column wrap overflow align-content:space-around
+.box a 60 60 40 30
+.box b 60 30 40 30
+<div class="x v" style="flex-flow:column wrap;align-content:space-around"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column wrap overflow align-content:unsafe center
+.box a 60 65 40 30
+.box b 60 35 40 30
+<div class="x v" style="flex-flow:column wrap;align-content:unsafe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column wrap-reverse overflow align-content:safe center
+.box a 60 30 40 30
+.box b 60 60 40 30
+<div class="x v" style="flex-flow:column wrap-reverse;align-content:safe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column wrap-reverse overflow align-content:space-around
+.box a 60 30 40 30
+.box b 60 60 40 30
+<div class="x v" style="flex-flow:column wrap-reverse;align-content:space-around"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column wrap-reverse overflow align-content:unsafe center
+.box a 60 35 40 30
+.box b 60 65 40 30
+<div class="x v" style="flex-flow:column wrap-reverse;align-content:unsafe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== vertical-rl rtl column stretch
+.box a 80 40 20 50
+<div class="x v" style="flex-direction:column"><div class=a style="height:auto"></div></div>
+== vertical-rl rtl column stretch max-height
+.box a 80 70 20 20
+<div class="x v" style="flex-direction:column"><div class=a style="height:auto;max-height:20px"></div></div>
+== vertical-rl rtl column wrap stretch max-height
+.box a 80 70 20 20
+<div class="x v" style="flex-flow:column wrap"><div class=a style="height:auto;max-height:20px"></div></div>
+== vertical-rl rtl column align-self:safe center overflow
+.box a 80 20 20 70
+<div class="x v" style="flex-direction:column"><div class=a style="height:70px;align-self:safe center"></div></div>
+== vertical-rl rtl positioned safe center
+.box a 60 30 20 70
+<div class="x v" style="position:relative;justify-content:safe center;align-items:safe center"><div class=a style="position:absolute;height:70px"></div></div>
+== vertical-rl rtl positioned column safe center
+.differs Edge ignores `safe` for a positioned flex child on every axis. Genet falls back to the start edge.
+.box a 80 30 20 70
+<div class="x v" style="position:relative;flex-direction:column;align-items:safe center"><div class=a style="position:absolute;height:70px"></div></div>
+== sideways-lr row overflow justify-content:safe center
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:safe center"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:safe end
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:safe end"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:safe start
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:safe start"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:unsafe center
+.box a 40 65 20 30
+.box b 40 35 20 30
+<div class="x s" style="justify-content:unsafe center"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:unsafe end
+.box a 40 70 20 30
+.box b 40 40 20 30
+<div class="x s" style="justify-content:unsafe end"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:center
+.box a 40 65 20 30
+.box b 40 35 20 30
+<div class="x s" style="justify-content:center"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:space-around
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:space-around"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:space-evenly
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:space-evenly"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row overflow justify-content:space-between
+.box a 40 60 20 30
+.box b 40 30 20 30
+<div class="x s" style="justify-content:space-between"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr row fits justify-content:safe center
+.box a 40 50 20 30
+<div class="x s" style="justify-content:safe center"><div class=a style=""></div></div>
+== sideways-lr row-reverse overflow justify-content:safe center
+.box a 40 30 20 30
+.box b 40 60 20 30
+<div class="x s" style="flex-direction:row-reverse;justify-content:safe center"><div class=a style=""></div><div class=b style=""></div></div>
+== sideways-lr column overflow align-items:safe center
+.box a 40 20 20 70
+.box b 60 60 20 10
+<div class="x s" style="flex-direction:column;align-items:safe center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== sideways-lr column overflow align-items:safe end
+.box a 40 20 20 70
+.box b 60 40 20 10
+<div class="x s" style="flex-direction:column;align-items:safe end"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== sideways-lr column overflow align-items:safe start
+.box a 40 20 20 70
+.box b 60 80 20 10
+<div class="x s" style="flex-direction:column;align-items:safe start"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== sideways-lr column overflow align-items:unsafe center
+.box a 40 30 20 70
+.box b 60 60 20 10
+<div class="x s" style="flex-direction:column;align-items:unsafe center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== sideways-lr column overflow align-items:center
+.box a 40 30 20 70
+.box b 60 60 20 10
+<div class="x s" style="flex-direction:column;align-items:center"><div class=a style="height:70px"></div><div class=b style="height:10px"></div></div>
+== sideways-lr column wrap overflow align-content:safe center
+.box a 40 60 40 30
+.box b 40 30 40 30
+<div class="x s" style="flex-flow:column wrap;align-content:safe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column wrap overflow align-content:space-around
+.box a 40 60 40 30
+.box b 40 30 40 30
+<div class="x s" style="flex-flow:column wrap;align-content:space-around"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column wrap overflow align-content:unsafe center
+.box a 40 65 40 30
+.box b 40 35 40 30
+<div class="x s" style="flex-flow:column wrap;align-content:unsafe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column wrap-reverse overflow align-content:safe center
+.box a 40 30 40 30
+.box b 40 60 40 30
+<div class="x s" style="flex-flow:column wrap-reverse;align-content:safe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column wrap-reverse overflow align-content:space-around
+.box a 40 30 40 30
+.box b 40 60 40 30
+<div class="x s" style="flex-flow:column wrap-reverse;align-content:space-around"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column wrap-reverse overflow align-content:unsafe center
+.box a 40 35 40 30
+.box b 40 65 40 30
+<div class="x s" style="flex-flow:column wrap-reverse;align-content:unsafe center"><div class=a style="width:40px"></div><div class=b style="width:40px"></div></div>
+== sideways-lr column stretch
+.box a 40 40 20 50
+<div class="x s" style="flex-direction:column"><div class=a style="height:auto"></div></div>
+== sideways-lr column stretch max-height
+.box a 40 70 20 20
+<div class="x s" style="flex-direction:column"><div class=a style="height:auto;max-height:20px"></div></div>
+== sideways-lr column wrap stretch max-height
+.box a 40 70 20 20
+<div class="x s" style="flex-flow:column wrap"><div class=a style="height:auto;max-height:20px"></div></div>
+== sideways-lr column align-self:safe center overflow
+.box a 40 20 20 70
+<div class="x s" style="flex-direction:column"><div class=a style="height:70px;align-self:safe center"></div></div>
+== sideways-lr positioned safe center
+.box a 60 30 20 70
+<div class="x s" style="position:relative;justify-content:safe center;align-items:safe center"><div class=a style="position:absolute;height:70px"></div></div>
+== sideways-lr positioned column safe center
+.differs Edge ignores `safe` for a positioned flex child on every axis. Genet falls back to the start edge.
+.box a 40 30 20 70
+<div class="x s" style="position:relative;flex-direction:column;align-items:safe center"><div class=a style="position:absolute;height:70px"></div></div>
+== vertical-rl rtl positioned column stretch overflow in a lower container
+.box a 40 -80 20 150
+<div style="position:relative;height:100px;width:100px"><div class="x v" style="margin:0;border:solid transparent;border-width:20px 0;flex-direction:column"><div class=a style="position:absolute;height:150px"></div></div></div>

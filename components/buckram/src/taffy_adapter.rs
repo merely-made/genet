@@ -1,11 +1,11 @@
 use std::slice;
 
 use taffy::{
-    CacheTree, DetailedLayoutInfo, Layout, LayoutContainingBlock, LayoutFlexboxContainer,
-    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RoundTree, RunMode, SizingMode, Style,
-    TraversePartialTree, TraverseTree, compute_cached_layout, compute_flexbox_layout,
-    compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    CacheTree, CalcHandle, DetailedLayoutInfo, Layout, LayoutContainingBlock,
+    LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RoundTree,
+    RunMode, SizingMode, Style, TraversePartialTree, TraverseTree, compute_cached_layout,
+    compute_flexbox_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout,
+    compute_root_layout, round_layout,
 };
 
 use crate::block::{FloatContextState, SharingChild, solve_inline_margins};
@@ -205,7 +205,7 @@ impl<Context: InlineContent, Source> AlgorithmTree<Context, Source> {
 #[doc(hidden)]
 pub struct AlgorithmCore {
     nodes: Vec<AlgorithmNode>,
-    calc_resolver: Option<fn(*const (), f32) -> f32>,
+    calc_resolver: Option<fn(CalcHandle, f32) -> f32>,
     initial_containing_block: Option<PhysicalSize>,
     recording: bool,
     has_line_boxes: bool,
@@ -459,7 +459,7 @@ impl<Context, Source> std::ops::DerefMut for AlgorithmTree<Context, Source> {
 }
 
 impl AlgorithmCore {
-    pub fn set_calc_resolver(&mut self, resolver: fn(*const (), f32) -> f32) {
+    pub fn set_calc_resolver(&mut self, resolver: fn(CalcHandle, f32) -> f32) {
         self.calc_resolver = Some(resolver);
     }
 

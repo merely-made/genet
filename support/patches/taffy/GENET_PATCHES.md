@@ -1,14 +1,62 @@
 # genet's taffy fork — patch log
 
-This is `genet-taffy 0.16.2`, based on upstream `taffy 0.15.1`,
-re-vendored on 2026-10-28 from the current Genet fork of `taffy 0.13.0`.
-The current fork changes were captured and reproduced against pristine 0.13.0
-before porting; the previously committed complete delta had missed later
-changes in five source files.
+This is `genet-taffy 0.17.0`, based on upstream `taffy 0.17.0`, rebased on
+2026-12-27 from `genet-taffy 0.16.2` (upstream 0.15.1). Buckram and
+genet-livery consume the crates.io package under the dependency key `taffy`,
+with a lower bound of `0.17.0`. The separate, unused workspace `taffy`
+declaration still names upstream 0.15.1.
 
-Buckram and genet-livery consume the crates.io package under the dependency
-key `taffy`, with a lower bound of `0.16.2`. The separate, unused
-workspace `taffy` declaration also follows upstream 0.15.1.
+## 0.17.0
+
+Published on 2026-12-27; the archive's SHA-256 is
+`b4466a3fb6b897fded404e5a66f597c30445ab4eaebf85a33a7fac437dae367d`. This note was
+added after it.
+
+**Record.** `0000-complete-fork-delta.patch` is 103978 bytes, SHA-256
+`ed9f7afb31e2001dedf5d1959c38873a6a37869c6afc0579e6d58575dbd2cf76`.
+Applied to the pristine crates.io source of `taffy 0.17.0` with `patch -p1`, it
+reproduces all 55 vendored `src/` files byte for byte. It touches 25 of them.
+
+**What upstream brings.** Thirty flex, block, float and positioning fixes since
+0.15.1: the twenty-two from #1363 to #1459, and #1466, #1484, #1492, #1494,
+#1495, #1496, #1497 and #1510. Breaking for a consumer: `CalcHandle` replaces
+`*const ()`, `CacheTree::cache_get` takes `&self`, edition 2024 and Rust 1.85.
+Grid lanes are behind the feature `grid_lanes`, off by default, and ignore the
+fork's CSS `order`.
+
+**`AlignmentSafety::SafeTowardsEnd`.** Safe alignment for an axis whose CSS start
+edge is Taffy's end edge, such as a flex axis that starts at the bottom. What
+overflows falls back to the end edge. With `Stretch`, a box that does not fill
+its line sits at the end edge too, whether or not it overflows. It works for
+flex, grid, block `justify-self` and positioned boxes. Serde writes
+`SafeTowardsEnd` before the keyword, as in `SafeTowardsEndCenter`. An exhaustive
+match on `AlignmentSafety` needs another arm.
+
+**Faults of the fork, also in 0.16.2, fixed.**
+
+- The automatic-minimum query was a mode of the whole cache, so under `TaffyTree`
+  it threw a node's cache away each time and nested flex took exponential time.
+  It is now part of each entry's key. Buckram has its own cache and was not
+  affected.
+- With `order`, positioned descendants of an item placed out of document order
+  got no layout.
+- A column item with a definite height and a smaller flex basis grew to its
+  content in a container sized by its content. The definite height caps it.
+- `grid` without `flexbox` did not compile.
+
+**Retired.** The replaced leaf height floor of 0.16.2: upstream's leaf sizing
+does it. `Dimension::from_dimension` and `Dimension::into_dimension`, left from a
+separate `FlexBasis` type, are gone.
+
+**Tests.** With all features: 227 unit tests, 5 doctests and upstream's 7,361 XML
+layout tests pass; of its hand-written tests 180 pass, 3 fail and 4 are ignored.
+Three of upstream's measure counts are higher by two each, because the
+automatic-minimum query measures once more per item: `measure_count_flexbox`
+(8, upstream 6), `measure_count_grid` (8, 6) and `measure_count_flex_in_grid`
+(11, 9). Pristine 0.17.0 passes all. Upstream's integration tests are not in the
+package; run them in an upstream checkout of the tag with this `src/`.
+
+## Design
 
 Upstream now supplies intrinsic sizing keywords, including the representation
 of `flex-basis: content`; the old private compact-length tag and separate
@@ -27,7 +75,7 @@ remain Genet extensions. Grid order is applied before placement, with paired
 placement data kept in source order afterward.
 
 The feature patch files and upstream drafts below are historical explanations,
-not patches verified against 0.15.1. The complete delta is the reproduction
+not patches verified against 0.17.0. The complete delta is the reproduction
 record; its byte-exact apply must be checked whenever source changes.
 
 ### Fractional tracks in an intrinsically sized grid
@@ -42,6 +90,8 @@ The complete source delta including this change is 65,510 bytes,
 SHA-256 `b61a5e248506e512b7cbd35394660579474fe7c4c6a06ec453d9ff70870f1644`.
 
 ### Replaced leaf height floor with padding
+
+> **RETIRED in 0.17.0.** Upstream does this now.
 
 A leaf with an aspect ratio raised its height to the clamped border-box width
 over the ratio, so a 100x100 image with `padding-left: 16px` was laid out

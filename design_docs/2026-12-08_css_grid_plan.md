@@ -295,6 +295,8 @@ fallback ignores the flag, and Buckram's block layout reads it since F22). Every
 upstream grid change since the 0.13 rebase was already in 0.15.1. Twenty-two
 flex, block and abspos fixes on upstream `main` since 0.15.1 (#1363 to
 #1459) are not in `genet-taffy`; that fork is outside this lane.
+*2026-12-27: they are in `genet-taffy 0.17.0`, based on upstream 0.17.0, with
+eight later ones (`support/patches/taffy/GENET_PATCHES.md`).*
 
 **F21. Merging main (2026-12-16).** main and this branch had each built
 event handler content attributes (F7, F9). They are now one: this branch's

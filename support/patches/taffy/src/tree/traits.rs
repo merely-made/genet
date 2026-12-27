@@ -127,19 +127,22 @@
 //! ```
 //!
 use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
+use crate::CheapCloneStr;
 use crate::debug::debug_log;
 use crate::geometry::{AbsoluteAxis, Line, Rect, Size};
+use crate::style::CalcHandle;
 use crate::style::{AvailableSpace, CoreStyle, OofItemStyle};
 #[cfg(feature = "flexbox")]
 use crate::style::{FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "grid")]
 use crate::style::{GridContainerStyle, GridItemStyle};
-use crate::CheapCloneStr;
 #[cfg(feature = "block_layout")]
 use crate::{BlockContainerStyle, BlockContext, BlockItemStyle};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
+#[cfg(feature = "grid_lanes")]
+use crate::compute::grid::DetailedGridLanesInfo;
 
 /// Taffy's abstraction for downward tree traversal.
 ///
@@ -188,9 +191,9 @@ pub trait LayoutPartialTree: TraversePartialTree {
     /// styles are expressed in the axes of the node laying them out.
     fn get_core_container_style(&self, node_id: NodeId) -> Self::CoreContainerStyle<'_>;
 
-    /// Resolve calc value
+    /// Resolve a `calc()` value (identified by the [`CalcHandle`] it was created with) against a percentage basis
     #[inline(always)]
-    fn resolve_calc_value(&self, val: *const (), basis: f32) -> f32 {
+    fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
         let _ = val;
         let _ = basis;
         0.0
@@ -259,7 +262,7 @@ pub trait LayoutContainingBlock: LayoutPartialTree {
 /// The `Cache` struct implements a per-node cache that is compatible with this trait.
 pub trait CacheTree {
     /// Try to retrieve a cached result from the cache
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput>;
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput>;
 
     /// Store a computed size in the cache
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput);
@@ -375,6 +378,20 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     /// the computed size of each grid track and the computed placement of each grid item.
     fn set_detailed_grid_info(&mut self, _node_id: NodeId, _detailed_grid_info: DetailedGridInfo<Self::CustomIdent>) {
         debug_log!("LayoutGridContainer::set_detailed_grid_info called");
+    }
+
+    /// Set the node's detailed grid lanes information
+    ///
+    /// Implementing this method is optional. Doing so allows you to access details about the grid lanes
+    /// container such as the computed size of each grid-axis track and the computed lane placement of each item,
+    /// and enables grid-area resolution for absolutely positioned children.
+    #[cfg(feature = "grid_lanes")]
+    fn set_detailed_grid_lanes_info(
+        &mut self,
+        _node_id: NodeId,
+        _detailed_grid_lanes_info: DetailedGridLanesInfo<Self::CustomIdent>,
+    ) {
+        debug_log!("LayoutGridContainer::set_detailed_grid_lanes_info called");
     }
 }
 
@@ -503,14 +520,14 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
     /// Alias to `resolve_calc_value` with a shorter function name
     #[inline(always)]
     #[cfg(feature = "calc")]
-    fn calc(&self, val: *const (), basis: f32) -> f32 {
+    fn calc(&self, val: CalcHandle, basis: f32) -> f32 {
         self.resolve_calc_value(val, basis)
     }
 
     /// Alias to `resolve_calc_value` with a shorter function name
     #[inline(always)]
     #[cfg(not(feature = "calc"))]
-    fn calc(&self, _val: *const (), _basis: f32) -> f32 {
+    fn calc(&self, _val: CalcHandle, _basis: f32) -> f32 {
         0.0
     }
 }

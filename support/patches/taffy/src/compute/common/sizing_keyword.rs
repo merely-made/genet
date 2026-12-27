@@ -2,6 +2,7 @@
 //! `fit-content(...)`, and `stretch`) on the `width`/`height` style properties
 use crate::geometry::{AbsoluteAxis, Line, Rect, Size};
 use crate::style::AvailableSpace;
+use crate::style::CalcHandle;
 use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId, SizingMode};
 use crate::util::sys::f32_max;
 use crate::{CompactLength, Dimension};
@@ -29,7 +30,7 @@ pub(crate) fn resolve_sizing_keyword(
     style: Dimension,
     stretch_size: Option<f32>,
     percent_resolution_basis: Option<f32>,
-    calc_resolver: impl Fn(*const (), f32) -> f32,
+    calc_resolver: impl Fn(CalcHandle, f32) -> f32,
 ) -> Option<SizingKeywordResolution> {
     #[cfg(not(feature = "calc"))]
     let _ = &calc_resolver;
@@ -53,6 +54,13 @@ pub(crate) fn resolve_sizing_keyword(
     }
 }
 
+/// The output of [`resolve_absolute_sizing_keywords`]
+pub(crate) struct AbsoluteSizingKeywordsOutput {
+    /// Whether the height was resolved by measuring the item's content (`min-content`,
+    /// `max-content` or `fit-content`). Such a height is not definite.
+    pub(crate) height_is_measured: bool,
+}
+
 /// Resolve the sizing keywords (`min-content`, `max-content`, `fit-content`, `fit-content(...)`,
 /// and `stretch`) on the size styles of an absolutely positioned item, filling in the
 /// corresponding `known_dimensions` axes.
@@ -71,7 +79,7 @@ pub(crate) fn resolve_absolute_sizing_keywords(
     inset: Rect<Option<f32>>,
     margin: Rect<Option<f32>>,
     sizing_mode: SizingMode,
-) {
+) -> AbsoluteSizingKeywordsOutput {
     let stretch_size = Size {
         width: f32_max(
             area_size.width
@@ -105,6 +113,8 @@ pub(crate) fn resolve_absolute_sizing_keywords(
     } else {
         None
     };
+
+    let height_is_measured = matches!(keyword_height, Some(SizingKeywordResolution::Measure(_)));
 
     match (keyword_width, keyword_height) {
         // If both axes need to be measured then resolve them with a single measure call
@@ -159,4 +169,6 @@ pub(crate) fn resolve_absolute_sizing_keywords(
             }
         }
     }
+
+    AbsoluteSizingKeywordsOutput { height_is_measured }
 }

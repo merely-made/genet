@@ -18,7 +18,7 @@ pub use self::alignment::{
     JustifyItems, JustifySelf,
 };
 pub use self::available_space::AvailableSpace;
-pub use self::compact_length::CompactLength;
+pub use self::compact_length::{CalcHandle, CompactLength};
 pub use self::dimension::{
     Dimension, ExpandedDimension, ExpandedLengthPercentage, ExpandedLengthPercentageAuto, LengthPercentage,
     LengthPercentageAuto,
@@ -38,6 +38,8 @@ pub use self::grid::{
     GridTemplateComponent, GridTemplateRepetition, GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction,
     RepetitionCount, TrackSizingFunction,
 };
+#[cfg(feature = "grid_lanes")]
+pub use self::grid::{FitTolerance, GridLanesDirection};
 #[cfg(feature = "grid")]
 pub(crate) use self::grid::{GridAreaAxis, GridAreaEnd};
 #[cfg(feature = "grid")]
@@ -266,6 +268,9 @@ pub enum Display {
     /// The children will follow the CSS Grid layout algorithm
     #[cfg(feature = "grid")]
     Grid,
+    /// The children will follow the CSS Grid Level 3 Grid Lanes layout algorithm
+    #[cfg(feature = "grid_lanes")]
+    GridLanes,
     /// The node is hidden, and it's children will also be hidden
     None,
 }
@@ -301,6 +306,8 @@ crate::util::parse::impl_parse_for_keyword_enum!(Display,
     "flex" => Flex,
     #[cfg(feature = "grid")]
     "grid" => Grid,
+    #[cfg(feature = "grid_lanes")]
+    "grid-lanes" => GridLanes,
     #[cfg(feature = "block_layout")]
     "block" => Block,
     #[cfg(feature = "block_layout")]
@@ -319,6 +326,8 @@ impl core::fmt::Display for Display {
             Display::Flex => write!(f, "FLEX"),
             #[cfg(feature = "grid")]
             Display::Grid => write!(f, "GRID"),
+            #[cfg(feature = "grid_lanes")]
+            Display::GridLanes => write!(f, "GRID-LANES"),
         }
     }
 }
@@ -619,7 +628,7 @@ impl core::ops::BitOrAssign for Contain {
 
 #[cfg(feature = "parse")]
 impl crate::util::parse::FromCss for Contain {
-    fn from_css<'i>(input: &mut crate::util::parse::Parser<'i, '_>) -> crate::util::parse::CssParseResult<'i, Self> {
+    fn from_css<'i>(input: &mut crate::util::parse::Parser<'i>) -> crate::util::parse::CssParseResult<'i, Self> {
         /// Duplicate-detection bit for the ignored `style` keyword, which does not map to a
         /// `Contain` flag
         const STYLE_BIT: u8 = 1 << 6;
@@ -635,7 +644,7 @@ impl crate::util::parse::FromCss for Contain {
                 // is rejected by the `seen != 0` check below)
                 "none" | "content" => {
                     if seen != 0 || !input.is_exhausted() {
-                        return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                        return Err(crate::util::parse::CssParseError::unexpected_token());
                     }
                     return Ok(cssparser::match_ignore_ascii_case! { &*ident,
                         "content" => Contain::CONTENT,
@@ -648,13 +657,13 @@ impl crate::util::parse::FromCss for Contain {
                 // CSS values round-trip
                 "style" => (Contain::NONE, STYLE_BIT),
                 _ => {
-                    return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                    return Err(crate::util::parse::CssParseError::unexpected_token());
                 }
             };
 
             // Reject duplicate keywords
             if seen & seen_bit != 0 {
-                return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                return Err(crate::util::parse::CssParseError::unexpected_token());
             }
             seen |= seen_bit;
             flags |= flag;
@@ -842,7 +851,7 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     #[cfg(feature = "flexbox")]
     pub flex_shrink: f32,
     /// CSS `order` used to form the order-modified flex item sequence.
-    #[cfg(feature = "flexbox")]
+    #[cfg(any(feature = "flexbox", feature = "grid"))]
     pub order: i32,
 
     // Grid container properies
@@ -861,6 +870,13 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Controls how items get placed into the grid for auto-placed items
     #[cfg(feature = "grid")]
     pub grid_auto_flow: GridAutoFlow,
+    /// Which axis of a grid lanes container has tracks (the other axis is the stacking axis)
+    #[cfg(feature = "grid_lanes")]
+    pub grid_lanes_direction: GridLanesDirection,
+    /// The tie threshold for grid lanes auto-placement. `infinite` is [`FitTolerance::INFINITE`];
+    /// `normal` (`1em`) must be resolved by the style source, as Taffy has no font-size
+    #[cfg(feature = "grid_lanes")]
+    pub fit_tolerance: FitTolerance,
 
     // Grid container named properties
     /// Defines the rectangular grid areas
@@ -936,7 +952,7 @@ impl<S: CheapCloneStr> Style<S> {
         flex_grow: 0.0,
         #[cfg(feature = "flexbox")]
         flex_shrink: 1.0,
-        #[cfg(feature = "flexbox")]
+        #[cfg(any(feature = "flexbox", feature = "grid"))]
         order: 0,
         #[cfg(feature = "flexbox")]
         flex_basis: FlexBasis::AUTO,
@@ -957,6 +973,10 @@ impl<S: CheapCloneStr> Style<S> {
         grid_auto_columns: GridTrackVec::new(),
         #[cfg(feature = "grid")]
         grid_auto_flow: GridAutoFlow::Row,
+        #[cfg(feature = "grid_lanes")]
+        grid_lanes_direction: GridLanesDirection::Normal,
+        #[cfg(feature = "grid_lanes")]
+        fit_tolerance: FitTolerance::ZERO,
         #[cfg(feature = "grid")]
         grid_row: Line { start: GridPlacement::<S>::Auto, end: GridPlacement::<S>::Auto },
         #[cfg(feature = "grid")]
@@ -1463,6 +1483,16 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     fn grid_auto_flow(&self) -> GridAutoFlow {
         self.grid_auto_flow
     }
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        self.grid_lanes_direction
+    }
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        self.fit_tolerance
+    }
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         self.gap
@@ -1585,6 +1615,16 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_auto_flow(&self) -> GridAutoFlow {
         (*self).grid_auto_flow()
     }
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        (*self).grid_lanes_direction()
+    }
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        (*self).fit_tolerance()
+    }
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         (*self).gap()
@@ -1609,7 +1649,9 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
 
 #[cfg(feature = "grid")]
 impl<S: CheapCloneStr> GridItemStyle for Style<S> {
-    fn order(&self) -> i32 { self.order }
+    fn order(&self) -> i32 {
+        self.order
+    }
     #[inline(always)]
     fn grid_row(&self) -> Line<GridPlacement<S>> {
         // TODO: Investigate eliminating clone
@@ -1632,7 +1674,9 @@ impl<S: CheapCloneStr> GridItemStyle for Style<S> {
 
 #[cfg(feature = "grid")]
 impl<T: GridItemStyle> GridItemStyle for &'_ T {
-    fn order(&self) -> i32 { (*self).order() }
+    fn order(&self) -> i32 {
+        (*self).order()
+    }
     #[inline(always)]
     fn grid_row(&self) -> Line<GridPlacement<Self::CustomIdent>> {
         (*self).grid_row()
@@ -1656,8 +1700,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::Style;
-    use crate::sys::DefaultCheapStr;
     use crate::geometry::*;
+    use crate::sys::DefaultCheapStr;
 
     #[test]
     fn defaults_match() {
@@ -1707,7 +1751,7 @@ mod tests {
             flex_grow: 0.0,
             #[cfg(feature = "flexbox")]
             flex_shrink: 1.0,
-            #[cfg(feature = "flexbox")]
+            #[cfg(any(feature = "flexbox", feature = "grid"))]
             order: 0,
             #[cfg(feature = "flexbox")]
             flex_basis: super::FlexBasis::AUTO,
@@ -1732,6 +1776,10 @@ mod tests {
             grid_auto_columns: Default::default(),
             #[cfg(feature = "grid")]
             grid_auto_flow: Default::default(),
+            #[cfg(feature = "grid_lanes")]
+            grid_lanes_direction: Default::default(),
+            #[cfg(feature = "grid_lanes")]
+            fit_tolerance: Default::default(),
             #[cfg(feature = "grid")]
             grid_row: Line { start: GridPlacement::Auto, end: GridPlacement::Auto },
             #[cfg(feature = "grid")]
@@ -1831,6 +1879,10 @@ mod tests {
 
         // CSS Grid Container
         assert_type_size::<GridAutoFlow>(1);
+        #[cfg(feature = "grid_lanes")]
+        assert_type_size::<GridLanesDirection>(1);
+        #[cfg(feature = "grid_lanes")]
+        assert_type_size::<FitTolerance>(8);
         assert_type_size::<MinTrackSizingFunction>(8);
         assert_type_size::<MaxTrackSizingFunction>(8);
         assert_type_size::<TrackSizingFunction>(16);
@@ -1841,12 +1893,18 @@ mod tests {
         assert_type_size::<GridTemplateComponent<String>>(56);
         assert_type_size::<GridPlacement<String>>(32);
         assert_type_size::<Line<GridPlacement<String>>>(64);
-        assert_type_size::<Style<String>>(560);
+        #[cfg(feature = "grid_lanes")]
+        assert_type_size::<Style<String>>(576);
+        #[cfg(not(feature = "grid_lanes"))]
+        assert_type_size::<Style<String>>(568);
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
-        assert_type_size::<Style<Arc<str>>>(528);
+        #[cfg(feature = "grid_lanes")]
+        assert_type_size::<Style<Arc<str>>>(544);
+        #[cfg(not(feature = "grid_lanes"))]
+        assert_type_size::<Style<Arc<str>>>(536);
     }
 }

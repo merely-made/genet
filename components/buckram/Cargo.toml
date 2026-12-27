@@ -17,7 +17,7 @@ experimental-fragmentation-kernel = []
 [dependencies]
 css-flow = { package = "genet-flow", version = ">=0.1.0,<0.2.0", path = "../shared/css-flow" }
 stacker = "0.1.21"
-taffy = { package = "genet-taffy", version = ">=0.16.2,<0.17.0", default-features = false, features = ["std", "block_layout", "float_layout", "flexbox", "calc", "detailed_layout_info"] }
+taffy = { package = "genet-taffy", version = ">=0.17.0,<0.18.0", default-features = false, features = ["std", "block_layout", "float_layout", "flexbox", "calc", "detailed_layout_info"] }
 
 [lints]
 workspace = true

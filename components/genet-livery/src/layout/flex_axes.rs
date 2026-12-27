@@ -43,10 +43,11 @@ impl Axis {
     }
 }
 
-fn safety(overflow: Option<OverflowPosition>, implied: bool) -> AlignmentSafety {
+fn safety(overflow: Option<OverflowPosition>, implied: bool, axis: Axis) -> AlignmentSafety {
     match overflow {
         Some(OverflowPosition::Unsafe) => AlignmentSafety::Unsafe,
         None if !implied => AlignmentSafety::Default,
+        _ if axis.is_turned() => AlignmentSafety::SafeTowardsEnd,
         _ => AlignmentSafety::Safe,
     }
 }
@@ -185,7 +186,7 @@ impl FlexAxes {
         };
         AlignContent {
             keyword,
-            safety: safety(value.overflow, safe),
+            safety: safety(value.overflow, safe, axis),
         }
     }
 
@@ -202,8 +203,7 @@ impl FlexAxes {
         let value = item.used_align_self(Some(container));
         if matches!(value.position, SelfPosition::Normal | SelfPosition::Stretch) {
             let size = self.cross_size(item);
-            let turned = self.cross().turns_flow() && size != CssSize::Auto;
-            if turned || suppresses_stretch(size) {
+            if suppresses_stretch(size) {
                 return Some(self.align(SelfAlignment::of(SelfPosition::FlowStart), item_flow));
             }
             if item.align_self.0 == SelfAlignment::AUTO {
@@ -240,7 +240,7 @@ impl FlexAxes {
         let own_edge = |start| edge(subject_side_on_axis(subject, axis.start, start));
         let (keyword, safe) = match value.position {
             SelfPosition::Auto | SelfPosition::Normal | SelfPosition::Stretch => {
-                (AlignItemsKeyword::Stretch, false)
+                (AlignItemsKeyword::Stretch, axis.turns_flow())
             },
             SelfPosition::Baseline => (AlignItemsKeyword::Baseline, false),
             SelfPosition::LastBaseline => (own_edge(false), true),
@@ -254,7 +254,7 @@ impl FlexAxes {
         };
         AlignItems {
             keyword,
-            safety: safety(value.overflow, safe),
+            safety: safety(value.overflow, safe, axis),
         }
     }
 }

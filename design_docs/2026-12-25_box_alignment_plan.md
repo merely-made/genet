@@ -137,11 +137,13 @@ baselines that reach flex and grid with the inline-block work.
   `css-grid/alignment/grid-item-auto-margins-overflow-001` and `-002` check it (`buckram/src/grid/align.rs`).
 - **2026-12-25. Taffy compares whole alignment values.** Its flex code asks `align_content == AlignContent::STRETCH`,
   so a `stretch` lowered with an explicit safety stops stretching. `FlexAxes::content` leaves the safety out for
-  `normal` and `stretch`.
+  `normal` and `stretch`. *2026-12-27: `genet-taffy 0.17.0` compares keywords.*
 - **2026-12-25. Rows that run right to left** are given to Taffy as a row with `Direction::Rtl`, so overflowing items
   start at the right. Axes that start at the bottom (vertical flows with `rtl`, and `sideways-lr`) still fall back
   to the top on overflow. Taffy's `AlignmentSafety` would need a "safe towards the end" value, and that takes a new
-  `genet-taffy` release.
+  `genet-taffy` release. *2026-12-27: done with `AlignmentSafety::SafeTowardsEnd` in 0.17.0, compared with Edge in
+  `tests/pages/bottom_start_flex.txt`. Edge ignores `safe` for a positioned flex child on every axis; Genet follows
+  WPT there and falls back to the start edge.*
 - **2026-12-25. `last baseline` ends at the end edge for now.** The draft's fallback is `safe end`, and that is all
   Genet does. About 20 WPT tests in `css-flexbox/alignment` and `css-grid/alignment` lost a subtest or two, because
   the value was refused before and the item stayed at the start by luck.

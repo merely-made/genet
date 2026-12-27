@@ -402,3 +402,31 @@ css: html, body { margin: 0; } body { font: 10px/1 a; width: 200px; } .f { displ
 .text 0 0 40 10 | 0 10 40 10 | 0 20 20 10
 .text 40 0 10 10
 <div class="x f b"><div class=a style="width: 40px">xxxx xxxx xx</div><div class="c f"><i style="font-style: normal">l</i></div></div>
+== column basis 0 height 200 content 300
+.css .c { width: 40px } .c > div { min-width: 0 } i { display: block; width: 10px }
+.box x 0 0 40 200
+.box a 0 0 40 200
+<div class="c x"><div class=a style="flex:1 1 0px;height:200px"><i style="height:300px"></i></div></div>
+== column basis 0 height 200 content 50
+.css .c { width: 40px } .c > div { min-width: 0 } i { display: block; width: 10px }
+.box x 0 0 40 50
+.box a 0 0 40 50
+<div class="c x"><div class=a style="flex:1 1 0px;height:200px"><i style="height:50px"></i></div></div>
+== column basis 0 height 200 content 300 padding
+.css .c { width: 40px } .c > div { min-width: 0 } i { display: block; width: 10px }
+.box x 0 0 40 210
+.box a 0 0 40 210
+<div class="c x"><div class=a style="flex:1 1 0px;height:200px;padding:5px 0"><i style="height:300px"></i></div></div>
+== column basis 0 height 200 max-height 100 content 300
+.css .c { width: 40px } .c > div { min-width: 0 } i { display: block; width: 10px }
+.box x 0 0 40 100
+.box a 0 0 40 100
+<div class="c x"><div class=a style="flex:1 1 0px;height:200px;max-height:100px"><i style="height:300px"></i></div></div>
+== column order with positioned descendants
+.css .c { width: 40px } .c > div { min-width: 0 } i { display: block; width: 10px } .c { position: relative; } b { position: absolute; width: 5px; height: 6px }
+.box x 0 0 40 50
+.box a 0 30 40 20
+.box b 0 0 40 30
+.box p 0 30 5 6
+.box q 0 0 5 6
+<div class="c x"><div class=a style="order:1;height:20px"><b class=p></b></div><div class=b style="height:30px"><b class=q></b></div></div>

@@ -211,12 +211,12 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub(in crate::layout) fn calc_tag(index: usize) -> *const () {
-    ((index + 1) << 3) as *const ()
+pub(in crate::layout) fn calc_tag(index: usize) -> CalcHandle {
+    CalcHandle::from_bits((index as u64 + 1) << 3)
 }
 
-pub(in crate::layout) fn resolve_taffy_calc(ptr: *const (), basis: f32) -> f32 {
-    let index = ((ptr as usize) >> 3).wrapping_sub(1);
+pub(in crate::layout) fn resolve_taffy_calc(handle: CalcHandle, basis: f32) -> f32 {
+    let index = ((handle.to_bits() >> 3) as usize).wrapping_sub(1);
     CALC_SCRATCH.with(|scratch| {
         scratch.borrow().get(index).map_or(0.0, |&(value, em)| {
             absolute_length_percentage(value, em, 16.0, basis)
@@ -224,7 +224,7 @@ pub(in crate::layout) fn resolve_taffy_calc(ptr: *const (), basis: f32) -> f32 {
     })
 }
 
-pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> *const () {
+pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> CalcHandle {
     let index = CALC_SCRATCH.with(|scratch| {
         let mut scratch = scratch.borrow_mut();
         scratch.push((value, em));
@@ -236,7 +236,7 @@ pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> *cons
 pub(in crate::layout) enum Lowered {
     Length(f32),
     Share(f32),
-    Calc(*const ()),
+    Calc(CalcHandle),
 }
 
 pub(in crate::layout) fn lowered(value: CssLengthPercentage, em: f32) -> Lowered {

@@ -1,16 +1,27 @@
 diff --git a/src/compute/block.rs b/src/compute/block.rs
 --- a/src/compute/block.rs
 +++ b/src/compute/block.rs
+@@ -1,8 +1,8 @@
+ //! Computes the CSS block layout algorithm in the case that the block container being laid out contains only block-level boxes
+ use crate::geometry::{FloatInsets, Line, Point, Rect, Size};
+ use crate::style::{
+-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace,
+-    CoreStyle, LengthPercentageAuto, Overflow, Position,
++    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CoreStyle,
++    LengthPercentageAuto, Overflow, Position,
+ };
+ use crate::style_helpers::TaffyMaxContent;
+ use crate::tree::{
 @@ -21,7 +21,7 @@
  };
  
  #[cfg(feature = "float_layout")]
--use super::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCalculator, FIT_TOLERANCE};
-+use super::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCalculator, FIT_TOLERANCE, InlineFloatBand};
+-use super::float::{BfcSlot, ContentSlot, FIT_TOLERANCE, FloatContext, FloatIntrinsicWidthCalculator};
++use super::float::{BfcSlot, ContentSlot, FIT_TOLERANCE, FloatContext, FloatIntrinsicWidthCalculator, InlineFloatBand};
  #[cfg(feature = "float_layout")]
  use crate::{Clear, Float, FloatDirection};
  
-@@ -199,6 +199,36 @@
+@@ -235,6 +235,36 @@
          slot
      }
  
@@ -38,8 +49,8 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
 +            .map(|(y, insets)| InlineFloatBand {
 +                y_start: y.start - self.y_offset,
 +                y_end: y.end - self.y_offset,
-+                left: (insets[0].max(cbi[0]) - cbi[0]).max(0.0),
-+                right: (insets[1].max(cbi[1]) - cbi[1]).max(0.0),
++                left: (insets.left.max(cbi.left) - cbi.left).max(0.0),
++                right: (insets.right.max(cbi.right) - cbi.right).max(0.0),
 +            })
 +            .collect()
 +    }
@@ -47,7 +58,18 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
      /// Search for a space suitable for laying out a box that establishes an independent
      /// formatting context (whose border box must not overlap floats)
      pub fn find_bfc_slot(
-@@ -490,6 +520,7 @@
+@@ -319,7 +349,9 @@
+     }
+ }
+ 
+-use super::common::alignment::{apply_alignment_fallback, child_first_baseline, compute_alignment_offset};
++use super::common::alignment::{
++    apply_alignment_fallback, child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
++};
+ #[cfg(feature = "content_size")]
+ use super::common::scrollable_overflow::{
+     ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
+@@ -535,6 +567,7 @@
      let raw_border = style.border();
      let raw_margin = style.margin();
      let aspect_ratio = style.aspect_ratio();
@@ -55,7 +77,7 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
      let padding = raw_padding.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let border = raw_border.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let direction = style.direction();
-@@ -540,10 +571,13 @@
+@@ -585,10 +618,13 @@
      // while probing intrinsic sizes, so measure passes stay content-based. Only a
      // newly-filled axis is adopted (and clamped); an incoming known size is left
      // as the parent resolved it (re-clamping would undo padding/border overrides).
@@ -70,7 +92,7 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
      let percentage_basis_dimensions = Size {
          width: known_dimensions.width,
          height: known_dimensions.height.filter(|_| inputs.known_dimensions_are_definite.height),
-@@ -562,11 +596,15 @@
+@@ -607,11 +643,15 @@
      // box does not establish a new BFC and has neither border nor padding on that side.
      let children_margins_adjoin_own_edges = Line {
          start: vertical_margins_are_collapsible.start
@@ -86,7 +108,7 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
              && !establishes_new_bfc
              && !style.position().is_out_of_flow()
              && padding.bottom == 0.0
-@@ -578,6 +616,8 @@
+@@ -623,6 +663,8 @@
      };
      let has_styles_preventing_being_collapsed_through = !style.is_block()
          || block_ctx.is_bfc_root()
@@ -95,7 +117,7 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
          || establishes_new_bfc
          || style.position().is_out_of_flow()
          || padding.top > 0.0
-@@ -596,8 +636,12 @@
+@@ -641,8 +683,12 @@
      // 2. Compute container width
      let container_outer_width = known_dimensions.width.unwrap_or_else(|| {
          let available_width = available_space.width.maybe_sub(content_box_inset.horizontal_axis_sum());
@@ -110,7 +132,7 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
          intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
      });
  
-@@ -1258,6 +1302,7 @@
+@@ -1417,6 +1463,7 @@
                      scrollable_overflow_rect: item_layout.scrollable_overflow_rect,
                      scrollbar_size,
                      location,
@@ -118,7 +140,20 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
                      padding: item.padding,
                      border: item.border,
                      margin: item_non_auto_margin,
-@@ -1726,6 +1771,7 @@
+@@ -1837,11 +1884,7 @@
+                 let (container_start, free_x_space) =
+                     (resolved_content_box_inset.left, container_inner_width - item_outer_width);
+ 
+-                let keyword = if matches!(justify_self.safety, AlignmentSafety::Safe) && free_x_space < 0.0 {
+-                    AlignItemsKeyword::Start
+-                } else {
+-                    justify_self.keyword
+-                };
++                let keyword = resolve_self_alignment_safety(justify_self, free_x_space < 0.0);
+                 let align_to_end = match keyword {
+                     AlignItemsKeyword::Center => None,
+                     AlignItemsKeyword::End | AlignItemsKeyword::FlexEnd | AlignItemsKeyword::SelfEnd => Some(true),
+@@ -1907,6 +1950,7 @@
                  scrollable_overflow_rect: item_layout.scrollable_overflow_rect,
                  scrollbar_size,
                  location,
@@ -126,10 +161,106 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
                  padding: item.padding,
                  border: item.border,
                  margin: resolved_margin,
+diff --git a/src/compute/common/alignment.rs b/src/compute/common/alignment.rs
+--- a/src/compute/common/alignment.rs
++++ b/src/compute/common/alignment.rs
+@@ -25,10 +25,10 @@
+ /// and return the bare keyword.
+ #[inline]
+ pub(crate) fn resolve_self_alignment_safety(alignment: AlignItems, overflows: bool) -> AlignItemsKeyword {
+-    if matches!(alignment.safety, AlignmentSafety::Safe) && overflows {
+-        AlignItemsKeyword::Start
+-    } else {
+-        alignment.keyword
++    match alignment.safety {
++        AlignmentSafety::Safe if overflows => AlignItemsKeyword::Start,
++        AlignmentSafety::SafeTowardsEnd if overflows => AlignItemsKeyword::End,
++        _ => alignment.keyword,
+     }
+ }
+ 
+@@ -54,7 +54,7 @@
+         AlignContentKeyword::Normal => AlignContentKeyword::Stretch,
+         keyword => keyword,
+     };
+-    let mut is_safe = matches!(alignment_mode.safety, AlignmentSafety::Safe);
++    let mut is_safe = alignment_mode.is_safe();
+ 
+     // 1. If there is only a single item being aligned or the items overflow the container, the
+     //    distributed alignment keywords (`stretch`, `space-*`) fall back to a positional keyword.
+@@ -73,7 +73,10 @@
+     // 2. Safe alignment falls back to `Start` whenever the alignment subject would overflow the
+     //    alignment container.
+     if free_space <= 0.0 && is_safe {
+-        keyword = AlignContentKeyword::Start;
++        keyword = match alignment_mode.safety {
++            AlignmentSafety::SafeTowardsEnd => AlignContentKeyword::End,
++            _ => AlignContentKeyword::Start,
++        };
+     }
+ 
+     keyword
+diff --git a/src/compute/flex_item_tests.rs b/src/compute/flex_item_tests.rs
+--- a/src/compute/flex_item_tests.rs
++++ b/src/compute/flex_item_tests.rs
+@@ -0,0 +1,42 @@
++use crate::prelude::*;
++
++fn sized(width: f32, height: f32) -> Style {
++    Style { size: Size { width: length(width), height: length(height) }, ..Style::default() }
++}
++
++#[test]
++fn reordered_items_keep_their_positioned_descendants() {
++    let mut tree: TaffyTree<()> = TaffyTree::new();
++    let positioned = Style { position: Position::Absolute, ..sized(5.0, 6.0) };
++    let [first, second] = [positioned.clone(), positioned].map(|style| tree.new_leaf(style).unwrap());
++    let item = Style { position: Position::Static, display: Display::Flex, ..sized(40.0, 20.0) };
++    let a = tree.new_with_children(Style { order: 1, ..item.clone() }, &[first]).unwrap();
++    let b = tree.new_with_children(item, &[second]).unwrap();
++    let root = Style { display: Display::Flex, position: Position::Relative, ..sized(100.0, 100.0) };
++    let root = tree.new_with_children(root, &[a, b]).unwrap();
++    tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
++    assert_eq!([a, b].map(|node| tree.layout(node).unwrap().location.x), [40.0, 0.0]);
++    for node in [first, second] {
++        assert_eq!(tree.layout(node).unwrap().size, Size { width: 5.0, height: 6.0 });
++    }
++}
++
++#[test]
++fn definite_height_caps_the_automatic_minimum_of_a_column_item() {
++    for (content, height) in [(300.0, 200.0), (50.0, 50.0)] {
++        let mut tree: TaffyTree<()> = TaffyTree::new();
++        let content = tree.new_leaf(Style { flex_shrink: 0.0, ..sized(10.0, content) }).unwrap();
++        let item = Style {
++            display: Display::Flex,
++            flex_direction: FlexDirection::Column,
++            flex_grow: 1.0,
++            flex_basis: length(0.0),
++            ..sized(40.0, 200.0)
++        };
++        let item = tree.new_with_children(item, &[content]).unwrap();
++        let root = Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Style::default() };
++        let root = tree.new_with_children(root, &[item]).unwrap();
++        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
++        assert_eq!([root, item].map(|node| tree.layout(node).unwrap().size.height), [height; 2]);
++    }
++}
 diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
 --- a/src/compute/flexbox.rs
 +++ b/src/compute/flexbox.rs
-@@ -33,6 +33,12 @@
+@@ -4,8 +4,8 @@
+ };
+ use crate::geometry::{Line, Point, Rect, Size};
+ use crate::style::{
+-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
+-    JustifyContent, LengthPercentageAuto, Overflow, Position,
++    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace,
++    Contain, JustifyContent, LengthPercentageAuto, Overflow, Position,
+ };
+ use crate::style::{CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
+ use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
+@@ -35,6 +35,12 @@
      /// The order of the node relative to it's siblings
      order: u32,
  
@@ -142,7 +273,25 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
      /// The base size of this item
      size: Size<Option<f32>>,
      /// The raw size style of this item. Used to detect and resolve sizing
-@@ -266,6 +272,7 @@
+@@ -137,14 +143,15 @@
+         let cross_size = self.size_style.cross(dir);
+         !self.margin_is_auto.cross_start(dir)
+             && !self.margin_is_auto.cross_end(dir)
+-            && (cross_size.is_stretch() || (self.align_self == AlignSelf::STRETCH && cross_size.is_auto()))
++            && (cross_size.is_stretch()
++                || (self.align_self.keyword == AlignItemsKeyword::Stretch && cross_size.is_auto()))
+     }
+ 
+     /// Returns true if the item participates in baseline alignment: it has `align-self: baseline`
+     /// and neither of its cross-axis margins are `auto`.
+     /// See <https://www.w3.org/TR/css-flexbox-1/#baseline-participation>
+     fn participates_in_baseline_alignment(&self, dir: FlexDirection) -> bool {
+-        self.align_self == AlignSelf::BASELINE
++        self.align_self.keyword == AlignItemsKeyword::Baseline
+             && !self.margin_is_auto.cross_start(dir)
+             && !self.margin_is_auto.cross_end(dir)
+     }
+@@ -268,6 +275,7 @@
      let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let padding_border_sum = padding.sum_axes() + border.sum_axes();
@@ -150,7 +299,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
      let box_sizing_adjustment =
          if style.box_sizing() == BoxSizing::ContentBox { padding_border_sum } else { Size::ZERO };
  
-@@ -297,8 +304,17 @@
+@@ -299,8 +307,15 @@
      });
  
      // The size of the container should be floored by the padding and border
@@ -160,17 +309,15 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
 +        width: size_containment.width.then_some(padding_border_sum.width),
 +        height: size_containment.height.then_some(padding_border_sum.height),
 +    };
-+    let styled_based_known_dimensions = known_dimensions.or(
-+        min_max_definite_size
-+            .or(clamped_style_size)
-+            .or(containment_size)
-+            .maybe_clamp(min_size, max_size)
-+            .maybe_max(padding_border_sum),
-+    );
++    let styled_based_known_dimensions = known_dimensions.or(min_max_definite_size
++        .or(clamped_style_size)
++        .or(containment_size)
++        .maybe_clamp(min_size, max_size)
++        .maybe_max(padding_border_sum));
  
-     // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
-     // is ComputeSize (and thus the container's size is all that we're interested in)
-@@ -348,7 +364,7 @@
+     // Skip layout when both dimensions are known, or when only the known width was requested.
+     if run_mode == RunMode::ComputeSize
+@@ -354,7 +369,7 @@
  
  /// Compute a preliminary size for an item
  fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
@@ -179,7 +326,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
  
      // Define some general constants we will need for the remainder of the algorithm.
      let mut constants = compute_constants(
-@@ -374,6 +390,12 @@
+@@ -379,6 +394,12 @@
      debug_log!("generate_anonymous_flex_items");
      let mut flex_items = generate_anonymous_flex_items(tree, node, &constants);
  
@@ -192,25 +339,45 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
      // 9.2. Line Length Determination
  
      // 2. Determine the available main and cross space for the flex items
-@@ -418,7 +440,7 @@
-         constants.container_size.set_main(constants.dir, outer_main_size);
-     } else {
-         // Sets constants.container_size and constants.outer_container_size
+@@ -418,7 +439,7 @@
+     // and then re-resolve gaps based on newly determined size
+     debug_log!("determine_container_main_size");
+     if constants.node_outer_size.main(constants.dir).is_none() {
 -        determine_container_main_size(tree, available_space, &mut flex_lines, &mut constants);
 +        determine_container_main_size(tree, available_space, sizing_mode, &mut flex_lines, &mut constants);
          constants.node_inner_size.set_main(constants.dir, Some(constants.inner_container_size.main(constants.dir)));
          constants.node_outer_size.set_main(constants.dir, Some(constants.container_size.main(constants.dir)));
  
-@@ -601,7 +623,7 @@
-         constants.inner_container_size.set_main(dir, inner_main_size);
-         constants.container_size.set_main(dir, outer_main_size);
-     } else {
+@@ -607,7 +628,7 @@
+     let available_space = determine_available_space(known_dimensions, available_space, &constants);
+ 
+     if constants.node_outer_size.main(dir).is_none() {
 -        determine_container_main_size(tree, available_space, &mut [], &mut constants);
 +        determine_container_main_size(tree, available_space, inputs.sizing_mode, &mut [], &mut constants);
      }
  
      if run_mode == RunMode::ComputeSize && dir.main_axis_is_requested_axis(inputs.axis) {
-@@ -812,6 +834,7 @@
+@@ -651,7 +672,7 @@
+ #[inline(always)]
+ fn resolve_normal_alignment(alignment: AlignItems) -> AlignItems {
+     match alignment.keyword {
+-        AlignItemsKeyword::Normal => AlignItems::STRETCH,
++        AlignItemsKeyword::Normal => AlignItems { keyword: AlignItemsKeyword::Stretch, ..alignment },
+         _ => alignment,
+     }
+ }
+@@ -690,7 +711,9 @@
+     // `flex-start`, so a `normal` justify-content is resolved straight to `flex-start`.
+     // <https://www.w3.org/TR/css-align-3/#distribution-flex>
+     let align_content = match style.align_content() {
+-        AlignContent { keyword: AlignContentKeyword::Normal, .. } => AlignContent::STRETCH,
++        AlignContent { keyword: AlignContentKeyword::Normal, safety } => {
++            AlignContent { keyword: AlignContentKeyword::Stretch, safety }
++        }
+         align_content => align_content,
+     };
+     let justify_content = match style.justify_content() {
+@@ -860,6 +883,7 @@
              FlexItem {
                  node: child,
                  order: index as u32,
@@ -218,7 +385,16 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
                  size: child_style
                      .size()
                      .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis))
-@@ -1020,6 +1043,21 @@
+@@ -1044,7 +1068,7 @@
+                 dir,
+                 ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
+             );
+-            if child.align_self == AlignSelf::STRETCH
++            if child.align_self.keyword == AlignItemsKeyword::Stretch
+                 && !child.margin_is_auto.cross_start(constants.dir)
+                 && !child.margin_is_auto.cross_end(constants.dir)
+                 && ckd.cross(dir).is_none()
+@@ -1068,6 +1092,22 @@
          let flex_basis = flex_basis_style
              .maybe_resolve(percent_resolution_main_size, |val, basis| tree.calc(val, basis))
              .maybe_add(box_sizing_adjustment);
@@ -227,7 +403,8 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
 +        // it back into Step B, nor may a transferred main-axis min/max replace
 +        // an explicitly authored cross size.
 +        let basis_aspect_cross = if flex_basis_style.is_content() {
-+            child_style.size()
++            child_style
++                .size()
 +                .maybe_resolve(child_parent_size, |val, basis| tree.calc(val, basis))
 +                .maybe_add(child.box_sizing_adjustment(&child_style))
 +                .cross(dir)
@@ -240,7 +417,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
  
          drop(child_style);
  
-@@ -1106,11 +1144,15 @@
+@@ -1154,11 +1194,15 @@
              // If the item has an aspect ratio and a definite cross size then the flex base size
              // is calculated by transferring that cross size through the aspect ratio (case B
              // above), and is therefore definite.
@@ -260,7 +437,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
              }
  
              // E. Otherwise, size the item into the available space using its used flex basis
-@@ -1182,7 +1224,7 @@
+@@ -1230,7 +1274,7 @@
                      child_known_dimensions,
                      child_parent_size,
                      child_available_space,
@@ -269,7 +446,17 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
                      dir.main_axis(),
                      Line::FALSE,
                  )
-@@ -1420,6 +1462,7 @@
+@@ -1456,7 +1500,8 @@
+         let has_cross_auto_margins = item.margin_is_auto.cross_start(dir) || item.margin_is_auto.cross_end(dir);
+         let cross_size = item.size_style.cross(dir);
+         let is_stretched = !has_cross_auto_margins
+-            && (cross_size.is_stretch() || (item.align_self == AlignSelf::STRETCH && cross_size.is_auto()));
++            && (cross_size.is_stretch()
++                || (item.align_self.keyword == AlignItemsKeyword::Stretch && cross_size.is_auto()));
+         is_stretched || item.size.cross(dir).is_some()
+     } else {
+         constants.has_definite_main_size || item.flex_basis_is_definite
+@@ -1469,6 +1514,7 @@
  fn determine_container_main_size(
      tree: &mut impl LayoutFlexboxContainer,
      available_space: Size<AvailableSpace>,
@@ -277,9 +464,9 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
      lines: &mut [FlexLine<'_>],
      constants: &mut AlgoConstants,
  ) {
-@@ -1488,6 +1531,30 @@
-                     size
-                 }
+@@ -1533,6 +1579,30 @@
+ 
+                 if lines.len() > 1 { f32_max(size, main_axis_available_space) } else { size }
              }
 +            // A wrapped column flex container's automatic block minimum is
 +            // formed before its children can wrap into additional columns.
@@ -308,7 +495,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
              AvailableSpace::MinContent if constants.is_wrap => {
                  let longest_line_length: f32 = lines
                      .iter()
-@@ -1548,6 +1615,11 @@
+@@ -1595,6 +1665,11 @@
                          let max_main_size =
                              style_max.maybe_min(flex_basis_max).or(flex_basis_max).unwrap_or(f32::INFINITY);
  
@@ -320,7 +507,7 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
                          let content_contribution = match (min_main_size, style_preferred, max_main_size) {
                              // If the clamping values are such that max <= min, then we can avoid the expensive step of computing the content size
                              // as we know that the clamping values will override it anyway
-@@ -1562,7 +1634,7 @@
+@@ -1609,7 +1684,7 @@
                              // contribution (an inherent-size measure of the item would return it), floored
                              // by the item's main-axis padding+border, so measuring the item can be skipped.
                              // Min/max clamping is applied in the same way as for measured contributions.
@@ -329,7 +516,17 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
                                  let item_pb_main = item.padding.main_axis_sum(constants.dir)
                                      + item.border.main_axis_sum(constants.dir);
                                  let inner_main_size = pref.max(item_pb_main);
-@@ -1618,12 +1690,19 @@
+@@ -1656,7 +1731,8 @@
+                                             transferred_max_size.cross(dir),
+                                         ),
+                                     );
+-                                    if item.align_self == AlignSelf::STRETCH && ckd.cross(dir).is_none() {
++                                    if item.align_self.keyword == AlignItemsKeyword::Stretch && ckd.cross(dir).is_none()
++                                    {
+                                         ckd.set_cross(dir, cross_axis_available_space.into_option());
+                                     }
+                                     ckd
+@@ -1665,12 +1741,19 @@
                                  // Either the min- or max- content size depending on which constraint we are sizing under.
                                  // TODO: Optimise by using already computed values where available
                                  debug_log!("COMPUTE CHILD BASE SIZE (for intrinsic main size):");
@@ -350,7 +547,44 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
                                      dir.main_axis(),
                                      Line::FALSE,
                                  );
-@@ -2638,6 +2717,7 @@
+@@ -1682,7 +1765,12 @@
+                                     .zip(child_known_dimensions.cross(dir))
+                                     .map(|(ratio, cross)| if constants.is_row { cross * ratio } else { cross / ratio });
+ 
+-                                let inner_main_size = measured_main_size.maybe_max(transferred_main_size);
++                                let specified_main_size =
++                                    style_preferred.filter(|_| needs_automatic_minimum).map(|pref| {
++                                        pref.max(item.padding.main_axis_sum(dir) + item.border.main_axis_sum(dir))
++                                    });
++                                let inner_main_size =
++                                    measured_main_size.maybe_max(transferred_main_size).maybe_min(specified_main_size);
+ 
+                                 // This is somewhat bizarre in that it's asymmetrical depending whether the flex container is a column or a row.
+                                 //
+@@ -2256,7 +2344,7 @@
+ ///   increase the cross size of each flex line by equal amounts such that the sum of their cross sizes exactly equals the flex container’s inner cross size.
+ #[inline]
+ fn handle_align_content_stretch(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>>, constants: &AlgoConstants) {
+-    if constants.align_content == AlignContent::STRETCH {
++    if constants.align_content.keyword == AlignContentKeyword::Stretch {
+         let cross_axis_padding_border = constants.content_box_inset.cross_axis_sum(constants.dir);
+         let cross_min_size = constants.min_size.cross(constants.dir);
+         let cross_max_size = constants.max_size.cross(constants.dir);
+@@ -2486,11 +2574,8 @@
+     // line cross size, fall back to logical Start to avoid data loss. See CSS Box Alignment 3
+     // §4.3 <https://www.w3.org/TR/css-align-3/#overflow-values>. Otherwise, drop the safety
+     // field so the match below operates on a bare keyword and stays exhaustive.
+-    let align_keyword = if child.align_self.is_safe() && free_space < 0.0 {
+-        AlignItemsKeyword::Start
+-    } else {
+-        child.align_self.keyword
+-    };
++    let stretch_starts_at_end = child.align_self == AlignItems::STRETCH.with_safety(AlignmentSafety::SafeTowardsEnd);
++    let align_keyword = resolve_self_alignment_safety(child.align_self, free_space < 0.0 || stretch_starts_at_end);
+ 
+     match align_keyword {
+         AlignItemsKeyword::Start => {
+@@ -2700,6 +2785,7 @@
              scrollable_overflow_rect,
              scrollbar_size,
              location,
@@ -358,17 +592,46 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
              padding: item.padding,
              border: item.border,
              margin: item.margin,
+@@ -2898,13 +2984,13 @@
+     flex_lines: &mut [FlexLine],
+     candidates: &mut OofCandidates,
+ ) {
+-    // Lines are contiguous slices of the items in document order (reversal is applied to
+-    // positions, not storage), so walking the lines yields items sorted by `order`
+     let mut items = flex_lines
+         .iter_mut()
+         .flat_map(|line| line.items.iter_mut())
+         .filter(|item| !item.oof_candidates.is_empty())
+-        .peekable();
++        .collect::<Vec<_>>();
++    items.sort_by_key(|item| item.order);
++    let mut items = items.into_iter().peekable();
+ 
+     let dir = constants.dir;
+     let container_size = constants.container_size;
+@@ -2946,6 +3032,11 @@
+ 
+         let align_self = resolve_normal_alignment(child_style.align_self().unwrap_or(constants.align_items))
+             .resolve_self_relative(child_style.direction(), constants.layout_direction, constants.is_column);
++        let align_self = if align_self == AlignItems::STRETCH.with_safety(AlignmentSafety::SafeTowardsEnd) {
++            AlignItems::END
++        } else {
++            align_self
++        };
+         drop(child_style);
+ 
+         // Main-axis static position (justify-content).
 diff --git a/src/compute/float.rs b/src/compute/float.rs
 --- a/src/compute/float.rs
 +++ b/src/compute/float.rs
-@@ -751,6 +751,51 @@
+@@ -841,6 +841,51 @@
              },
          }
      }
 +
 +    /// Snapshot the float exclusion segments active at or below `min_y` (in
 +    /// this context's BFC-root coordinate space). Each entry is the segment's
-+    /// y-range paired with its float insets `[left, right]` (absolute, measured
++    /// y-range paired with its float insets (absolute, measured
 +    /// from the BFC edges). Segments that impose no inset on either side are
 +    /// omitted, since they exclude nothing from inline content. An empty result
 +    /// means no active floats below `min_y`.
@@ -377,13 +640,13 @@ diff --git a/src/compute/float.rs b/src/compute/float.rs
 +    /// `segments` walk, the raw material for `BlockContext::inline_exclusion_bands`,
 +    /// which converts each segment into a content-box-local [`InlineFloatBand`]
 +    /// for parley line breaking.
-+    pub fn exclusion_bands(&self, min_y: f32) -> Vec<(Range<f32>, [f32; 2])> {
++    pub fn exclusion_bands(&self, min_y: f32) -> Vec<(Range<f32>, FloatInsets)> {
 +        if !self.has_active_floats(min_y) {
 +            return Vec::new();
 +        }
 +        self.segments
 +            .iter()
-+            .filter(|seg| seg.y.end > min_y && (seg.insets[0] > 0.0 || seg.insets[1] > 0.0))
++            .filter(|seg| seg.y.end > min_y && (seg.insets.left > 0.0 || seg.insets.right > 0.0))
 +            .map(|seg| (seg.y.clone(), seg.insets))
 +            .collect()
 +    }
@@ -416,7 +679,49 @@ diff --git a/src/compute/float.rs b/src/compute/float.rs
 diff --git a/src/compute/grid/alignment.rs b/src/compute/grid/alignment.rs
 --- a/src/compute/grid/alignment.rs
 +++ b/src/compute/grid/alignment.rs
-@@ -396,6 +396,8 @@
+@@ -182,9 +182,9 @@
+                     || size_style.width.is_sizing_keyword()
+                     || is_replaced
+                 {
+-                    AlignSelf::START
++                    AlignSelf { keyword: AlignItemsKeyword::Start, ..justify_self }
+                 } else {
+-                    AlignSelf::STRETCH
++                    AlignSelf { keyword: AlignItemsKeyword::Stretch, ..justify_self }
+                 }
+             }
+             _ => justify_self,
+@@ -197,9 +197,9 @@
+                     || aspect_ratio.is_some()
+                     || is_replaced
+                 {
+-                    AlignSelf::START
++                    AlignSelf { keyword: AlignItemsKeyword::Start, ..align_self }
+                 } else {
+-                    AlignSelf::STRETCH
++                    AlignSelf { keyword: AlignItemsKeyword::Stretch, ..align_self }
+                 }
+             }
+             _ => align_self,
+@@ -294,7 +294,7 @@
+         //  - The node does not have auto margins in this axis.
+         if margin.left.is_some()
+             && margin.right.is_some()
+-            && alignment_styles.horizontal == AlignSelf::STRETCH
++            && alignment_styles.horizontal.keyword == AlignItemsKeyword::Stretch
+             && !position.is_out_of_flow()
+         {
+             return Some(grid_area_minus_item_margins_size.width);
+@@ -347,7 +347,7 @@
+         //  - The node does not have auto margins in this axis.
+         if margin.top.is_some()
+             && margin.bottom.is_some()
+-            && alignment_styles.vertical == AlignSelf::STRETCH
++            && alignment_styles.vertical.keyword == AlignItemsKeyword::Stretch
+             && !position.is_out_of_flow()
+         {
+             return Some(grid_area_minus_item_margins_size.height);
+@@ -415,6 +415,8 @@
      );
      // A relative offset moves the item, but does not affect the container's baseline (which is computed from the
      // returned y position, without the offset)
@@ -425,7 +730,7 @@ diff --git a/src/compute/grid/alignment.rs b/src/compute/grid/alignment.rs
      let x = x + relative_offset(position, inset_horizontal, direction);
      let y = y_without_relative_offset + relative_offset(position, inset_vertical, Direction::Ltr);
  
-@@ -419,6 +421,7 @@
+@@ -438,6 +440,7 @@
          &Layout {
              order,
              location: Point { x, y },
@@ -433,44 +738,77 @@ diff --git a/src/compute/grid/alignment.rs b/src/compute/grid/alignment.rs
              size: Size { width, height },
              #[cfg(feature = "content_size")]
              scrollable_overflow_rect: layout_output.scrollable_overflow_rect,
+diff --git a/src/compute/grid/lanes.rs b/src/compute/grid/lanes.rs
+--- a/src/compute/grid/lanes.rs
++++ b/src/compute/grid/lanes.rs
+@@ -1041,7 +1041,7 @@
+     node: NodeId,
+     inputs: LayoutInput,
+ ) -> LayoutOutput {
+-    let LayoutInput { known_dimensions, run_mode, .. } = inputs;
++    let LayoutInput { run_mode, .. } = inputs;
+     let mut style = tree.get_grid_container_style(node);
+     let constants = compute_container_constants(tree, &style, inputs);
+     let GridContainerConstants {
+@@ -1053,7 +1053,7 @@
+         padding_border_size,
+         min_size,
+         max_size,
+-        preferred_size,
++        resolved_outer_size,
+         scrollbar_gutter,
+         #[cfg(feature = "content_size")]
+         is_scroll_container,
+@@ -1441,7 +1441,7 @@
+     let track_size_sum = grid_axis_tracks.iter().map(|track| track.base_size).sum::<f32>();
+ 
+     // The container's grid-axis size is now final
+-    let resolved_style_size = known_dimensions.or(preferred_size);
++    let resolved_style_size = resolved_outer_size;
+     let grid_axis_border_box = resolved_style_size
+         .get(grid_axis)
+         .unwrap_or(track_size_sum + content_box_inset.grid_axis_sum(grid_axis.as_abs_naive()))
+@@ -1721,6 +1721,9 @@
+         stacking_free_space
+     };
+     let stacking_content_offset = match stacking_axis_alignment.keyword {
++        _ if stacking_axis_alignment.safety == AlignmentSafety::SafeTowardsEnd && stacking_free_space < 0.0 => {
++            stacking_free_space
++        }
+         AlignContentKeyword::Center | AlignContentKeyword::SpaceAround | AlignContentKeyword::SpaceEvenly => {
+             stacking_free_space / 2.0
+         }
 diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
 --- a/src/compute/grid/mod.rs
 +++ b/src/compute/grid/mod.rs
-@@ -2,7 +2,7 @@
- //! <https://www.w3.org/TR/css-grid-1>
- use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
- use crate::geometry::{Line, Point, Rect, Size};
--use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
-+use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, Overflow};
- use crate::tree::{
-     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-     OofCandidates, OofPositioningArea, RunMode, SizingMode,
-@@ -49,7 +49,6 @@
+@@ -55,6 +55,7 @@
      /// The container's `contain` style
      contain: Contain,
      /// Which positioning schemes the container is a containing block for
--    containing_block_claims: ContainingBlockClaims,
++    #[cfg(feature = "grid_lanes")]
+     containing_block_claims: ContainingBlockClaims,
      /// The container's resolved padding
      padding: Rect<f32>,
-     /// The container's resolved border
-@@ -61,7 +60,7 @@
+@@ -66,8 +67,8 @@
+     min_size: Size<Option<f32>>,
      /// The container's border-box max size, if definite
      max_size: Size<Option<f32>>,
-     /// The container's border-box preferred size, if definite
+-    /// The container's border-box preferred size, if definite
 -    preferred_size: Size<Option<f32>>,
++    /// The container's border-box size before clamping, if definite
 +    resolved_outer_size: Size<Option<f32>>,
      /// The space reserved for scrollbars in each axis
      scrollbar_gutter: Point<f32>,
      /// Whether the container's overflow makes it a scroll container
-@@ -99,7 +98,6 @@
+@@ -105,6 +106,7 @@
  
      let direction = style.direction();
      let contain = style.contain();
--    let containing_block_claims = style.is_containing_block();
++    #[cfg(feature = "grid_lanes")]
+     let containing_block_claims = style.is_containing_block();
  
      // 1. Compute "available grid space"
-     // https://www.w3.org/TR/css-grid-1/#available-grid-space
-@@ -108,6 +106,7 @@
+@@ -114,6 +116,7 @@
      let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let padding_border = padding + border;
      let padding_border_size = padding_border.sum_axes();
@@ -478,32 +816,37 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
      let box_sizing_adjustment =
          if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
  
-@@ -156,8 +155,9 @@
+@@ -162,8 +165,12 @@
      let justify_content = style.grid_align_content(AbstractAxis::Inline);
      let align_items = style.align_items();
      let justify_items = style.justify_items();
 -    let constrained_available_space = known_dimensions
 -        .or(preferred_size)
-+    let containment_size = Size { width: size_containment.width.then_some(padding_border_size.width), height: size_containment.height.then_some(padding_border_size.height) };
++    let containment_size = Size {
++        width: size_containment.width.then_some(padding_border_size.width),
++        height: size_containment.height.then_some(padding_border_size.height),
++    };
 +    let resolved_outer_size = known_dimensions.or(preferred_size).or(containment_size);
 +    let constrained_available_space = resolved_outer_size
          .map(|size| size.map(AvailableSpace::Definite))
          .unwrap_or(available_space)
          .maybe_clamp(min_size, max_size)
-@@ -173,7 +173,7 @@
+@@ -178,8 +185,7 @@
+             .map_definite_value(|space| space - content_box_inset.vertical_axis_sum()),
      };
  
-     let outer_node_size =
+-    let outer_node_size =
 -        known_dimensions.or(preferred_size).maybe_clamp(min_size, max_size).maybe_max(padding_border_size);
-+        resolved_outer_size.maybe_clamp(min_size, max_size).maybe_max(padding_border_size);
++    let outer_node_size = resolved_outer_size.maybe_clamp(min_size, max_size).maybe_max(padding_border_size);
  
      // The track sizing algorithm operates on the grid container's content box, so the min/max sizes
      // (which are border-box sizes) need converting to content-box sizes before being passed to it
-@@ -187,13 +187,12 @@
+@@ -193,13 +199,14 @@
      GridContainerConstants {
          direction,
          contain,
--        containing_block_claims,
++        #[cfg(feature = "grid_lanes")]
+         containing_block_claims,
          padding,
          border,
          padding_border_size,
@@ -514,7 +857,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
          scrollbar_gutter,
          #[cfg(feature = "content_size")]
          is_scroll_container,
-@@ -221,20 +220,19 @@
+@@ -227,20 +234,21 @@
      node: NodeId,
      inputs: LayoutInput,
  ) -> LayoutOutput {
@@ -527,6 +870,8 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
          direction,
          contain,
 -        containing_block_claims,
++        #[cfg(feature = "grid_lanes")]
++            containing_block_claims: _,
          padding,
          border,
          padding_border_size,
@@ -537,19 +882,22 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
          scrollbar_gutter,
          #[cfg(feature = "content_size")]
          is_scroll_container,
-@@ -337,7 +335,10 @@
+@@ -345,7 +353,13 @@
      let child_count = tree.child_count(node);
      let mut items: Vec<GridItem> = Vec::with_capacity(child_count);
      let mut placements: Vec<ItemPlacement> = Vec::with_capacity(child_count);
 -    for (index, child_node) in tree.child_ids(node).enumerate() {
-+    let mut ordered_children: Vec<_> = tree.child_ids(node).enumerate().map(|(index, child)| (index, child, tree.get_grid_child_style(child).order())).collect();
++    let mut ordered_children: Vec<_> = tree
++        .child_ids(node)
++        .enumerate()
++        .map(|(index, child)| (index, child, tree.get_grid_child_style(child).order()))
++        .collect();
 +    ordered_children.sort_by_key(|(_, _, order)| *order);
 +    for (index, child_node, _) in ordered_children {
-+
          let child_style = tree.get_grid_child_style(child_node);
          if child_style.box_generation_mode() == BoxGenerationMode::None || child_style.position().is_out_of_flow() {
              continue;
-@@ -369,6 +370,7 @@
+@@ -377,6 +391,7 @@
      // `items` is in document order from here on (placement only fills in each item's grid area). The track
      // sizing and baseline passes sort references to the items rather than the items themselves.
      place_grid_items(&mut cell_occupancy_matrix, &mut items, &placements, style.grid_auto_flow());
@@ -557,7 +905,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
  
      // Extract track counts from previous step (auto-placement can expand the number of tracks)
      let final_col_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Horizontal);
-@@ -472,7 +474,7 @@
+@@ -480,7 +495,7 @@
      debug_log!(dbg: rows.iter().map(|track| track.base_size).collect::<Vec<_>>());
  
      // 6. Compute container size
@@ -566,7 +914,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
      let mut container_border_box = Size {
          width: resolved_style_size
              .get(AbstractAxis::Inline)
-@@ -500,16 +502,21 @@
+@@ -508,16 +523,21 @@
      inner_node_size = container_content_box.map(Some);
  
      // Column sizing must be re-run (once) if:
@@ -590,7 +938,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
  
      if !rerun_column_sizing {
          // Note: every item must be visited (no short-circuiting) as the closure updates each item's caches
-@@ -548,11 +555,11 @@
+@@ -556,11 +576,11 @@
      }
  
      // Row sizing must be re-run (once) if:
@@ -604,7 +952,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
      let mut intrinsic_row_contribution_changed = false;
  
      if rerun_row_sizing {
-@@ -752,6 +759,7 @@
+@@ -776,6 +796,7 @@
      // of in-flow children's subtrees (`items` is sorted by `source_order`, i.e. child index)
      let mut order = items.len() as u32;
      let mut in_flow_items = items.iter_mut().peekable();
@@ -612,7 +960,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
      (0..tree.child_count(node)).for_each(|index| {
          if let Some(item) = in_flow_items.next_if(|item| item.source_order as usize == index) {
              oof_candidates.append(&mut item.oof_candidates);
-@@ -798,30 +806,20 @@
+@@ -822,30 +843,34 @@
              // coinciding with the grid's content edges (grid placement does not apply when the
              // grid is not the containing block).
              // https://www.w3.org/TR/css-grid-1/#static-position
@@ -640,8 +988,16 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
 -                    bottom: container_border_box.height - border.bottom - padding.bottom - scrollbar_gutter.y,
 -                }
 +            let (grid_area, grid_area_auto) = resolve_static_position_grid_area(
-+                &child_style, &name_resolver, final_row_counts, final_col_counts,
-+                &rows, &columns, direction, border, scrollbar_gutter, container_border_box,
++                &child_style,
++                &name_resolver,
++                final_row_counts,
++                final_col_counts,
++                &rows,
++                &columns,
++                direction,
++                border,
++                scrollbar_gutter,
++                container_border_box,
 +            );
 +            positioned_items.push(DetailedGridPositionedItemInfo { node: child, grid_area });
 +            let content_box = Rect {
@@ -651,12 +1007,18 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
 +                bottom: container_border_box.height - content_box_inset.bottom,
              };
 +            let static_position_area = tree.grid_child_static_position_area(
-+                node, child, grid_area, content_box, grid_area_auto, border, container_border_box,
++                node,
++                child,
++                grid_area,
++                content_box,
++                grid_area_auto,
++                border,
++                container_border_box,
 +            );
              drop(child_style);
  
              oof_candidates.push(OofCandidate {
-@@ -831,12 +829,12 @@
+@@ -855,12 +880,12 @@
                  static_position: Point {
                      x: AxisStaticPosition::from_alignment(
                          justify_self,
@@ -671,7 +1033,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
                          false,
                      ),
                  },
-@@ -874,6 +872,7 @@
+@@ -891,6 +916,7 @@
              ),
              items: items.iter().map(DetailedGridItemsInfo::from_grid_item).collect(),
              areas,
@@ -679,7 +1041,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
          },
      );
  
-@@ -964,7 +963,7 @@
+@@ -1010,7 +1036,7 @@
      border: Rect<f32>,
      scrollbar_gutter: Point<f32>,
      container_border_box: Size<f32>,
@@ -688,7 +1050,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
      // Convert grid-col-{start/end} into Option's of indexes into the columns vector
      // The Option is None if the style property is Auto and an unresolvable Span
      let maybe_col_indexes = name_resolver
-@@ -1047,7 +1046,7 @@
+@@ -1085,7 +1111,7 @@
          )
      };
  
@@ -697,7 +1059,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
          top: maybe_row_indexes.start.map(|index| line_as_start_edge(rows, index)).unwrap_or(border.top),
          bottom: maybe_row_indexes
              .end
-@@ -1055,7 +1054,14 @@
+@@ -1093,7 +1119,14 @@
              .unwrap_or(container_border_box.height - border.bottom - scrollbar_gutter.y),
          left: grid_area_left,
          right: grid_area_right,
@@ -713,7 +1075,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
  }
  
  /// Information from the computation of grid
-@@ -1067,10 +1073,21 @@
+@@ -1105,10 +1138,21 @@
      pub columns: DetailedGridTracksInfo<S>,
      /// <https://drafts.csswg.org/css-grid-1/#grid-items>
      pub items: Vec<DetailedGridItemsInfo>,
@@ -736,48 +1098,58 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
  impl<S: CheapCloneStr> DetailedGridTracksInfo<S> {
      /// Resolve an absolute placement in this axis to physical start and end coordinates
      fn resolve_absolute_grid_axis(
+diff --git a/src/compute/grid/track_sizing.rs b/src/compute/grid/track_sizing.rs
+--- a/src/compute/grid/track_sizing.rs
++++ b/src/compute/grid/track_sizing.rs
+@@ -366,7 +366,7 @@
+ 
+     // 11.8. Stretch auto Tracks
+     // This step expands tracks that have an auto max track sizing function by dividing any remaining positive, definite free space equally amongst them.
+-    if axis_alignment == AlignContent::STRETCH {
++    if axis_alignment.keyword == AlignContentKeyword::Stretch {
+         stretch_auto_tracks(axis_tracks, axis_min_size, axis_available_space_for_expansion);
+     }
+ }
 diff --git a/src/compute/leaf.rs b/src/compute/leaf.rs
 --- a/src/compute/leaf.rs
 +++ b/src/compute/leaf.rs
-@@ -39,7 +39,7 @@
+@@ -40,7 +40,9 @@
      // Resolve node's preferred/min/max sizes (width/heights) against the available space (percentages resolve to pixel values)
      // For ContentSize mode, we pretend that the node has no size styles as these should be ignored.
-     let (node_size, node_min_size, node_max_size, aspect_ratio) = match sizing_mode {
--        SizingMode::ContentSize => {
+     let (style_size, node_min_size, node_max_size, aspect_ratio) = match sizing_mode {
+-        SizingMode::ContentSize => (Size::NONE, Size::NONE, Size::NONE, None),
 +        SizingMode::ContentSize | SizingMode::ContentSizeForAutomaticMinimum => {
-             let node_size = known_dimensions;
-             let node_min_size = Size::NONE;
-             let node_max_size = Size::NONE;
-@@ -151,7 +151,15 @@
-         .maybe_clamp(node_min_size, node_max_size);
-     let size = Size {
-         width: clamped_size.width,
--        height: f32_max(clamped_size.height, aspect_ratio.map(|ratio| clamped_size.width / ratio).unwrap_or(0.0)),
-+        // The ratio relates the box-sizing box, as `style_size` above does.
-+        height: f32_max(
-+            clamped_size.height,
-+            aspect_ratio
-+                .map(|ratio| {
-+                    (clamped_size.width - box_sizing_adjustment.width) / ratio + box_sizing_adjustment.height
-+                })
-+                .unwrap_or(0.0),
-+        ),
-     };
-     let size = size.maybe_max(padding_border.sum_axes().map(Some));
- 
++            (Size::NONE, Size::NONE, Size::NONE, None)
++        }
+         SizingMode::InherentSize => {
+             let aspect_ratio = style.aspect_ratio();
+             let style_size =
 diff --git a/src/compute/mod.rs b/src/compute/mod.rs
 --- a/src/compute/mod.rs
 +++ b/src/compute/mod.rs
-@@ -50,7 +50,7 @@
- pub use self::grid::compute_grid_layout;
+@@ -22,8 +22,12 @@
+ //! | [`print_tree`](crate::print_tree) | [`PrintTree`](crate::PrintTree)                                                                                                                                                                    | Print a debug representation of a node tree and it's computed layout |
+ //!
+ pub(crate) mod common;
++#[cfg(all(test, feature = "taffy_tree", feature = "flexbox"))]
++mod flex_item_tests;
+ pub(crate) mod leaf;
+ pub(crate) mod oof;
++#[cfg(all(test, feature = "taffy_tree", feature = "flexbox"))]
++mod safe_towards_end_tests;
  
+ #[cfg(feature = "block_layout")]
+ pub(crate) mod block;
+@@ -55,7 +59,7 @@
+ #[cfg(feature = "float_layout")]
+ pub use self::block::FloatMark;
  #[cfg(feature = "float_layout")]
 -pub use self::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCalculator};
 +pub use self::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCalculator, InlineFloatBand};
  
  use crate::geometry::{Line, Point, Size};
  use crate::style::{AvailableSpace, ContainingBlockClaims, CoreStyle, Overflow, Position};
-@@ -309,6 +309,7 @@
+@@ -315,6 +319,7 @@
      let layout = Layout {
          order: 0,
          location,
@@ -785,19 +1157,62 @@ diff --git a/src/compute/mod.rs b/src/compute/mod.rs
          size: output.size,
          #[cfg(feature = "content_size")]
          scrollable_overflow_rect: output.scrollable_overflow_rect,
-@@ -471,7 +472,7 @@
+@@ -492,7 +497,8 @@
  pub mod detailed_info {
      #[cfg(feature = "grid")]
      pub use super::grid::{
 -        DetailedGridInfo, DetailedGridItemsInfo, DetailedGridTracksInfo, GridLineNames, GridLineNamesIter,
-+        DetailedGridInfo, DetailedGridItemsInfo, DetailedGridPositionedItemInfo, DetailedGridTracksInfo, GridLineNames, GridLineNamesIter,
++        DetailedGridInfo, DetailedGridItemsInfo, DetailedGridPositionedItemInfo, DetailedGridTracksInfo, GridLineNames,
++        GridLineNamesIter,
      };
- }
- 
+     #[cfg(feature = "grid_lanes")]
+     pub use super::grid::{DetailedGridLanesInfo, DetailedGridLanesItemInfo};
 diff --git a/src/compute/oof.rs b/src/compute/oof.rs
 --- a/src/compute/oof.rs
 +++ b/src/compute/oof.rs
-@@ -698,6 +698,7 @@
+@@ -56,7 +56,7 @@
+ /// Single-axis version of [`resolve_static_offset`]
+ fn resolve_static_offset_axis(sp: AxisStaticPosition, size: f32, margin: Line<f32>) -> f32 {
+     let margin_box_size = size + margin.start + margin.end;
+-    let overflows = matches!(sp.align.safety, AlignmentSafety::Safe) && margin_box_size > sp.area.end - sp.area.start;
++    let overflows = sp.align.safety.is_safe() && margin_box_size > sp.area.end - sp.area.start;
+     let keyword = if overflows { sp.align.fallback } else { sp.align.keyword };
+     align_in_line(sp.area, margin_box_size, keyword) + margin.start
+ }
+@@ -159,6 +159,10 @@
+         if self.reversed { AxisStaticEdge::Start } else { AxisStaticEdge::End }
+     }
+ 
++    fn safe_edge(&self, safety: AlignmentSafety) -> AxisStaticEdge {
++        if safety == AlignmentSafety::SafeTowardsEnd { self.end_edge() } else { self.start_edge() }
++    }
++
+     /// The inset-modified containing block (IMCB) in this axis
+     /// <https://www.w3.org/TR/css-position-3/#resolving-insets>
+     fn inset_modified_containing_block(&self) -> Line<f32> {
+@@ -263,8 +267,8 @@
+             (None, None) => {
+                 let sp = self.static_position;
+                 let margin_box_size = size + margin.start + margin.end;
+-                let offset = if sp.align.safety == AlignmentSafety::Safe && margin_box_size > imcb.end - imcb.start {
+-                    align_in_line(imcb, margin_box_size, self.start_edge())
++                let offset = if sp.align.safety.is_safe() && margin_box_size > imcb.end - imcb.start {
++                    align_in_line(imcb, margin_box_size, self.safe_edge(sp.align.safety))
+                 } else {
+                     align_in_line(sp.area, margin_box_size, sp.align.keyword)
+                 };
+@@ -284,8 +288,8 @@
+                 let edge = self.alignment.physical_edge(self.reversed);
+                 let margin_box_start = match self.safety {
+                     AlignmentSafety::Unsafe => align_in_line(imcb, margin_box_size, edge),
+-                    AlignmentSafety::Safe => {
+-                        let edge = if margin_box_size > imcb_size { self.start_edge() } else { edge };
++                    AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd => {
++                        let edge = if margin_box_size > imcb_size { self.safe_edge(self.safety) } else { edge };
+                         align_in_line(imcb, margin_box_size, edge)
+                     }
+                     // Default overflow alignment for absolutely positioned boxes:
+@@ -760,6 +764,7 @@
          scrollable_overflow_rect: layout_output.scrollable_overflow_rect,
          scrollbar_size,
          location,
@@ -805,6 +1220,182 @@ diff --git a/src/compute/oof.rs b/src/compute/oof.rs
          padding,
          border,
          margin: resolved_margin,
+diff --git a/src/compute/safe_towards_end_tests.rs b/src/compute/safe_towards_end_tests.rs
+--- a/src/compute/safe_towards_end_tests.rs
++++ b/src/compute/safe_towards_end_tests.rs
+@@ -0,0 +1,172 @@
++use crate::prelude::*;
++use crate::style::{AlignItemsKeyword, AlignmentSafety};
++use crate::{Layout, Overflow, Point};
++
++const SAFETY: AlignmentSafety = AlignmentSafety::SafeTowardsEnd;
++
++fn sized(width: f32, height: f32) -> Style {
++    Style { size: Size { width: length(width), height: length(height) }, flex_shrink: 0.0, ..Style::default() }
++}
++
++fn flex() -> Style {
++    Style { display: Display::Flex, ..sized(100.0, 100.0) }
++}
++
++fn lay_out<const N: usize>(container: Style, children: [Style; N]) -> [Layout; N] {
++    let mut tree: TaffyTree<()> = TaffyTree::new();
++    let children = children.map(|style| tree.new_leaf(style).unwrap());
++    let root = tree.new_with_children(container, &children).unwrap();
++    tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
++    children.map(|child| *tree.layout(child).unwrap())
++}
++
++#[test]
++fn overflowing_flex_item_falls_back_to_the_end() {
++    for keyword in [AlignSelf::START, AlignSelf::CENTER, AlignSelf::END, AlignSelf::FLEX_START, AlignSelf::STRETCH] {
++        let item = Style { align_self: Some(keyword.with_safety(SAFETY)), ..sized(50.0, 150.0) };
++        assert_eq!(lay_out(flex(), [item])[0].location.y, -50.0, "{keyword:?}");
++    }
++}
++
++#[test]
++fn fitting_flex_item_keeps_its_alignment() {
++    for (keyword, y) in [(AlignSelf::START, 0.0), (AlignSelf::CENTER, 30.0), (AlignSelf::END, 60.0)] {
++        let item = Style { align_self: Some(keyword.with_safety(SAFETY)), ..sized(50.0, 40.0) };
++        assert_eq!(lay_out(flex(), [item])[0].location.y, y, "{keyword:?}");
++    }
++}
++
++#[test]
++fn stretch_fills_the_line_and_starts_at_the_end() {
++    for alignment in [AlignItems::NORMAL, AlignItems::STRETCH] {
++        let container = Style { align_items: alignment.with_safety(SAFETY), ..flex() };
++        let auto = Style { size: Size { width: length(20.0), height: auto() }, ..Style::default() };
++        let [stretched, definite] = lay_out(container, [auto, sized(20.0, 40.0)]);
++        assert_eq!((stretched.location.y, stretched.size.height), (0.0, 100.0), "{alignment:?}");
++        assert_eq!((definite.location.y, definite.size.height), (60.0, 40.0), "{alignment:?}");
++    }
++}
++
++#[test]
++fn stretched_lines_fill_the_container() {
++    for alignment in [AlignContent::NORMAL, AlignContent::STRETCH] {
++        let container = Style { flex_wrap: FlexWrap::Wrap, align_content: alignment.with_safety(SAFETY), ..flex() };
++        let item = Style { size: Size { width: length(60.0), height: auto() }, ..Style::default() };
++        let [first, second] = lay_out(container, [item.clone(), item]);
++        assert_eq!((first.location.y, first.size.height), (0.0, 50.0), "{alignment:?}");
++        assert_eq!((second.location.y, second.size.height), (50.0, 50.0), "{alignment:?}");
++    }
++}
++
++#[test]
++fn overflowing_content_falls_back_to_the_end() {
++    for alignment in
++        [AlignContent::CENTER, AlignContent::START, AlignContent::SPACE_BETWEEN, AlignContent::SPACE_AROUND]
++    {
++        let alignment = alignment.with_safety(SAFETY);
++        let main = Style { justify_content: alignment, ..flex() };
++        let [first, second] = lay_out(main, [sized(80.0, 10.0), sized(80.0, 10.0)]);
++        assert_eq!((first.location.x, second.location.x), (-60.0, 20.0), "{alignment:?}");
++
++        let cross = Style { flex_wrap: FlexWrap::Wrap, align_content: alignment, ..flex() };
++        let [first, second] = lay_out(cross, [sized(60.0, 80.0), sized(60.0, 80.0)]);
++        assert_eq!((first.location.y, second.location.y), (-60.0, 20.0), "{alignment:?}");
++    }
++}
++
++#[test]
++fn overflowing_positioned_box_falls_back_to_the_end() {
++    let container = Style { position: Position::Relative, ..flex() };
++    let item = Style {
++        position: Position::Absolute,
++        align_self: Some(AlignSelf::CENTER.with_safety(SAFETY)),
++        ..sized(50.0, 150.0)
++    };
++    let inset =
++        Style { inset: Rect { left: auto(), right: auto(), top: length(0.0), bottom: length(0.0) }, ..item.clone() };
++    let fitting = Style { size: Size { width: length(50.0), height: length(40.0) }, ..item.clone() };
++    let layouts = lay_out(container, [item, inset, fitting]);
++    assert_eq!(layouts.map(|layout| layout.location.y), [-50.0, -50.0, 30.0]);
++}
++
++#[test]
++fn stretch_starts_at_the_end_in_reversed_wrapping() {
++    let container = Style { flex_wrap: FlexWrap::WrapReverse, ..flex() };
++    for (height, y) in [(40.0, 60.0), (150.0, -50.0)] {
++        let item = Style { align_self: Some(AlignSelf::STRETCH.with_safety(SAFETY)), ..sized(50.0, height) };
++        assert_eq!(lay_out(container.clone(), [item])[0].location.y, y, "{height}");
++    }
++}
++
++#[test]
++fn stretch_keeps_the_static_position_of_a_positioned_box() {
++    let mut tree: TaffyTree<()> = TaffyTree::new();
++    let item = Style {
++        position: Position::Absolute,
++        align_self: Some(AlignSelf::STRETCH.with_safety(SAFETY)),
++        ..sized(20.0, 150.0)
++    };
++    let item = tree.new_leaf(item).unwrap();
++    let container = Style { position: Position::Static, ..sized(60.0, 50.0) };
++    let container = tree.new_with_children(Style { display: Display::Flex, ..container }, &[item]).unwrap();
++    let root = Style {
++        display: Display::Flex,
++        position: Position::Relative,
++        padding: Rect { left: length(0.0), right: length(0.0), top: length(20.0), bottom: length(0.0) },
++        align_items: AlignItems::START,
++        ..sized(100.0, 100.0)
++    };
++    let root = tree.new_with_children(root, &[container]).unwrap();
++    tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
++    assert_eq!([container, item].map(|node| tree.layout(node).unwrap().location.y), [20.0, -80.0]);
++}
++
++#[test]
++fn scroll_container_items_fall_back_to_the_end() {
++    let container = Style { overflow: Point { x: Overflow::Hidden, y: Overflow::Hidden }, ..flex() };
++    let item = Style { align_self: Some(AlignSelf::CENTER.with_safety(SAFETY)), ..sized(50.0, 150.0) };
++    assert_eq!(lay_out(container, [item])[0].location.y, -50.0);
++}
++
++#[cfg(feature = "block_layout")]
++#[test]
++fn overflowing_block_child_falls_back_to_the_end() {
++    let container = Style { display: Display::Block, ..sized(100.0, 100.0) };
++    let child = Style { justify_self: Some(AlignSelf::CENTER.with_safety(SAFETY)), ..sized(150.0, 10.0) };
++    assert_eq!(lay_out(container, [child])[0].location.x, -50.0);
++}
++
++#[cfg(feature = "grid")]
++#[test]
++fn overflowing_grid_item_falls_back_to_the_end() {
++    let container = Style {
++        display: Display::Grid,
++        grid_template_rows: vec![length(100.0)],
++        grid_template_columns: vec![length(100.0)],
++        ..sized(100.0, 100.0)
++    };
++    let item = Style { align_self: Some(AlignSelf::CENTER.with_safety(SAFETY)), ..sized(50.0, 150.0) };
++    assert_eq!(lay_out(container, [item])[0].location.y, -50.0);
++}
++
++#[cfg(feature = "serde")]
++#[test]
++fn serialized_alignment_keeps_its_safety() {
++    for alignment in [AlignItems::NORMAL, AlignItems::STRETCH, AlignItems::CENTER, AlignItems::SELF_END] {
++        let alignment = alignment.with_safety(SAFETY);
++        let text = serde_json::to_string(&alignment).unwrap();
++        assert_eq!(serde_json::from_str::<AlignItems>(&text).unwrap(), alignment, "{text}");
++    }
++    for alignment in [AlignContent::NORMAL, AlignContent::SPACE_BETWEEN, AlignContent::END] {
++        let alignment = alignment.with_safety(SAFETY);
++        let text = serde_json::to_string(&alignment).unwrap();
++        assert_eq!(serde_json::from_str::<AlignContent>(&text).unwrap(), alignment, "{text}");
++    }
++    assert_eq!(serde_json::to_string(&AlignItems::CENTER.with_safety(SAFETY)).unwrap(), "\"SafeTowardsEndCenter\"");
++    assert_eq!(AlignItems::CENTER.with_safety(SAFETY).keyword(), AlignItemsKeyword::Center);
++    for text in ["SafeTowardsEndSafeCenter", "SafeTowardsEndUnsafeEnd", "SafeTowardsEndSafeTowardsEndCenter"] {
++        let text = format!("\"{text}\"");
++        assert!(serde_json::from_str::<AlignItems>(&text).is_err(), "{text}");
++        assert!(serde_json::from_str::<AlignContent>(&text).is_err(), "{text}");
++    }
++}
 diff --git a/src/prelude.rs b/src/prelude.rs
 --- a/src/prelude.rs
 +++ b/src/prelude.rs
@@ -817,6 +1408,162 @@ diff --git a/src/prelude.rs b/src/prelude.rs
  
  #[cfg(feature = "grid")]
  pub use crate::style::{
+diff --git a/src/style/alignment.rs b/src/style/alignment.rs
+--- a/src/style/alignment.rs
++++ b/src/style/alignment.rs
+@@ -144,6 +144,14 @@
+     /// Falls back to the start edge when the subject would overflow, to avoid data
+     /// loss.
+     Safe,
++    #[allow(missing_docs)]
++    SafeTowardsEnd,
++}
++
++impl AlignmentSafety {
++    pub(crate) const fn is_safe(self) -> bool {
++        matches!(self, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd)
++    }
+ }
+ 
+ /// Used to control how child nodes are aligned.
+@@ -205,7 +213,7 @@
+     /// Returns `true` iff this carries the `safe` overflow-position modifier.
+     #[inline]
+     pub const fn is_safe(self) -> bool {
+-        matches!(self.safety, AlignmentSafety::Safe)
++        self.safety.is_safe()
+     }
+ 
+     /// Returns this alignment with the given overflow-position modifier.
+@@ -393,7 +401,7 @@
+     /// Returns `true` iff this carries the `safe` overflow-position modifier.
+     #[inline]
+     pub const fn is_safe(self) -> bool {
+-        matches!(self.safety, AlignmentSafety::Safe)
++        self.safety.is_safe()
+     }
+ 
+     /// Returns this alignment with the given overflow-position modifier.
+@@ -496,12 +504,33 @@
+     "UnsafeSelfStart",
+     "UnsafeSelfEnd",
+     "UnsafeCenter",
++    "SafeTowardsEndNormal",
++    "SafeTowardsEndStart",
++    "SafeTowardsEndEnd",
++    "SafeTowardsEndFlexStart",
++    "SafeTowardsEndFlexEnd",
++    "SafeTowardsEndSelfStart",
++    "SafeTowardsEndSelfEnd",
++    "SafeTowardsEndCenter",
++    "SafeTowardsEndBaseline",
++    "SafeTowardsEndStretch",
+ ];
+ 
+ #[cfg(feature = "serde")]
+ impl serde::Serialize for AlignItems {
+     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        let name = match (self.keyword, self.safety) {
++        if self.safety == AlignmentSafety::SafeTowardsEnd {
++            let keyword = Self { keyword: self.keyword, safety: AlignmentSafety::Default };
++            return serializer.collect_str(&format_args!("SafeTowardsEnd{}", keyword.name()));
++        }
++        serializer.serialize_str(self.name())
++    }
++}
++
++#[cfg(feature = "serde")]
++impl AlignItems {
++    fn name(self) -> &'static str {
++        match (self.keyword, self.safety) {
+             (AlignItemsKeyword::Start, AlignmentSafety::Default) => "Start",
+             (AlignItemsKeyword::End, AlignmentSafety::Default) => "End",
+             (AlignItemsKeyword::FlexStart, AlignmentSafety::Default) => "FlexStart",
+@@ -526,8 +555,8 @@
+             (AlignItemsKeyword::SelfStart, AlignmentSafety::Safe) => "SafeSelfStart",
+             (AlignItemsKeyword::SelfEnd, AlignmentSafety::Safe) => "SafeSelfEnd",
+             (AlignItemsKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
+-        };
+-        serializer.serialize_str(name)
++            (_, AlignmentSafety::SafeTowardsEnd) => unreachable!(),
++        }
+     }
+ }
+ 
+@@ -541,6 +570,13 @@
+                 fmt.write_str("an AlignItems variant tag string")
+             }
+             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
++                if let Some(keyword) = v.strip_prefix("SafeTowardsEnd") {
++                    let alignment: AlignItems = self.visit_str(keyword)?;
++                    if alignment.safety != AlignmentSafety::Default {
++                        return Err(E::unknown_variant(v, ALIGN_ITEMS_NAMES));
++                    }
++                    return Ok(alignment.with_safety(AlignmentSafety::SafeTowardsEnd));
++                }
+                 Ok(match v {
+                     "Normal" => AlignItems::NORMAL,
+                     "Start" => AlignItems::START,
+@@ -598,12 +634,33 @@
+     "UnsafeFlexStart",
+     "UnsafeFlexEnd",
+     "UnsafeCenter",
++    "SafeTowardsEndNormal",
++    "SafeTowardsEndStart",
++    "SafeTowardsEndEnd",
++    "SafeTowardsEndFlexStart",
++    "SafeTowardsEndFlexEnd",
++    "SafeTowardsEndCenter",
++    "SafeTowardsEndStretch",
++    "SafeTowardsEndSpaceBetween",
++    "SafeTowardsEndSpaceEvenly",
++    "SafeTowardsEndSpaceAround",
+ ];
+ 
+ #[cfg(feature = "serde")]
+ impl serde::Serialize for AlignContent {
+     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        let name = match (self.keyword, self.safety) {
++        if self.safety == AlignmentSafety::SafeTowardsEnd {
++            let keyword = Self { keyword: self.keyword, safety: AlignmentSafety::Default };
++            return serializer.collect_str(&format_args!("SafeTowardsEnd{}", keyword.name()));
++        }
++        serializer.serialize_str(self.name())
++    }
++}
++
++#[cfg(feature = "serde")]
++impl AlignContent {
++    fn name(self) -> &'static str {
++        match (self.keyword, self.safety) {
+             (AlignContentKeyword::Start, AlignmentSafety::Default) => "Start",
+             (AlignContentKeyword::End, AlignmentSafety::Default) => "End",
+             (AlignContentKeyword::FlexStart, AlignmentSafety::Default) => "FlexStart",
+@@ -624,8 +681,8 @@
+             (AlignContentKeyword::FlexStart, AlignmentSafety::Safe) => "SafeFlexStart",
+             (AlignContentKeyword::FlexEnd, AlignmentSafety::Safe) => "SafeFlexEnd",
+             (AlignContentKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
+-        };
+-        serializer.serialize_str(name)
++            (_, AlignmentSafety::SafeTowardsEnd) => unreachable!(),
++        }
+     }
+ }
+ 
+@@ -639,6 +696,13 @@
+                 fmt.write_str("an AlignContent variant tag string")
+             }
+             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
++                if let Some(keyword) = v.strip_prefix("SafeTowardsEnd") {
++                    let alignment: AlignContent = self.visit_str(keyword)?;
++                    if alignment.safety != AlignmentSafety::Default {
++                        return Err(E::unknown_variant(v, ALIGN_CONTENT_NAMES));
++                    }
++                    return Ok(alignment.with_safety(AlignmentSafety::SafeTowardsEnd));
++                }
+                 Ok(match v {
+                     "Normal" => AlignContent::NORMAL,
+                     "Start" => AlignContent::START,
 diff --git a/src/style/compact_length.rs b/src/style/compact_length.rs
 --- a/src/style/compact_length.rs
 +++ b/src/style/compact_length.rs
@@ -830,7 +1577,7 @@ diff --git a/src/style/compact_length.rs b/src/style/compact_length.rs
 diff --git a/src/style/dimension.rs b/src/style/dimension.rs
 --- a/src/style/dimension.rs
 +++ b/src/style/dimension.rs
-@@ -386,6 +386,18 @@
+@@ -387,6 +387,12 @@
  from_str_from_css!(Dimension);
  
  impl Dimension {
@@ -840,28 +1587,24 @@ diff --git a/src/style/dimension.rs b/src/style/dimension.rs
 +    /// An automatic flex basis.
 +    pub const AUTO: Self = Self::auto();
 +
-+    /// Wrap a dimension as a flex basis.
-+    pub const fn from_dimension(value: Self) -> Self { value }
-+
-+    /// Return a definite dimension, excluding a content flex basis.
-+    pub fn into_dimension(self) -> Option<Self> { if self.is_content() { None } else { Some(self) } }
-+
      /// An absolute length in some abstract units. Users of Taffy may define what they correspond
      /// to in their application (pixels, logical pixels, mm, etc) as they see fit.
      #[inline(always)]
 diff --git a/src/style/flex.rs b/src/style/flex.rs
 --- a/src/style/flex.rs
 +++ b/src/style/flex.rs
-@@ -51,6 +51,8 @@
+@@ -51,6 +51,10 @@
  
  /// The set of styles required for a Flexbox item (child of a Flexbox container)
  pub trait FlexboxItemStyle: CoreStyle {
 +    /// CSS order used before flex item layout.
-+    fn order(&self) -> i32 { 0 }
++    fn order(&self) -> i32 {
++        0
++    }
      /// Sets the initial main axis size of the item
      #[inline(always)]
      fn flex_basis(&self) -> Dimension {
-@@ -302,3 +304,6 @@
+@@ -302,3 +306,6 @@
          }
      }
  }
@@ -871,12 +1614,23 @@ diff --git a/src/style/flex.rs b/src/style/flex.rs
 diff --git a/src/style/grid.rs b/src/style/grid.rs
 --- a/src/style/grid.rs
 +++ b/src/style/grid.rs
-@@ -276,6 +276,8 @@
+@@ -283,7 +283,7 @@
+             AbstractAxis::Block => self.align_content(),
+         };
+         match alignment.keyword {
+-            AlignContentKeyword::Normal => AlignContent::STRETCH,
++            AlignContentKeyword::Normal => AlignContent { keyword: AlignContentKeyword::Stretch, ..alignment },
+             _ => alignment,
+         }
+     }
+@@ -291,6 +291,10 @@
  
  /// The set of styles required for a CSS Grid item (child of a CSS Grid container)
  pub trait GridItemStyle: CoreStyle {
 +    /// CSS order used before grid auto-placement.
-+    fn order(&self) -> i32 { 0 }
++    fn order(&self) -> i32 {
++        0
++    }
      /// Defines which row in the grid the item should start and end at
      #[inline(always)]
      fn grid_row(&self) -> Line<GridPlacement<Self::CustomIdent>> {
@@ -892,7 +1646,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
  #[cfg(feature = "float_layout")]
  pub use self::float::{Clear, Float, FloatDirection};
  #[cfg(feature = "grid")]
-@@ -46,7 +46,6 @@
+@@ -48,7 +48,6 @@
  pub(crate) use self::grid::{NonNamedGridPlacement, OriginZeroGridPlacement};
  
  use crate::geometry::{Point, Rect, Size};
@@ -900,7 +1654,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
  use core::fmt::Debug;
  
  #[cfg(feature = "grid")]
-@@ -181,6 +180,12 @@
+@@ -183,6 +182,12 @@
      fn aspect_ratio(&self) -> Option<f32> {
          Style::<Self::CustomIdent>::DEFAULT.aspect_ratio
      }
@@ -913,7 +1667,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
  
      // Spacing Properties
      /// How large should the margin be on each side?
-@@ -762,6 +767,9 @@
+@@ -771,6 +776,9 @@
      ///
      /// The ratio is calculated as width divided by height.
      pub aspect_ratio: Option<f32>,
@@ -923,7 +1677,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
  
      // Spacing Properties
      /// How large should the margin be on each side?
-@@ -822,7 +830,7 @@
+@@ -831,7 +839,7 @@
      // Flexbox item properties
      /// Sets the initial main axis size of the item
      #[cfg(feature = "flexbox")]
@@ -932,17 +1686,17 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
      /// The relative rate at which this item grows when it is expanding to fill space
      ///
      /// 0.0 is the default value, and this value must be positive.
-@@ -833,6 +841,9 @@
+@@ -842,6 +850,9 @@
      /// 1.0 is the default value, and this value must be positive.
      #[cfg(feature = "flexbox")]
      pub flex_shrink: f32,
 +    /// CSS `order` used to form the order-modified flex item sequence.
-+    #[cfg(feature = "flexbox")]
++    #[cfg(any(feature = "flexbox", feature = "grid"))]
 +    pub order: i32,
  
      // Grid container properies
      /// Defines the track sizing functions (heights) of the grid rows
-@@ -897,6 +908,7 @@
+@@ -913,6 +924,7 @@
          min_size: Size::auto(),
          max_size: Size::auto(),
          aspect_ratio: None,
@@ -950,18 +1704,19 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
          #[cfg(any(feature = "flexbox", feature = "grid"))]
          gap: Size::zero(),
          // Alignment
-@@ -925,7 +937,9 @@
+@@ -940,8 +952,10 @@
+         flex_grow: 0.0,
          #[cfg(feature = "flexbox")]
          flex_shrink: 1.0,
++        #[cfg(any(feature = "flexbox", feature = "grid"))]
++        order: 0,
          #[cfg(feature = "flexbox")]
 -        flex_basis: Dimension::AUTO,
-+        order: 0,
-+        #[cfg(feature = "flexbox")]
 +        flex_basis: FlexBasis::AUTO,
          // Grid
          #[cfg(feature = "grid")]
          grid_template_rows: GridTrackVec::new(),
-@@ -1020,6 +1034,10 @@
+@@ -1040,6 +1054,10 @@
          self.aspect_ratio
      }
      #[inline(always)]
@@ -972,7 +1727,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
      fn margin(&self) -> Rect<LengthPercentageAuto> {
          self.margin
      }
-@@ -1128,6 +1146,10 @@
+@@ -1148,6 +1166,10 @@
          (*self).aspect_ratio()
      }
      #[inline(always)]
@@ -983,7 +1738,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
      fn margin(&self) -> Rect<LengthPercentageAuto> {
          (*self).margin()
      }
-@@ -1345,7 +1367,7 @@
+@@ -1365,7 +1387,7 @@
  #[cfg(feature = "flexbox")]
  impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
      #[inline(always)]
@@ -992,7 +1747,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
          self.flex_basis
      }
      #[inline(always)]
-@@ -1357,6 +1379,10 @@
+@@ -1377,6 +1399,10 @@
          self.flex_shrink
      }
      #[inline(always)]
@@ -1003,7 +1758,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
      fn align_self(&self) -> Option<AlignSelf> {
          self.align_self
      }
-@@ -1365,7 +1391,7 @@
+@@ -1385,7 +1411,7 @@
  #[cfg(feature = "flexbox")]
  impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
      #[inline(always)]
@@ -1012,7 +1767,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
          (*self).flex_basis()
      }
      #[inline(always)]
-@@ -1377,6 +1403,10 @@
+@@ -1397,6 +1423,10 @@
          (*self).flex_shrink()
      }
      #[inline(always)]
@@ -1023,38 +1778,44 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
      fn align_self(&self) -> Option<AlignSelf> {
          (*self).align_self()
      }
-@@ -1579,6 +1609,7 @@
+@@ -1619,6 +1649,9 @@
  
  #[cfg(feature = "grid")]
  impl<S: CheapCloneStr> GridItemStyle for Style<S> {
-+    fn order(&self) -> i32 { self.order }
++    fn order(&self) -> i32 {
++        self.order
++    }
      #[inline(always)]
      fn grid_row(&self) -> Line<GridPlacement<S>> {
          // TODO: Investigate eliminating clone
-@@ -1601,6 +1632,7 @@
+@@ -1641,6 +1674,9 @@
  
  #[cfg(feature = "grid")]
  impl<T: GridItemStyle> GridItemStyle for &'_ T {
-+    fn order(&self) -> i32 { (*self).order() }
++    fn order(&self) -> i32 {
++        (*self).order()
++    }
      #[inline(always)]
      fn grid_row(&self) -> Line<GridPlacement<Self::CustomIdent>> {
          (*self).grid_row()
-@@ -1625,7 +1657,7 @@
+@@ -1664,8 +1700,8 @@
+     use std::sync::Arc;
  
      use super::Style;
++    use crate::geometry::*;
      use crate::sys::DefaultCheapStr;
 -    use crate::{geometry::*, style_helpers::TaffyAuto as _};
-+    use crate::geometry::*;
  
      #[test]
      fn defaults_match() {
-@@ -1676,11 +1708,14 @@
+@@ -1715,12 +1751,15 @@
+             flex_grow: 0.0,
              #[cfg(feature = "flexbox")]
              flex_shrink: 1.0,
++            #[cfg(any(feature = "flexbox", feature = "grid"))]
++            order: 0,
              #[cfg(feature = "flexbox")]
 -            flex_basis: super::Dimension::AUTO,
-+            order: 0,
-+            #[cfg(feature = "flexbox")]
 +            flex_basis: super::FlexBasis::AUTO,
              size: Size::auto(),
              min_size: Size::auto(),
@@ -1064,7 +1825,7 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
              #[cfg(feature = "grid")]
              grid_template_rows: Default::default(),
              #[cfg(feature = "grid")]
-@@ -1772,6 +1807,7 @@
+@@ -1816,6 +1855,7 @@
          assert_type_size::<LengthPercentage>(8);
          assert_type_size::<LengthPercentageAuto>(8);
          assert_type_size::<Dimension>(8);
@@ -1072,26 +1833,56 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
          assert_type_size::<Size<LengthPercentage>>(16);
          assert_type_size::<Size<LengthPercentageAuto>>(16);
          assert_type_size::<Size<Dimension>>(16);
+@@ -1854,17 +1894,17 @@
+         assert_type_size::<GridPlacement<String>>(32);
+         assert_type_size::<Line<GridPlacement<String>>>(64);
+         #[cfg(feature = "grid_lanes")]
+-        assert_type_size::<Style<String>>(568);
++        assert_type_size::<Style<String>>(576);
+         #[cfg(not(feature = "grid_lanes"))]
+-        assert_type_size::<Style<String>>(560);
++        assert_type_size::<Style<String>>(568);
+ 
+         // String-type dependent (Arc<str>)
+         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
+         assert_type_size::<GridPlacement<Arc<str>>>(24);
+         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
+         #[cfg(feature = "grid_lanes")]
+-        assert_type_size::<Style<Arc<str>>>(536);
++        assert_type_size::<Style<Arc<str>>>(544);
+         #[cfg(not(feature = "grid_lanes"))]
+-        assert_type_size::<Style<Arc<str>>>(528);
++        assert_type_size::<Style<Arc<str>>>(536);
+     }
+ }
 diff --git a/src/tree/cache.rs b/src/tree/cache.rs
 --- a/src/tree/cache.rs
 +++ b/src/tree/cache.rs
-@@ -154,6 +154,7 @@
- impl CacheMode {
-     /// Set if the sizing mode is `SizingMode::InherentSize`
-     const INHERENT_SIZE_BIT: u8 = 0b001;
-+    const AUTOMATIC_MINIMUM_BIT: u8 = 0b1000;
-     /// Set if the node's top margin is collapsible
-     const COLLAPSIBLE_START_MARGIN_BIT: u8 = 0b010;
-     /// Set if the node's bottom margin is collapsible
-@@ -171,6 +172,7 @@
-         let collapsible = input.vertical_margins_are_collapsible;
-         Self(
-             (inherent_size * Self::INHERENT_SIZE_BIT)
-+                | ((matches!(input.sizing_mode, SizingMode::ContentSizeForAutomaticMinimum) as u8) * Self::AUTOMATIC_MINIMUM_BIT)
-                 | (collapsible.start as u8 * Self::COLLAPSIBLE_START_MARGIN_BIT)
-                 | (collapsible.end as u8 * Self::COLLAPSIBLE_END_MARGIN_BIT),
-         )
-@@ -553,3 +555,67 @@
+@@ -87,6 +87,7 @@
+     /// Whether each known dimension is definite. Normalized such that an axis
+     /// without a known dimension is always `true`.
+     known_dimensions_are_definite: Size<bool>,
++    automatic_minimum: bool,
+ }
+ 
+ impl CacheKey {
+@@ -132,6 +133,7 @@
+             known_dimensions_are_definite: input
+                 .known_dimensions_are_definite
+                 .zip_map(input.known_dimensions, |is_definite, kd| is_definite || kd.is_none()),
++            automatic_minimum: input.sizing_mode == SizingMode::ContentSizeForAutomaticMinimum,
+         }
+     }
+ }
+@@ -283,6 +285,7 @@
+                     let Some(entry) = entry else { continue };
+                     if entry.key.kd_available_space == key.kd_available_space
+                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
++                        && entry.key.automatic_minimum == key.automatic_minimum
+                         && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
+                         && entry.key.size_is_valid_for(&key)
+                     {
+@@ -572,3 +575,67 @@
          assert_eq!(cache_mode_change_evictions(), evictions + 1);
      }
  }
@@ -1099,8 +1890,8 @@ diff --git a/src/tree/cache.rs b/src/tree/cache.rs
 +#[cfg(test)]
 +mod genet_tests {
 +    use super::*;
-+    use crate::{Line, RequestedAxis, SizingMode};
 +    use crate::style_helpers::TaffyMaxContent;
++    use crate::{Line, RequestedAxis, SizingMode};
 +
 +    fn compute_size_input(sizing_mode: SizingMode) -> LayoutInput {
 +        LayoutInput {
@@ -1162,7 +1953,13 @@ diff --git a/src/tree/cache.rs b/src/tree/cache.rs
 diff --git a/src/tree/layout.rs b/src/tree/layout.rs
 --- a/src/tree/layout.rs
 +++ b/src/tree/layout.rs
-@@ -25,6 +25,8 @@
+@@ -1,4 +1,5 @@
+ //! Final data structures that represent the high-level UI layout
++use crate::compute::common::alignment::resolve_self_alignment_safety;
+ use crate::geometry::{AbsoluteAxis, Line, Point, Rect, Size};
+ use crate::style::{AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace, CheapCloneStr, Position};
+ use crate::style_helpers::TaffyMaxContent;
+@@ -134,6 +135,8 @@
  pub enum SizingMode {
      /// Only content contributions should be taken into account
      ContentSize,
@@ -1171,7 +1968,20 @@ diff --git a/src/tree/layout.rs b/src/tree/layout.rs
      /// Inherent size styles should be taken into account in addition to content contributions
      InherentSize,
  }
-@@ -584,6 +586,8 @@
+@@ -420,11 +423,7 @@
+                 _ => AxisStaticEdge::End,
+             }
+         }
+-        let fallback = if matches!(alignment.safety, AlignmentSafety::Safe) {
+-            AlignItemsKeyword::Start
+-        } else {
+-            alignment.keyword
+-        };
++        let fallback = resolve_self_alignment_safety(alignment, true);
+         Self {
+             area,
+             align: AxisStaticAlign {
+@@ -690,6 +689,8 @@
      pub order: u32,
      /// The top-left corner of the node
      pub location: Point<f32>,
@@ -1180,36 +1990,38 @@ diff --git a/src/tree/layout.rs b/src/tree/layout.rs
      /// The width and height of the node
      pub size: Size<f32>,
      #[cfg(feature = "content_size")]
-@@ -628,6 +632,7 @@
+@@ -730,6 +731,7 @@
          Self {
              order: 0,
              location: Point::ZERO,
 +            static_location: Point::ZERO,
              size: Size::zero(),
              #[cfg(feature = "content_size")]
-             scrollable_overflow_rect: Rect::ZERO,
-@@ -648,6 +653,7 @@
+             scrollable_overflow_rect: ScrollableOverflow::ZERO,
+@@ -750,6 +752,7 @@
              order,
              size: Size::zero(),
              location: Point::ZERO,
 +            static_location: Point::ZERO,
              #[cfg(feature = "content_size")]
-             scrollable_overflow_rect: Rect::ZERO,
+             scrollable_overflow_rect: ScrollableOverflow::ZERO,
              scrollbar_size: Size::zero(),
 diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 --- a/src/tree/taffy_tree.rs
 +++ b/src/tree/taffy_tree.rs
-@@ -1013,7 +1013,8 @@
+@@ -1033,9 +1033,10 @@
  mod tests {
  
      use super::*;
 -    use crate::style::{Dimension, Display, FlexDirection};
-+    use crate::{Line, RequestedAxis, SizingMode};
 +    use crate::style::{Dimension, Display, FlexDirection, FlexWrap};
      use crate::style_helpers::*;
      use crate::util::sys;
++    use crate::{Line, RequestedAxis, SizingMode};
  
-@@ -1033,6 +1034,57 @@
+     fn size_measure_function(
+         inputs: LayoutInput,
+@@ -1053,6 +1054,53 @@
          )
      }
  
@@ -1222,12 +2034,8 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +            size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
 +            ..Default::default()
 +        };
-+        let first = taffy
-+            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-+            .unwrap();
-+        let second = taffy
-+            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-+            .unwrap();
++        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
++        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
 +        let inner = taffy
 +            .new_with_children(
 +                Style {
@@ -1267,7 +2075,7 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
      #[test]
      fn new_should_allocate_default_capacity() {
          const DEFAULT_CAPACITY: usize = 16; // This is the capacity defined in the `impl Default`
-@@ -1181,6 +1233,124 @@
+@@ -1201,6 +1249,111 @@
          assert_eq!(taffy.layout(node).unwrap().size.width, 100.0);
      }
  
@@ -1280,12 +2088,8 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +            size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
 +            ..Default::default()
 +        };
-+        let first = taffy
-+            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-+            .unwrap();
-+        let second = taffy
-+            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-+            .unwrap();
++        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
++        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
 +        let inner = taffy
 +            .new_with_children(
 +                Style {
@@ -1322,25 +2126,16 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +
 +    #[test]
 +    fn wrapped_column_flex_item_auto_minimum_sums_intrinsic_lines() {
-+        assert_eq!(
-+            wrapped_column_flex_item_intrinsic_height(SizingMode::ContentSizeForAutomaticMinimum),
-+            100.0
-+        );
++        assert_eq!(wrapped_column_flex_item_intrinsic_height(SizingMode::ContentSizeForAutomaticMinimum), 100.0);
 +    }
 +
 +    #[test]
 +    fn wrapped_column_flex_item_content_size_uses_largest_intrinsic_line() {
 +        let mut taffy: TaffyTree<Size<f32>> = TaffyTree::new();
-+        let item_style = Style {
-+            size: Size { width: Dimension::length(100.0), height: Dimension::auto() },
-+            ..Default::default()
-+        };
-+        let first = taffy
-+            .new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 })
-+            .unwrap();
-+        let second = taffy
-+            .new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 })
-+            .unwrap();
++        let item_style =
++            Style { size: Size { width: Dimension::length(100.0), height: Dimension::auto() }, ..Default::default() };
++        let first = taffy.new_leaf_with_context(item_style.clone(), Size { width: 100.0, height: 50.0 }).unwrap();
++        let second = taffy.new_leaf_with_context(item_style, Size { width: 100.0, height: 50.0 }).unwrap();
 +        let inner = taffy
 +            .new_with_children(
 +                Style {
@@ -1392,7 +2187,7 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
      /// Test that adding `add_child()` works
      #[test]
      fn add_child() {
-@@ -1545,3 +1715,64 @@
+@@ -1565,3 +1718,85 @@
          );
      }
  }
@@ -1405,29 +2200,48 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +    fn content_basis_does_not_recover_ignored_main_size_through_ratio() {
 +        use crate::style::{AlignItems, AlignSelf, Dimension, LengthPercentageAuto};
 +        let mut tree: TaffyTree<Size<f32>> = TaffyTree::new();
-+        let item = tree.new_leaf_with_context(Style {
-+            size: Size { width: Dimension::length(500.0), height: Dimension::auto() },
-+            min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() },
-+            flex_basis: Dimension::content(),
-+            flex_shrink: 0.0,
-+            aspect_ratio: Some(2.0),
-+            align_self: Some(AlignSelf::START),
-+            ..Style::default()
-+        }, Size { width: 80.0, height: 40.0 }).unwrap();
-+        let root = tree.new_with_children(Style {
-+            display: Display::Flex,
-+            align_items: AlignItems::START,
-+            size: Size { width: Dimension::length(1000.0), height: Dimension::auto() },
-+            ..Style::default()
-+        }, &[item]).unwrap();
-+        tree.compute_layout_with_measure(root,
++        let item = tree
++            .new_leaf_with_context(
++                Style {
++                    size: Size { width: Dimension::length(500.0), height: Dimension::auto() },
++                    min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() },
++                    flex_basis: Dimension::content(),
++                    flex_shrink: 0.0,
++                    aspect_ratio: Some(2.0),
++                    align_self: Some(AlignSelf::START),
++                    ..Style::default()
++                },
++                Size { width: 80.0, height: 40.0 },
++            )
++            .unwrap();
++        let root = tree
++            .new_with_children(
++                Style {
++                    display: Display::Flex,
++                    align_items: AlignItems::START,
++                    size: Size { width: Dimension::length(1000.0), height: Dimension::auto() },
++                    ..Style::default()
++                },
++                &[item],
++            )
++            .unwrap();
++        tree.compute_layout_with_measure(
++            root,
 +            Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent },
 +            |inputs, _, context, style| {
 +                let intrinsic = context.copied().unwrap_or(Size::ZERO);
-+                compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| {
-+                    Size { width: known.width.unwrap_or(intrinsic.width), height: known.height.unwrap_or(intrinsic.height) }
-+                })
-+            }).unwrap();
++                compute_leaf_layout(
++                    inputs,
++                    style,
++                    |_, _| 0.0,
++                    |known, _| Size {
++                        width: known.width.unwrap_or(intrinsic.width),
++                        height: known.height.unwrap_or(intrinsic.height),
++                    },
++                )
++            },
++        )
++        .unwrap();
 +        assert_eq!(tree.layout(item).unwrap().size.width, 80.0);
 +    }
 +    use super::*;
@@ -1436,23 +2250,25 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +    #[test]
 +    fn grid_auto_placement_uses_order_from_borrowed_style() {
 +        let mut tree: TaffyTree<()> = TaffyTree::new();
-+        let first = tree.new_leaf(Style {
-+            order: 1,
-+            size: Size { width: length(20.0), height: length(10.0) },
-+            ..Style::default()
-+        }).unwrap();
-+        let second = tree.new_leaf(Style {
-+            order: 0,
-+            size: Size { width: length(20.0), height: length(10.0) },
-+            ..Style::default()
-+        }).unwrap();
-+        let root = tree.new_with_children(Style {
-+            display: Display::Grid,
-+            size: Size { width: length(40.0), height: length(10.0) },
-+            grid_template_columns: vec![length(20.0), length(20.0)],
-+            ..Style::default()
-+        }, &[first, second]).unwrap();
-+        tree.compute_layout(root, Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent }).unwrap();
++        let first = tree
++            .new_leaf(Style { order: 1, size: Size { width: length(20.0), height: length(10.0) }, ..Style::default() })
++            .unwrap();
++        let second = tree
++            .new_leaf(Style { order: 0, size: Size { width: length(20.0), height: length(10.0) }, ..Style::default() })
++            .unwrap();
++        let root = tree
++            .new_with_children(
++                Style {
++                    display: Display::Grid,
++                    size: Size { width: length(40.0), height: length(10.0) },
++                    grid_template_columns: vec![length(20.0), length(20.0)],
++                    ..Style::default()
++                },
++                &[first, second],
++            )
++            .unwrap();
++        tree.compute_layout(root, Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent })
++            .unwrap();
 +        assert_eq!(tree.layout(second).unwrap().location.x, 0.0);
 +        assert_eq!(tree.layout(first).unwrap().location.x, 20.0);
 +    }
@@ -1460,16 +2276,16 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 diff --git a/src/tree/traits.rs b/src/tree/traits.rs
 --- a/src/tree/traits.rs
 +++ b/src/tree/traits.rs
-@@ -128,7 +128,7 @@
- //!
+@@ -129,7 +129,7 @@
  use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
+ use crate::CheapCloneStr;
  use crate::debug::debug_log;
 -use crate::geometry::{AbsoluteAxis, Line, Size};
 +use crate::geometry::{AbsoluteAxis, Line, Rect, Size};
+ use crate::style::CalcHandle;
  use crate::style::{AvailableSpace, CoreStyle, OofItemStyle};
  #[cfg(feature = "flexbox")]
- use crate::style::{FlexboxContainerStyle, FlexboxItemStyle};
-@@ -344,6 +344,31 @@
+@@ -347,6 +347,31 @@
      /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
      fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
  

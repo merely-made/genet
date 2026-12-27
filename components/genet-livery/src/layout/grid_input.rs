@@ -25,7 +25,7 @@ fn length(value: CssLengthPercentage, em: f32) -> GridLength {
     match lowered(value, em) {
         Lowered::Length(px) => GridLength::Px(px),
         Lowered::Share(share) => GridLength::Percent(share),
-        Lowered::Calc(slot) => GridLength::Calc(CalcSlot(slot as usize)),
+        Lowered::Calc(slot) => GridLength::Calc(CalcSlot(slot.to_bits() as usize)),
     }
 }
 

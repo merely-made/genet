@@ -2,17 +2,19 @@
 //! This mainly consists of evaluating GridAutoTracks
 use super::types::{GridTrack, GridTrackKind, TrackCounts};
 use crate::geometry::AbsoluteAxis;
+use crate::style::CalcHandle;
 use crate::style::{LengthPercentage, RepetitionCount, TrackSizingFunction};
 use crate::style_helpers::TaffyAuto;
-use crate::util::sys::{ceil, floor, Vec};
 use crate::util::MaybeMath;
 use crate::util::ResolveOrZero;
+use crate::util::sys::{Vec, ceil, floor};
 use core::cmp::min;
 
 use super::MAX_GRID_TRACKS;
 use crate::{GenericGridTemplateComponent, GenericRepetition, GridContainerStyle};
 
 /// The auto-repeat fit strategy to use
+#[derive(Copy, Clone)]
 pub(crate) enum AutoRepeatStrategy {
     /// If the grid container has a definite size or max size in the relevant axis:
     ///   - then the number of repetitions is the largest possible positive integer that does not cause the grid to overflow the content
@@ -24,12 +26,17 @@ pub(crate) enum AutoRepeatStrategy {
 }
 
 /// Compute the number of rows and columns in the explicit grid
+///
+/// The tracks of an auto-repeat may only be intrinsically sized if `intrinsic_auto_repeat_track_sizes` is `Some`
+/// (<https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat>). It gives the size of each such track, indexed
+/// by the track's position within the repeat, and is only read if `auto_fit_container_size` is `Some`.
 pub(crate) fn compute_explicit_grid_size_in_axis(
     style: &impl GridContainerStyle,
     auto_fit_container_size: Option<f32>,
     auto_fit_strategy: AutoRepeatStrategy,
-    resolve_calc_value: impl Fn(*const (), f32) -> f32,
+    resolve_calc_value: impl Fn(CalcHandle, f32) -> f32,
     axis: AbsoluteAxis,
+    intrinsic_auto_repeat_track_sizes: Option<&[f32]>,
 ) -> (u16, u16) {
     let template = match axis {
         AbsoluteAxis::Horizontal => style.grid_template_columns(),
@@ -74,16 +81,21 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
     let auto_repetition_count: u16 = template.clone().filter(|track_def| track_def.is_auto_repetition()).count() as u16;
     let all_track_defs_have_fixed_component = template.clone().all(|track_def| match track_def {
         GenericGridTemplateComponent::Single(sizing_function) => sizing_function.has_fixed_component(),
-        GenericGridTemplateComponent::Repeat(repeat) => {
-            repeat.tracks().all(|sizing_function| sizing_function.has_fixed_component())
-        }
+        GenericGridTemplateComponent::Repeat(repeat) => repeat.tracks().all(|sizing_function| {
+            sizing_function.has_fixed_component()
+                || (intrinsic_auto_repeat_track_sizes.is_some()
+                    && matches!(repeat.count(), RepetitionCount::AutoFit | RepetitionCount::AutoFill)
+                    && sizing_function.min.is_intrinsic()
+                    && sizing_function.max.is_intrinsic())
+        }),
     });
 
     let template_is_valid =
         auto_repetition_count == 0 || (auto_repetition_count == 1 && all_track_defs_have_fixed_component);
 
     // If the template is invalid because it contains multiple auto-repetition definitions or it combines an auto-repetition
-    // definition with non-fixed-size track sizing functions, then disregard it entirely and default to zero explicit tracks
+    // definition with non-fixed-size track sizing functions (other than intrinsically sized tracks within the auto-repetition
+    // where those are supported), then disregard it entirely and default to zero explicit tracks
     if !template_is_valid {
         return (0, 0);
     }
@@ -126,7 +138,7 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
             fn track_definite_value(
                 sizing_function: TrackSizingFunction,
                 parent_size: Option<f32>,
-                calc_resolver: impl Fn(*const (), f32) -> f32,
+                calc_resolver: impl Fn(CalcHandle, f32) -> f32,
             ) -> f32 {
                 let max_size = sizing_function.max.definite_value(parent_size, &calc_resolver);
                 let min_size = sizing_function.min.definite_value(parent_size, &calc_resolver);
@@ -157,7 +169,11 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
 
             // Compute the amount of space that a single repetition of the repeated track list takes
             let per_repetition_track_used_space: f32 = repetition_definition_iter
-                .map(|sizing_function| track_definite_value(sizing_function, parent_size, &resolve_calc_value))
+                .enumerate()
+                .map(|(index, sizing_function)| match intrinsic_auto_repeat_track_sizes {
+                    Some(sizes) if !sizing_function.has_fixed_component() => sizes[index],
+                    _ => track_definite_value(sizing_function, parent_size, &resolve_calc_value),
+                })
                 .sum::<f32>();
 
             // We special case the first repetition here because the number of gaps in the first repetition
@@ -205,7 +221,7 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
     let num_repetitions = if remaining_tracks == 0 {
         0
     } else {
-        let max_repetitions = (remaining_tracks + repetition_track_count as u32 - 1) / repetition_track_count as u32;
+        let max_repetitions = remaining_tracks.div_ceil(repetition_track_count as u32);
         num_repetitions.clamp(1, max_repetitions) as u16
     };
 
@@ -391,6 +407,7 @@ mod test {
     use crate::compute::grid::util::*;
     use crate::geometry::AbsoluteAxis;
     use crate::prelude::*;
+    use crate::style::CalcHandle;
     use crate::sys::DefaultCheapStr;
 
     #[test]
@@ -403,6 +420,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -410,11 +428,93 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 2);
         assert_eq!(row_count, 4);
         assert_eq!(auto_col_reps, 0);
         assert_eq!(auto_row_reps, 0);
+    }
+
+    /// Compute the explicit column counts of a 300px wide container, optionally allowing intrinsic auto-repeat
+    fn intrinsic_auto_repeat_col_counts(
+        grid_template_columns: Vec<GridTemplateComponent<DefaultCheapStr>>,
+        intrinsic_auto_repeat_track_sizes: Option<&[f32]>,
+    ) -> (u16, u16) {
+        let grid_style: Style<DefaultCheapStr> = Style {
+            display: Display::Grid,
+            size: Size { width: length(300.0), height: auto() },
+            gap: length(10.0),
+            grid_template_columns,
+            ..Default::default()
+        };
+        compute_explicit_grid_size_in_axis(
+            &grid_style,
+            Some(300.0),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            intrinsic_auto_repeat_track_sizes,
+        )
+    }
+
+    #[test]
+    fn explicit_grid_sizing_intrinsic_auto_repeat() {
+        use RepetitionCount::{AutoFill, AutoFit};
+        // 300px fits five 52px tracks with 10px gaps
+        assert_eq!(intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![auto()])], Some(&[52.0])), (5, 5));
+        assert_eq!(intrinsic_auto_repeat_col_counts(vec![repeat(AutoFit, vec![min_content()])], Some(&[52.0])), (5, 5));
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(
+                vec![repeat(AutoFill, vec![minmax(min_content(), max_content())])],
+                Some(&[52.0])
+            ),
+            (5, 5)
+        );
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![fit_content(length(80.0))])], Some(&[52.0])),
+            (5, 5)
+        );
+    }
+
+    #[test]
+    fn explicit_grid_sizing_intrinsic_auto_repeat_mixed_tracks() {
+        use RepetitionCount::AutoFill;
+        // Fixed tracks keep their own size: 20 + 2 * (30 + 60 + 40) + 5 gaps = 330 overflows, one repetition fewer fits
+        let template = vec![length(20.0), repeat(AutoFill, vec![auto(), length(60.0), max_content()])];
+        assert_eq!(intrinsic_auto_repeat_col_counts(template, Some(&[30.0, 0.0, 40.0])), (1, 4));
+        // A track with a fixed component is sized by that component
+        let template = vec![repeat(AutoFill, vec![minmax(length(52.0), auto())])];
+        assert_eq!(intrinsic_auto_repeat_col_counts(template, Some(&[100.0])), (5, 5));
+    }
+
+    #[test]
+    fn explicit_grid_sizing_intrinsic_auto_repeat_invalid() {
+        use RepetitionCount::AutoFill;
+        // Intrinsic auto-repeat is not enabled
+        assert_eq!(intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![auto()])], None), (0, 0));
+        // Flexible tracks within the repeat
+        assert_eq!(intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![fr(1.0)])], Some(&[52.0])), (0, 0));
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![minmax(auto(), fr(1.0))])], Some(&[52.0])),
+            (0, 0)
+        );
+        // Intrinsic or flexible tracks outside of the repeat
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(vec![repeat(AutoFill, vec![auto()]), auto()], Some(&[52.0])),
+            (0, 0)
+        );
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(vec![fr(1.0), repeat(AutoFill, vec![auto()])], Some(&[52.0])),
+            (0, 0)
+        );
+        assert_eq!(
+            intrinsic_auto_repeat_col_counts(
+                vec![repeat(AutoFill, vec![auto()]), repeat(2, vec![auto()])],
+                Some(&[52.0])
+            ),
+            (0, 0)
+        );
     }
 
     #[test]
@@ -434,6 +534,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -441,6 +542,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -465,6 +567,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -472,6 +575,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -496,6 +600,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -503,6 +608,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -527,6 +633,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -534,6 +641,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 4);
         assert_eq!(row_count, 5);
@@ -558,6 +666,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -565,6 +674,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 4); // 2 repetitions * 2 repeated tracks = 4 tracks in total
         assert_eq!(row_count, 6); // 3 repetitions * 2 repeated tracks = 4 tracks in total
@@ -590,6 +700,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -597,6 +708,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 2); // 2 tracks + 1 gap
         assert_eq!(row_count, 3); // 3 tracks + 2 gaps
@@ -621,6 +733,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -628,6 +741,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 1);
@@ -653,6 +767,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -660,6 +775,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 3); // 3 tracks + 2 gaps
         assert_eq!(row_count, 2); // 2 tracks + 1 gap
@@ -685,6 +801,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -692,6 +809,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            None,
         );
         assert_eq!(col_count, 5); // 40px horizontal padding
         assert_eq!(row_count, 4); // 20px vertical padding
@@ -714,6 +832,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         assert_eq!((repetitions, track_count), (1, 10_000));
         let mut tracks = Vec::new();
@@ -739,6 +858,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         assert_eq!((repetitions, track_count), (0, 10_000));
     }
@@ -754,8 +874,8 @@ mod test {
         #[repr(align(8))]
         struct Handle(#[allow(dead_code)] u64);
         static MIN_100_PERCENT_300PX: Handle = Handle(0);
-        let calc_ptr = &MIN_100_PERCENT_300PX as *const Handle as *const ();
-        let resolve_calc = |ptr: *const (), basis: f32| {
+        let calc_ptr = CalcHandle::from_ptr(&MIN_100_PERCENT_300PX as *const Handle as *const ());
+        let resolve_calc = |ptr: CalcHandle, basis: f32| {
             assert_eq!(ptr, calc_ptr);
             basis.min(300.0)
         };
@@ -777,6 +897,7 @@ mod test {
                 AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
                 resolve_calc,
                 AbsoluteAxis::Horizontal,
+                None,
             );
             assert_eq!((auto_col_reps, col_count), (2, 2), "{count:?}");
 
@@ -787,6 +908,7 @@ mod test {
                 AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
                 resolve_calc,
                 AbsoluteAxis::Horizontal,
+                None,
             );
             assert_eq!((auto_col_reps, col_count), (1, 1), "{count:?}");
         }
@@ -812,6 +934,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            None,
         );
         assert_eq!(result, (0, 10_000));
     }

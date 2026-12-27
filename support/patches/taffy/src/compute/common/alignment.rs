@@ -25,10 +25,10 @@ pub(crate) fn child_first_baseline(first_baseline: Option<f32>, height: f32, ove
 /// and return the bare keyword.
 #[inline]
 pub(crate) fn resolve_self_alignment_safety(alignment: AlignItems, overflows: bool) -> AlignItemsKeyword {
-    if matches!(alignment.safety, AlignmentSafety::Safe) && overflows {
-        AlignItemsKeyword::Start
-    } else {
-        alignment.keyword
+    match alignment.safety {
+        AlignmentSafety::Safe if overflows => AlignItemsKeyword::Start,
+        AlignmentSafety::SafeTowardsEnd if overflows => AlignItemsKeyword::End,
+        _ => alignment.keyword,
     }
 }
 
@@ -54,15 +54,17 @@ pub(crate) fn apply_alignment_fallback(
         AlignContentKeyword::Normal => AlignContentKeyword::Stretch,
         keyword => keyword,
     };
-    let mut is_safe = matches!(alignment_mode.safety, AlignmentSafety::Safe);
+    let mut is_safe = alignment_mode.is_safe();
 
     // 1. If there is only a single item being aligned or the items overflow the container, the
-    //    distributed alignment keywords (`stretch`, `space-*`) fall back to a positional keyword
-    //    and gain implicit `safe` semantics so step 2 can flip them to `Start` on overflow.
+    //    distributed alignment keywords (`stretch`, `space-*`) fall back to a positional keyword.
+    //    The `space-*` fallbacks gain implicit `safe` semantics so step 2 can flip them to `Start`
+    //    on overflow, whereas `stretch` falls back to plain `flex-start`.
     //    https://www.w3.org/TR/css-align-3/#distribution-values
     if num_items <= 1 || free_space <= 0.0 {
         (keyword, is_safe) = match keyword {
-            AlignContentKeyword::Stretch | AlignContentKeyword::SpaceBetween => (AlignContentKeyword::FlexStart, true),
+            AlignContentKeyword::Stretch => (AlignContentKeyword::FlexStart, is_safe),
+            AlignContentKeyword::SpaceBetween => (AlignContentKeyword::FlexStart, true),
             AlignContentKeyword::SpaceAround | AlignContentKeyword::SpaceEvenly => (AlignContentKeyword::Center, true),
             other => (other, is_safe),
         };
@@ -71,7 +73,10 @@ pub(crate) fn apply_alignment_fallback(
     // 2. Safe alignment falls back to `Start` whenever the alignment subject would overflow the
     //    alignment container.
     if free_space <= 0.0 && is_safe {
-        keyword = AlignContentKeyword::Start;
+        keyword = match alignment_mode.safety {
+            AlignmentSafety::SafeTowardsEnd => AlignContentKeyword::End,
+            _ => AlignContentKeyword::Start,
+        };
     }
 
     keyword

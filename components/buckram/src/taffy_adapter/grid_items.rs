@@ -235,9 +235,8 @@ impl ItemMeasure for Items<'_, '_> {
     }
 
     fn calc(&self, slot: crate::grid::CalcSlot, basis: f32) -> f32 {
-        self.run
-            .tree
-            .calc_resolver
-            .map_or(0.0, |resolve| resolve(slot.0 as *const (), basis))
+        self.run.tree.calc_resolver.map_or(0.0, |resolve| {
+            resolve(CalcHandle::from_bits(slot.0 as u64), basis)
+        })
     }
 }

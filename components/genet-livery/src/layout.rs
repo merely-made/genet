@@ -37,7 +37,7 @@ use taffy::{
     geometry::{Point, Rect, Size},
     prelude::{Dimension, LengthPercentage, LengthPercentageAuto},
     style::{
-        BoxSizing, Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis,
+        BoxSizing, CalcHandle, Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis,
         FlexDirection, Overflow, Position, Style,
     },
 };

@@ -226,7 +226,7 @@ impl LayoutPartialTree for AlgorithmRun<'_> {
         node.has_used_edges = true;
     }
 
-    fn resolve_calc_value(&self, value: *const (), basis: f32) -> f32 {
+    fn resolve_calc_value(&self, value: CalcHandle, basis: f32) -> f32 {
         self.tree
             .calc_resolver
             .map_or(0.0, |resolver| resolver(value, basis))
@@ -262,8 +262,8 @@ impl LayoutContainingBlock for AlgorithmRun<'_> {
 }
 
 impl CacheTree for AlgorithmRun<'_> {
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        let node = &mut self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()];
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+        let node = &self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()];
         if input.run_mode == RunMode::PerformLayout && node.layout_is_stale {
             return None;
         }

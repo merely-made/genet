@@ -31,12 +31,12 @@ impl NodeCache {
         }
     }
 
-    pub(super) fn get(&mut self, input: &LayoutInput) -> Option<LayoutOutput> {
+    pub(super) fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
         if input.run_mode != RunMode::ComputeSize {
             return self.layout.get(input);
         }
         let mode = Mode::from(input);
-        let (_, sizes) = self.sizes.iter_mut().find(|(stored, _)| *stored == mode)?;
+        let (_, sizes) = self.sizes.iter().find(|(stored, _)| *stored == mode)?;
         sizes.get(input)
     }
 

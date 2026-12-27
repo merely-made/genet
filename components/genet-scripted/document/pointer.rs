@@ -106,9 +106,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let is_refused = outcome.menu == ContextMenu::Refused;
         match input.action {
             PointerAction::Press(PointerButton::Primary) => {
-                if let Some(spot) = outcome.target.filter(|_| {
-                    !outcome.is_refused && input.kind != PointerKind::Touch
-                }) {
+                if let Some(spot) = outcome
+                    .target
+                    .filter(|_| !outcome.is_refused && input.kind != PointerKind::Touch)
+                {
                     self.begin_selection(spot);
                 }
             },
@@ -116,8 +117,16 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 if let (Some(cssom), Some(spot)) = (selecting, outcome.target) {
                     cssom.finish_text_selection(spot.place.0 as f32, spot.place.1 as f32);
                 }
-                answer.click = match outcome.click.and_then(|click| click.link) {
-                    Some(link) => self.follow_link(link),
+                answer.click = match outcome
+                    .click
+                    .and_then(|click| Some((click.href?, click.link)))
+                {
+                    Some((href, resolved)) => {
+                        let current = self.current_document_address();
+                        let at_host = crate::resolve_href(&current, &href);
+                        let link = resolved.filter(|url| *url != at_host).unwrap_or(href);
+                        self.follow_link(link)
+                    },
                     None if answer.is_handled => ScriptedClick::Handled,
                     None => ScriptedClick::Miss,
                 };

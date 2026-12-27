@@ -16,6 +16,7 @@
   var dragSlots = Core.sharedMap('forms.drag'), itemSlots = Core.sharedMap('forms.items');
   var selectionSlots = Core.sharedMap('forms.selection'), flags = Core.sharedMap('forms.flags');
   var positions = Core.sharedMap('forms.clickPositions'), clicking = Core.sharedMap('forms.clicking');
+  var selectedCoordinates = Core.sharedMap('forms.selectedCoordinates');
   function list() { var q = Core.record(); q.length = 0; return q; }
   function add(q, x) { q[q.length++] = x; }
   function remove(q, i) { for (var j = i; j + 1 < q.length; j++) q[j] = q[j + 1]; if (i < q.length) delete q[--q.length]; }
@@ -194,7 +195,13 @@
   }
   function FormData(form, submitter) {
     if (!new.target) throw new TE('FormData requires new'); Core.set(fdSlots, this, list());
-    if (form !== undefined) { submitter = submitter == null ? null : submitter; validateSubmitter(form, submitter); var result = construction(form, submitter, 'UTF-8', 0, 0); Core.set(fdSlots, this, copyList(Core.get(fdSlots, result))); }
+    if (form !== undefined) {
+      submitter = submitter == null ? null : submitter;
+      var ref = validateSubmitter(form, submitter);
+      var point = ref && Core.get(selectedCoordinates, ref);
+      var result = construction(form, submitter, 'UTF-8', point ? point[0] : 0, point ? point[1] : 0);
+      Core.set(fdSlots, this, copyList(Core.get(fdSlots, result)));
+    }
   }
   var fdPrototype = FormData.prototype;
   function converted(value, filename, hasFilename) {
@@ -242,7 +249,13 @@
     nativePlan(DOM.ref(form, 'form'), submitter === null ? null : DOM.elementRef(submitter), fd, encoding);
   }
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
-  DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
+  DOM.formPrototype.requestSubmit = function (submitter) {
+    DOM.ref(this, 'form');
+    submitter = submitter == null ? null : submitter;
+    var ref = validateSubmitter(this, submitter);
+    var point = ref && Core.get(selectedCoordinates, ref);
+    submit(this, submitter, false, point ? point[0] : 0, point ? point[1] : 0);
+  };
   var reset = DOM.formPrototype.reset;
   var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;
   Core.define(DOM.inputPrototype, 'indeterminate', {
@@ -274,6 +287,7 @@
       if (form && op === 'r') Core.call(reset, form, []);
       if (!form || op === 'r') { complete('b', target, event, trusted, origin); return; }
       var p = Core.get(positions, event) || pressedAt(target, event);
+      Core.set(selectedCoordinates, DOM.elementRef(target), p);
       submit(form, target, false, p[0], p[1]);
     } else if (op === 'o') {
       DOM.layers.drainDetails(DOM.nodeRef(target));
@@ -283,7 +297,7 @@
     var record = events.find(event);
     var places = record.MouseEvent ? events.placesOf(target, record.clientX, record.clientY) : null;
     if (!places) return [0, 0];
-    return [max(0, floor(places[0])), max(0, floor(places[1]))];
+    return [floor(places[4]), floor(places[5])];
   }
   function click(target, trusted, source, cause, place) {
     DOM.elementRef(target);

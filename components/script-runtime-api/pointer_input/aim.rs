@@ -73,10 +73,12 @@ impl<E: ScriptEngine> Runtime<E> {
         let hit = geometry?.element_at(place.0 as f32, place.1 as f32);
         let host = host.borrow();
         let dom = &host.dom;
-        hit.map(NodeId::from_raw).or_else(|| {
-            dom.dom_children(dom.document())
-                .find(|&node| dom.kind(node) == NodeKind::Element)
-        })
+        hit.map(NodeId::from_raw)
+            .filter(|&node| dom.is_connected(node))
+            .or_else(|| {
+                dom.dom_children(dom.document())
+                    .find(|&node| dom.kind(node) == NodeKind::Element)
+            })
     }
 
     /// The document that the frame element `node` shows at `place`.
@@ -157,7 +159,12 @@ impl<E: ScriptEngine> Runtime<E> {
     fn first_held(&self, realm: RealmId, key: u64) -> Option<NodeId> {
         let host = self.host_in_realm(realm).ok()?;
         let host = host.borrow();
-        host.dom.held_path(key)?.nodes.first().copied()
+        host.dom
+            .held_path(key)?
+            .nodes
+            .first()
+            .copied()
+            .filter(|&node| host.dom.is_connected(node))
     }
 
     /// `spot`, or the nearest element of the path under `key` that still stands when a listener

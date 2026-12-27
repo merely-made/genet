@@ -87,6 +87,15 @@ impl<E: ScriptEngine> Runtime<E> {
         if was_drag && answer.link.take().is_some() {
             self.take_link_asker();
         }
+        let link = answer.link.as_deref().and_then(|href| {
+            let base = self.host.borrow().document_base_url();
+            let base = base.as_deref().and_then(|base| url::Url::parse(base).ok());
+            url::Url::options()
+                .base_url(base.as_ref())
+                .parse(href)
+                .ok()
+                .map(String::from)
+        });
         if is_primary && count == 2 && !self.pointer(id).is_quiet {
             self.send(id, EventClass::Mouse, "dblclick", spot, None, cause)?;
         }
@@ -94,7 +103,8 @@ impl<E: ScriptEngine> Runtime<E> {
             target: spot.node.raw(),
             button,
             is_cancelled: answer.is_cancelled,
-            link: answer.link,
+            link,
+            href: answer.link,
         })
     }
 

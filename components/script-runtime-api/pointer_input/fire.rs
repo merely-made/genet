@@ -127,6 +127,7 @@ impl<E: ScriptEngine> Runtime<E> {
         if !self.holds_node(spot.realm, spot.node) || !self.is_heard(spot.realm, kind) {
             return Ok(Answer::default());
         }
+        let related = related.filter(|&node| self.holds_node(spot.realm, node));
         let mut text = values(&self.pointer(id), class, spot.place, cause);
         if matches!(kind, "pointermove" | "pointerrawupdate") {
             self.write_steps(id, spot, cause, &mut text);
@@ -137,7 +138,15 @@ impl<E: ScriptEngine> Runtime<E> {
         } else {
             ""
         };
-        self.fire(spot.realm, Some(spot.node), class, kind, related, &text, source)
+        self.fire(
+            spot.realm,
+            Some(spot.node),
+            class,
+            kind,
+            related,
+            &text,
+            source,
+        )
     }
 
     /// Sends a `mouseup` to the window, for a press that ends outside of every element.
@@ -159,7 +168,8 @@ impl<E: ScriptEngine> Runtime<E> {
         values: &str,
         source: &str,
     ) -> Result<Answer, E::Error> {
-        let raw = |node: Option<NodeId>| node.map_or_else(String::new, |node| node.raw().to_string());
+        let raw =
+            |node: Option<NodeId>| node.map_or_else(String::new, |node| node.raw().to_string());
         let args = [
             &raw(node),
             class.name(),
@@ -239,7 +249,10 @@ impl<E: ScriptEngine> Runtime<E> {
             &[Stream::Pointer]
         };
         self.cross(streams, id, &aim, cause.button)?;
-        let Some(&spot) = aim.last() else {
+        let Some(&spot) = aim
+            .last()
+            .filter(|spot| self.holds_node(spot.realm, spot.node))
+        else {
             return Ok(Sent {
                 aim,
                 is_cancelled: false,

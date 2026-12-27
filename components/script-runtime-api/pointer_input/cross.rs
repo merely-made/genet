@@ -95,7 +95,7 @@ impl<E: ScriptEngine> Runtime<E> {
         for (depth, &spot) in aim.iter().enumerate() {
             for way in ways.iter().filter(|way| way.shared <= depth + 1) {
                 let standing = match way.stream {
-                    Stream::Pointer => Some(spot),
+                    Stream::Pointer => self.holds_node(spot.realm, spot.node).then_some(spot),
                     Stream::Mouse => self.standing(Stream::Pointer.key(id), spot),
                 };
                 let Some(spot) = standing else {
@@ -149,12 +149,21 @@ impl<E: ScriptEngine> Runtime<E> {
             return Ok(());
         };
         let path = path_from(&host.borrow().dom, spot.node);
-        host.borrow_mut().dom.hold_path(stream.key(id), path.clone());
+        host.borrow_mut()
+            .dom
+            .hold_path(stream.key(id), path.clone());
         let names = stream.names();
         let cause = Cause::boundary(button);
         self.send(id, names.class, names.over, spot, None, cause)?;
         for &node in path.iter().rev() {
-            self.send(id, names.class, names.enter, Spot { node, ..spot }, None, cause)?;
+            self.send(
+                id,
+                names.class,
+                names.enter,
+                Spot { node, ..spot },
+                None,
+                cause,
+            )?;
         }
         Ok(())
     }

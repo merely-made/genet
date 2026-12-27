@@ -234,7 +234,8 @@ impl ScriptedDom {
         {
             return Err(FormEntryError::InvalidSubmitter);
         }
-        self.form_submission_entries_for_captured_submitter(form, submitter, encoding_name, image_position)
+        let position = (i64::from(image_position.0), i64::from(image_position.1));
+        self.form_submission_entries_for_captured_submitter(form, submitter, encoding_name, position)
     }
 
     pub fn form_submission_entries_for_captured_submitter(
@@ -242,7 +243,7 @@ impl ScriptedDom {
         form: NodeId,
         submitter: Option<NodeId>,
         encoding_name: &str,
-        image_position: (u32, u32),
+        image_position: (i64, i64),
     ) -> Result<Vec<FormEntry>, FormEntryError> {
         if !self.is_live(form) || self.html_name(form) != Some("form") {
             return Err(FormEntryError::InvalidForm);

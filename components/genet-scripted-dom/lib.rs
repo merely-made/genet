@@ -907,6 +907,7 @@ impl ScriptedDom {
         let existing = std::mem::take(&mut self.node_mut(node).children);
         let removed = existing.clone();
         for child in existing {
+            self.cut_held_paths(child);
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -1223,6 +1224,7 @@ impl ScriptedDom {
         let existing = std::mem::take(&mut self.node_mut(node).children);
         let removed = existing.clone();
         for child in existing {
+            self.cut_held_paths(child);
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -1504,6 +1506,9 @@ impl ScriptedDom {
             kept
         });
         let pruned = before - self.nodes.len();
+        if pruned != 0 {
+            self.retain_held_nodes(|id| marked.contains(&id.raw()));
+        }
         self.prune_shadow_tables();
         self.prune_template_tables();
         let nodes = &self.nodes;

@@ -59,6 +59,8 @@ pub struct PointerClick {
     /// Where the link leads that the click activated in the top document. Links in frames are
     /// followed by the runtime.
     pub link: Option<String>,
+    /// The attribute as written, for hosts which resolve a navigation themselves.
+    pub href: Option<String>,
 }
 
 pub(crate) fn install<E: ScriptEngine>(

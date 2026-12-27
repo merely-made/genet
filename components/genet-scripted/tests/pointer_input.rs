@@ -36,6 +36,10 @@ impl<E: ScriptEngine> Page<E> {
             ScriptedDocumentOptions::default(),
         )
         .expect("load the page");
+        document.set_pointer_settings(genet_scripted::PointerSettings {
+            menu_after_release: false,
+            ..Default::default()
+        });
         document.frame(800, 600);
         let mut page = Self {
             document,

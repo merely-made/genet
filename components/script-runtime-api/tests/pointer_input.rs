@@ -19,6 +19,17 @@ impl Boxes {
     fn of(&self, node: NodeId) -> Option<[f32; 4]> {
         let host = self.0.upgrade()?;
         let host = host.borrow();
+        if host
+            .dom
+            .element_name(node)
+            .is_some_and(|name| &*name.local == "dialog")
+            && host
+                .dom
+                .attribute(node, &Namespace::default(), &LocalName::from("open"))
+                .is_none()
+        {
+            return None;
+        }
         let name = LocalName::from("data-box");
         let text = host.dom.attribute(node, &Namespace::default(), &name)?;
         let numbers = text.split(' ').map(|number| number.parse().ok());
@@ -186,6 +197,10 @@ fn labels_and_image_buttons_pass_the_place_on<E: ScriptEngine>() {
         page.click(105.0, 27.0),
         ["focus image", "click image 105 27 1 mouse", "i.x,5 i.y,7"]
     );
+    assert_eq!(
+        page.run("log(Array.from(new FormData(at('form'), at('image')), String).join(' '))"),
+        ["i.x,5 i.y,7"]
+    );
 }
 
 fn the_menu_waits_for_the_system<E: ScriptEngine>() {
@@ -248,11 +263,17 @@ fn links_are_left_to_the_host<E: ScriptEngine>() {
     };
     let outcome = page.0.pointer_input(&dragged).expect("input");
     assert_eq!(outcome.click.expect("a click").link, None);
-    page.run("document.onclick = function() { return false; }");
+    page.0
+        .eval("document.onclick = function() { return false; }")
+        .expect("cancel the next click");
     page.mouse(PRESS, 5.0, 5.0);
     let click = page.mouse(RELEASE, 5.0, 5.0).click.expect("a click");
     assert_eq!((click.link, click.is_cancelled), (None, true));
     assert_eq!(page.run(""), ["click a"; 3]);
+    page.run("document.onclick = null; document.head.innerHTML = '<base href=/new/>'");
+    page.mouse(PRESS, 5.0, 5.0);
+    let click = page.mouse(RELEASE, 5.0, 5.0).click.expect("a click");
+    assert_eq!(click.link.as_deref(), Some("https://page.test/new/there"));
 }
 
 const POINTER_EVENTS: &str = "pointerover pointerenter pointerdown gotpointercapture pointermove
@@ -351,6 +372,29 @@ fn only_an_active_pointer_can_be_captured<E: ScriptEngine>() {
     );
 }
 
+fn a_held_press_does_not_follow_a_removed_target<E: ScriptEngine>() {
+    for replace in [
+        "at('outer').textContent = 'changed'",
+        "at('outer').innerHTML = '<span>changed</span>'",
+        "at('frame').contentDocument.body.append(at('inside'))",
+    ] {
+        let mut page = Page::<E>::open(
+            "<div id=outer data-box='0 0 80 80'><div id=inside data-box='0 0 40 40'></div></div>
+             <iframe id=frame></iframe>",
+        );
+        page.run("hear('pointerdown pointerup click')");
+        page.mouse(PRESS, 10.0, 10.0);
+        assert_eq!(page.run(replace), ["pointerdown inside"]);
+        page.0.collect_garbage();
+        page.mouse(RELEASE, 10.0, 10.0);
+        assert_eq!(page.run(""), ["pointerup outer"], "{replace}");
+        assert_eq!(
+            page.click(10.0, 10.0),
+            ["pointerdown outer", "pointerup outer", "click outer"]
+        );
+    }
+}
+
 fn presses_close_open_layers<E: ScriptEngine>() {
     let mut page = Page::<E>::open(
         "<p id=p data-box='0 0 300 300'></p><div id=popover popover data-box='0 0 50 50'></div>
@@ -400,4 +444,5 @@ on_both_engines!(
     the_system_takes_a_pointer_away,
     only_an_active_pointer_can_be_captured,
     presses_close_open_layers,
+    a_held_press_does_not_follow_a_removed_target,
 );

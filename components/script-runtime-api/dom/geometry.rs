@@ -248,7 +248,8 @@ impl<E: ScriptEngine> NativeFn<E> for PlacesOfPoint {
             return cx.make_string("");
         };
         let ([x, y], [layer_x, layer_y]) = (places.in_padding_box, places.in_layer);
-        cx.make_string(&format!("[{x},{y},{layer_x},{layer_y}]"))
+        let [image_x, image_y] = places.in_content_box;
+        cx.make_string(&format!("[{x},{y},{layer_x},{layer_y},{image_x},{image_y}]"))
     }
 }
 

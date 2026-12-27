@@ -1,0 +1,181 @@
+use std::cmp::Reverse;
+use std::fmt;
+
+use super::{Declaration, DeclarationBlock};
+use crate::custom::CustomDeclaration;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Origin {
+    UserAgent,
+    User,
+    AuthorPresentationalHint,
+    Author,
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::UserAgent => "user-agent",
+            Self::User => "user",
+            Self::AuthorPresentationalHint => "author-presentational-hint",
+            Self::Author => "author",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum CascadeLayer {
+    Layer(u32),
+    Unlayered,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct Specificity(pub u32);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct CascadeLevel {
+    pub origin: Origin,
+    pub tree_depth: Reverse<u32>,
+    pub is_attached: bool,
+    pub layer: CascadeLayer,
+}
+
+impl CascadeLevel {
+    pub const fn of(origin: Origin) -> Self {
+        Self {
+            origin,
+            tree_depth: Reverse(0),
+            is_attached: false,
+            layer: CascadeLayer::Unlayered,
+        }
+    }
+
+    pub const fn attached(tree_depth: u32) -> Self {
+        Self {
+            origin: Origin::Author,
+            tree_depth: Reverse(tree_depth),
+            is_attached: true,
+            layer: CascadeLayer::Unlayered,
+        }
+    }
+
+    pub(super) const fn lowest(origin: Origin) -> Self {
+        Self {
+            origin,
+            tree_depth: Reverse(u32::MAX),
+            is_attached: false,
+            layer: CascadeLayer::Layer(0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MatchedRule<'a> {
+    pub block: &'a DeclarationBlock,
+    pub level: CascadeLevel,
+    pub specificity: Specificity,
+    pub order: u64,
+    pub source_url: Option<&'a str>,
+}
+
+impl<'a> From<&'a DeclarationBlock> for MatchedRule<'a> {
+    fn from(block: &'a DeclarationBlock) -> Self {
+        Self {
+            block,
+            level: CascadeLevel::of(Origin::Author),
+            specificity: Specificity(0),
+            order: 0,
+            source_url: None,
+        }
+    }
+}
+
+type ImportantRank = (
+    Reverse<Origin>,
+    u32,
+    bool,
+    Reverse<CascadeLayer>,
+    Specificity,
+    u64,
+);
+
+impl MatchedRule<'_> {
+    fn rank(&self) -> (CascadeLevel, Specificity, u64) {
+        (self.level, self.specificity, self.order)
+    }
+
+    fn important_rank(&self) -> ImportantRank {
+        let CascadeLevel {
+            origin,
+            tree_depth: Reverse(tree_depth),
+            is_attached,
+            layer,
+        } = self.level;
+        (
+            Reverse(origin),
+            tree_depth,
+            is_attached,
+            Reverse(layer),
+            self.specificity,
+            self.order,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Step {
+    pub(crate) rule: usize,
+    pub(crate) is_important: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Cascade<'a> {
+    pub(super) rules: Vec<MatchedRule<'a>>,
+    important: Vec<usize>,
+}
+
+impl<'a> Cascade<'a> {
+    pub fn new(mut rules: Vec<MatchedRule<'a>>) -> Self {
+        rules.sort_unstable_by_key(|rule| Reverse(rule.rank()));
+        let mut important = (0..rules.len())
+            .filter(|rule| rules[*rule].block.has_important())
+            .collect::<Vec<_>>();
+        important.sort_unstable_by_key(|rule| Reverse(rules[*rule].important_rank()));
+        Self { rules, important }
+    }
+
+    pub fn rules(&self) -> &[MatchedRule<'a>] {
+        &self.rules
+    }
+
+    fn steps(&self) -> impl Iterator<Item = (Step, &'a DeclarationBlock)> + '_ {
+        let important = self.important.iter().map(|rule| (*rule, true));
+        let normal = (0..self.rules.len()).map(|rule| (rule, false));
+        important.chain(normal).map(|(rule, is_important)| {
+            let step = Step { rule, is_important };
+            (step, self.rules[rule].block)
+        })
+    }
+
+    pub(super) fn declarations(
+        &self,
+    ) -> impl Iterator<Item = (Step, usize, &'a Declaration)> + '_ {
+        self.steps().flat_map(|(step, block)| {
+            let declarations = block.declarations.iter().enumerate().rev();
+            declarations
+                .filter(move |(_, declaration)| declaration.important == step.is_important)
+                .map(move |(position, declaration)| (step, position, declaration))
+        })
+    }
+
+    pub(crate) fn custom_declarations(
+        &self,
+    ) -> impl Iterator<Item = (Step, &'a CustomDeclaration)> + '_ {
+        self.steps().flat_map(|(step, block)| {
+            let declarations = block.custom.iter().rev();
+            declarations
+                .filter(move |declaration| declaration.important == step.is_important)
+                .map(move |declaration| (step, declaration))
+        })
+    }
+}

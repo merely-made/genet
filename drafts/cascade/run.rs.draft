@@ -1,0 +1,175 @@
+use super::order::{Cascade, Step};
+use super::pending::resolve_pending;
+use super::rollback::Cuts;
+use super::{ColorComputeContext, Declaration, DeclaredValue};
+use crate::css_wide::CssWideKeyword;
+use crate::custom::{CustomProperties, resolve_custom_properties};
+use crate::values::{BackgroundImage, ComputedColor, Overflow, SystemColor, UsedColorContext};
+use crate::{ComputedValues, PropertyId, PropertySet, PropertyValue};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CascadeParent<'a> {
+    pub computed: Option<&'a ComputedValues>,
+    pub custom: Option<&'a CustomProperties>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Cascaded {
+    pub computed: ComputedValues,
+    pub custom: CustomProperties,
+    pub inherited: PropertySet,
+}
+
+impl Cascade<'_> {
+    pub fn run(
+        &self,
+        parent: CascadeParent<'_>,
+        color_context: ColorComputeContext,
+        resolve_image_url: impl Fn(&str, Option<&str>) -> String,
+    ) -> Cascaded {
+        let custom = resolve_custom_properties(parent.custom, self);
+        let mut style = Style {
+            cascade: self,
+            computed: parent.computed.map(ComputedValues::for_child).unwrap_or_default(),
+            inherited: parent.computed.map(|_| PropertySet::inherited()).unwrap_or_default(),
+            settled: PropertySet::default(),
+            cuts: Cuts::default(),
+            parent: parent.computed,
+            custom: &custom,
+            resolve_image_url,
+        };
+        if self.rules.iter().any(|rule| rule.block.sets_axes()) {
+            for (step, _, declaration) in self.declarations() {
+                if is_axis(declaration.property) {
+                    style.offer(step, declaration);
+                }
+            }
+            style.unset_what_rolled_back();
+        }
+        for (step, _, declaration) in self.declarations() {
+            style.offer(step, declaration);
+        }
+        style.unset_what_rolled_back();
+        let Style {
+            mut computed,
+            inherited,
+            ..
+        } = style;
+        compute_colors(&mut computed, parent.computed, color_context);
+        [computed.overflow_x, computed.overflow_y] =
+            Overflow::computed_pair([computed.overflow_x, computed.overflow_y]);
+        computed.compute_alignment(parent.computed);
+        Cascaded {
+            computed,
+            custom,
+            inherited,
+        }
+    }
+}
+
+pub(super) fn is_axis(property: PropertyId) -> bool {
+    matches!(property, PropertyId::WritingMode | PropertyId::Direction)
+}
+
+struct Style<'a, F> {
+    cascade: &'a Cascade<'a>,
+    computed: ComputedValues,
+    inherited: PropertySet,
+    settled: PropertySet,
+    cuts: Cuts,
+    parent: Option<&'a ComputedValues>,
+    custom: &'a CustomProperties,
+    resolve_image_url: F,
+}
+
+impl<F: Fn(&str, Option<&str>) -> String> Style<'_, F> {
+    fn offer(&mut self, step: Step, declaration: &Declaration) {
+        let (writing_mode, direction) = (self.computed.writing_mode, self.computed.direction);
+        let property = declaration.property.to_physical(writing_mode, direction);
+        if self.settled.contains(property) || !self.cuts.admit(self.cascade, property, step) {
+            return;
+        }
+        let resolved;
+        let value = match &declaration.value {
+            DeclaredValue::Pending(pending) => {
+                resolved = resolve_pending(pending, declaration.property, self.custom);
+                &resolved
+            },
+            value => value,
+        };
+        match value {
+            DeclaredValue::Value(value) => {
+                let source = self.cascade.rules[step.rule].source_url;
+                let value = self.with_image_urls(value.clone(), source);
+                self.inherited.remove(property);
+                self.computed
+                    .set(property, value)
+                    .unwrap_or_else(|_| panic!("generated value type mismatch for {property:?}"));
+            },
+            DeclaredValue::Wide(CssWideKeyword::RollBack(back)) => {
+                if self.cuts.extend(self.cascade, property, step, *back) {
+                    return;
+                }
+                self.take(property, CssWideKeyword::Unset);
+            },
+            DeclaredValue::Wide(keyword) => self.take(property, *keyword),
+            DeclaredValue::Pending(_) => unreachable!("pending values resolve above"),
+        }
+        self.cuts.rolling.remove(property);
+        self.settled.insert(property);
+    }
+
+    fn take(&mut self, property: PropertyId, keyword: CssWideKeyword) {
+        let inherits = match keyword {
+            CssWideKeyword::Initial => false,
+            CssWideKeyword::Inherit => true,
+            CssWideKeyword::Unset | CssWideKeyword::RollBack(_) => property.metadata().inherited,
+        };
+        match self.parent.filter(|_| inherits) {
+            Some(parent) => {
+                self.inherited.insert(property);
+                self.computed.copy_property_from(property, parent);
+            },
+            None => {
+                self.inherited.remove(property);
+                self.computed.copy_property_from(property, ComputedValues::initial());
+            },
+        }
+    }
+
+    fn unset_what_rolled_back(&mut self) {
+        for property in std::mem::take(&mut self.cuts.rolling).iter() {
+            self.take(property, CssWideKeyword::Unset);
+            self.settled.insert(property);
+        }
+    }
+
+    fn with_image_urls(&self, mut value: PropertyValue, source: Option<&str>) -> PropertyValue {
+        match &mut value {
+            PropertyValue::BackgroundImage(BackgroundImage::Url(url)) => {
+                *url = (self.resolve_image_url)(url, source).into_boxed_str();
+            },
+            PropertyValue::Content(content) => {
+                content.map_image_urls(|url| (self.resolve_image_url)(url, source));
+            },
+            _ => {},
+        }
+        value
+    }
+}
+
+fn compute_colors(
+    computed: &mut ComputedValues,
+    parent: Option<&ComputedValues>,
+    context: ColorComputeContext,
+) {
+    let scheme = computed
+        .color_scheme
+        .used_scheme(context.preferred_scheme, context.normal_scheme);
+    let used = |foreground| UsedColorContext::with_palette(foreground, context.palette, scheme);
+    let initial = context.palette.get(scheme, SystemColor::CanvasText);
+    let inherited = parent.map_or(initial, |parent| parent.color.resolve_used(used(initial)));
+    let used = used(inherited);
+    computed.color = ComputedColor::Absolute(computed.color.resolve_used(used));
+    computed.resolve_system_colors_in_place(used);
+}

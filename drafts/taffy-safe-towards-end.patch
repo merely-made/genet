@@ -1,0 +1,199 @@
+diff --git a/support/patches/taffy/src/compute/common/alignment.rs b/support/patches/taffy/src/compute/common/alignment.rs
+index 02028d415b0..0402f32bc7f 100644
+--- a/support/patches/taffy/src/compute/common/alignment.rs
++++ b/support/patches/taffy/src/compute/common/alignment.rs
+@@ -25,10 +25,10 @@ pub(crate) fn child_first_baseline(first_baseline: Option<f32>, height: f32, ove
+ /// and return the bare keyword.
+ #[inline]
+ pub(crate) fn resolve_self_alignment_safety(alignment: AlignItems, overflows: bool) -> AlignItemsKeyword {
+-    if matches!(alignment.safety, AlignmentSafety::Safe) && overflows {
+-        AlignItemsKeyword::Start
+-    } else {
+-        alignment.keyword
++    match alignment.safety {
++        AlignmentSafety::Safe if overflows => AlignItemsKeyword::Start,
++        AlignmentSafety::SafeTowardsEnd if overflows => AlignItemsKeyword::End,
++        _ => alignment.keyword,
+     }
+ }
+ 
+@@ -54,7 +54,7 @@ pub(crate) fn apply_alignment_fallback(
+         AlignContentKeyword::Normal => AlignContentKeyword::Stretch,
+         keyword => keyword,
+     };
+-    let mut is_safe = matches!(alignment_mode.safety, AlignmentSafety::Safe);
++    let mut is_safe = alignment_mode.is_safe();
+ 
+     // 1. If there is only a single item being aligned or the items overflow the container, the
+     //    distributed alignment keywords (`stretch`, `space-*`) fall back to a positional keyword
+@@ -71,7 +71,10 @@ pub(crate) fn apply_alignment_fallback(
+     // 2. Safe alignment falls back to `Start` whenever the alignment subject would overflow the
+     //    alignment container.
+     if free_space <= 0.0 && is_safe {
+-        keyword = AlignContentKeyword::Start;
++        keyword = match alignment_mode.safety {
++            AlignmentSafety::SafeTowardsEnd => AlignContentKeyword::End,
++            _ => AlignContentKeyword::Start,
++        };
+     }
+ 
+     keyword
+diff --git a/support/patches/taffy/src/compute/flexbox.rs b/support/patches/taffy/src/compute/flexbox.rs
+index a215381289b..723ea00d47c 100644
+--- a/support/patches/taffy/src/compute/flexbox.rs
++++ b/support/patches/taffy/src/compute/flexbox.rs
+@@ -4,8 +4,8 @@ use crate::compute::common::alignment::{
+ };
+ use crate::geometry::{Line, Point, Rect, Size};
+ use crate::style::{
+-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
+-    JustifyContent, LengthPercentageAuto, Overflow, Position,
++    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace,
++    Contain, JustifyContent, LengthPercentageAuto, Overflow, Position,
+ };
+ use crate::style::{CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
+ use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
+@@ -646,7 +646,7 @@ fn compute_empty_container_layout(
+ #[inline(always)]
+ fn resolve_normal_alignment(alignment: AlignItems) -> AlignItems {
+     match alignment.keyword {
+-        AlignItemsKeyword::Normal => AlignItems::STRETCH,
++        AlignItemsKeyword::Normal => AlignItems { keyword: AlignItemsKeyword::Stretch, ..alignment },
+         _ => alignment,
+     }
+ }
+@@ -686,7 +686,9 @@ fn compute_constants(
+     // `flex-start`, so a `normal` justify-content is resolved straight to `flex-start`.
+     // <https://www.w3.org/TR/css-align-3/#distribution-flex>
+     let align_content = match style.align_content() {
+-        AlignContent { keyword: AlignContentKeyword::Normal, .. } => AlignContent::STRETCH,
++        AlignContent { keyword: AlignContentKeyword::Normal, safety } => {
++            AlignContent { keyword: AlignContentKeyword::Stretch, safety }
++        }
+         align_content => align_content,
+     };
+     let justify_content = match style.justify_content() {
+@@ -2499,11 +2501,7 @@ fn align_flex_items_along_cross_axis(
+     // line cross size, fall back to logical Start to avoid data loss. See CSS Box Alignment 3
+     // §4.3 <https://www.w3.org/TR/css-align-3/#overflow-values>. Otherwise, drop the safety
+     // field so the match below operates on a bare keyword and stays exhaustive.
+-    let align_keyword = if child.align_self.is_safe() && free_space < 0.0 {
+-        AlignItemsKeyword::Start
+-    } else {
+-        child.align_self.keyword
+-    };
++    let align_keyword = resolve_self_alignment_safety(child.align_self, free_space < 0.0);
+ 
+     match align_keyword {
+         AlignItemsKeyword::Start => {
+@@ -2557,7 +2555,8 @@ fn align_flex_items_along_cross_axis(
+             }
+         }
+         AlignItemsKeyword::Stretch => {
+-            if constants.is_wrap_reverse ^ cross_axis_should_reverse {
++            let starts_at_end = child.align_self.safety == AlignmentSafety::SafeTowardsEnd;
++            if constants.is_wrap_reverse ^ cross_axis_should_reverse ^ starts_at_end {
+                 free_space
+             } else {
+                 0.0
+@@ -2994,7 +2993,9 @@ fn collect_oof_candidates(
+                 AlignItemsKeyword::End => cross_is_rtl,
+                 _ => true,
+             };
+-            match (keyword, cross_axis_flex_start_reversed) {
++            let stretch_reversed = keyword == AlignItemsKeyword::Stretch
++                && align_self.safety == AlignmentSafety::SafeTowardsEnd;
++            match (keyword, cross_axis_flex_start_reversed ^ stretch_reversed) {
+                 // Stretch alignment does not apply to absolutely positioned items
+                 // See "Example 3" at https://www.w3.org/TR/css-flexbox-1/#abspos-items
+                 // Note: Stretch should be FlexStart not Start when we support both
+@@ -3022,7 +3023,7 @@ fn collect_oof_candidates(
+             area: cross_area,
+             align: AxisStaticAlign {
+                 keyword: cross_edge_for(align_self.keyword),
+-                safety: align_self.safety,
++                safety: if align_self.is_safe() { AlignmentSafety::Safe } else { align_self.safety },
+                 fallback: cross_edge_for(resolve_self_alignment_safety(align_self, true)),
+             },
+         };
+diff --git a/support/patches/taffy/src/compute/oof.rs b/support/patches/taffy/src/compute/oof.rs
+index 3f74bb64a51..c2294eef721 100644
+--- a/support/patches/taffy/src/compute/oof.rs
++++ b/support/patches/taffy/src/compute/oof.rs
+@@ -290,7 +290,7 @@ impl OofAxis {
+                 let edge = self.alignment.physical_edge(self.reversed);
+                 let margin_box_start = match self.safety {
+                     AlignmentSafety::Unsafe => align_in_line(imcb, margin_box_size, edge),
+-                    AlignmentSafety::Safe => {
++                    AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd => {
+                         let edge = if margin_box_size > imcb_size { self.start_edge() } else { edge };
+                         align_in_line(imcb, margin_box_size, edge)
+                     }
+diff --git a/support/patches/taffy/src/style/alignment.rs b/support/patches/taffy/src/style/alignment.rs
+index a6aa4533772..b5b7aefc4a7 100644
+--- a/support/patches/taffy/src/style/alignment.rs
++++ b/support/patches/taffy/src/style/alignment.rs
+@@ -144,6 +144,7 @@ pub enum AlignmentSafety {
+     /// Falls back to the start edge when the subject would overflow, to avoid data
+     /// loss.
+     Safe,
++    SafeTowardsEnd,
+ }
+ 
+ /// Used to control how child nodes are aligned.
+@@ -205,7 +206,7 @@ impl AlignItems {
+     /// Returns `true` iff this carries the `safe` overflow-position modifier.
+     #[inline]
+     pub const fn is_safe(self) -> bool {
+-        matches!(self.safety, AlignmentSafety::Safe)
++        matches!(self.safety, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd)
+     }
+ 
+     /// Returns this alignment with the given overflow-position modifier.
+@@ -393,7 +394,7 @@ impl AlignContent {
+     /// Returns `true` iff this carries the `safe` overflow-position modifier.
+     #[inline]
+     pub const fn is_safe(self) -> bool {
+-        matches!(self.safety, AlignmentSafety::Safe)
++        matches!(self.safety, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd)
+     }
+ 
+     /// Returns this alignment with the given overflow-position modifier.
+@@ -519,13 +520,13 @@ impl serde::Serialize for AlignItems {
+             (AlignItemsKeyword::Normal, _) => "Normal",
+             (AlignItemsKeyword::Baseline, _) => "Baseline",
+             (AlignItemsKeyword::Stretch, _) => "Stretch",
+-            (AlignItemsKeyword::Start, AlignmentSafety::Safe) => "SafeStart",
+-            (AlignItemsKeyword::End, AlignmentSafety::Safe) => "SafeEnd",
+-            (AlignItemsKeyword::FlexStart, AlignmentSafety::Safe) => "SafeFlexStart",
+-            (AlignItemsKeyword::FlexEnd, AlignmentSafety::Safe) => "SafeFlexEnd",
+-            (AlignItemsKeyword::SelfStart, AlignmentSafety::Safe) => "SafeSelfStart",
+-            (AlignItemsKeyword::SelfEnd, AlignmentSafety::Safe) => "SafeSelfEnd",
+-            (AlignItemsKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
++            (AlignItemsKeyword::Start, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeStart",
++            (AlignItemsKeyword::End, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeEnd",
++            (AlignItemsKeyword::FlexStart, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeFlexStart",
++            (AlignItemsKeyword::FlexEnd, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeFlexEnd",
++            (AlignItemsKeyword::SelfStart, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeSelfStart",
++            (AlignItemsKeyword::SelfEnd, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeSelfEnd",
++            (AlignItemsKeyword::Center, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeCenter",
+         };
+         serializer.serialize_str(name)
+     }
+@@ -619,11 +620,11 @@ impl serde::Serialize for AlignContent {
+             (AlignContentKeyword::SpaceBetween, _) => "SpaceBetween",
+             (AlignContentKeyword::SpaceEvenly, _) => "SpaceEvenly",
+             (AlignContentKeyword::SpaceAround, _) => "SpaceAround",
+-            (AlignContentKeyword::Start, AlignmentSafety::Safe) => "SafeStart",
+-            (AlignContentKeyword::End, AlignmentSafety::Safe) => "SafeEnd",
+-            (AlignContentKeyword::FlexStart, AlignmentSafety::Safe) => "SafeFlexStart",
+-            (AlignContentKeyword::FlexEnd, AlignmentSafety::Safe) => "SafeFlexEnd",
+-            (AlignContentKeyword::Center, AlignmentSafety::Safe) => "SafeCenter",
++            (AlignContentKeyword::Start, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeStart",
++            (AlignContentKeyword::End, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeEnd",
++            (AlignContentKeyword::FlexStart, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeFlexStart",
++            (AlignContentKeyword::FlexEnd, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeFlexEnd",
++            (AlignContentKeyword::Center, AlignmentSafety::Safe | AlignmentSafety::SafeTowardsEnd) => "SafeCenter",
+         };
+         serializer.serialize_str(name)
+     }

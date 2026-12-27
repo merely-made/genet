@@ -1,0 +1,83 @@
+use super::order::{Cascade, CascadeLevel, Origin, Step};
+use crate::css_wide::RollBack;
+use crate::{PropertyId, PropertySet};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Cut {
+    below: Option<CascadeLevel>,
+    without: Vec<Step>,
+}
+
+impl Cut {
+    pub(super) fn admits(&self, cascade: &Cascade<'_>, step: Step) -> bool {
+        let level = cascade.rules[step.rule].level;
+        self.below.is_none_or(|limit| level < limit)
+            && self.without.iter().all(|left_out| left_out.rule != step.rule)
+    }
+
+    pub(super) fn extend(&mut self, cascade: &Cascade<'_>, step: Step, back: RollBack) -> bool {
+        let level = cascade.rules[step.rule].level;
+        let limit = match back {
+            RollBack::Origin => match level.origin {
+                Origin::UserAgent => return false,
+                Origin::User => CascadeLevel::lowest(Origin::User),
+                Origin::AuthorPresentationalHint | Origin::Author => {
+                    CascadeLevel::lowest(Origin::AuthorPresentationalHint)
+                },
+            },
+            RollBack::Layer if !level.is_attached => level,
+            RollBack::Layer | RollBack::Rule => {
+                self.without.push(step);
+                return true;
+            },
+        };
+        self.below = Some(limit);
+        let comes_back = |left_out: &Step| {
+            left_out.is_important && cascade.rules[left_out.rule].level < limit
+        };
+        !self.without.iter().any(comes_back)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Cuts {
+    groups: Vec<(PropertySet, Cut)>,
+    pub(super) rolling: PropertySet,
+}
+
+impl Cuts {
+    pub(super) fn admit(&self, cascade: &Cascade<'_>, property: PropertyId, step: Step) -> bool {
+        !self.rolling.contains(property)
+            || self
+                .groups
+                .iter()
+                .find(|(properties, _)| properties.contains(property))
+                .is_none_or(|(_, cut)| cut.admits(cascade, step))
+    }
+
+    pub(super) fn extend(
+        &mut self,
+        cascade: &Cascade<'_>,
+        property: PropertyId,
+        step: Step,
+        back: RollBack,
+    ) -> bool {
+        let mut cut = Cut::default();
+        for (properties, held) in &mut self.groups {
+            if properties.contains(property) {
+                properties.remove(property);
+                cut = held.clone();
+            }
+        }
+        if !cut.extend(cascade, step, back) {
+            self.rolling.remove(property);
+            return false;
+        }
+        self.rolling.insert(property);
+        match self.groups.iter_mut().find(|(_, held)| *held == cut) {
+            Some((properties, _)) => properties.insert(property),
+            None => self.groups.push((PropertySet::from_iter([property]), cut)),
+        }
+        true
+    }
+}

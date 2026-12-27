@@ -1,0 +1,149 @@
+use super::order::{Cascade, CascadeLevel, Specificity, Step};
+use super::pending::resolve_pending;
+use super::rollback::Cut;
+use super::{Declaration, DeclaredValue};
+use crate::PropertyId;
+use crate::css_wide::CssWideKeyword;
+use crate::custom::CustomProperties;
+use crate::values::{Direction, WritingMode};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CascadeLoss {
+    RollBack,
+    Importance,
+    Origin,
+    Tree,
+    Attachment,
+    Layer,
+    Specificity,
+    SourceOrder,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CandidateExplanation {
+    pub declaration: Declaration,
+    pub level: CascadeLevel,
+    pub specificity: Specificity,
+    pub rule: usize,
+    pub position: usize,
+    pub lost_by: Option<CascadeLoss>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ValueSource {
+    Declaration,
+    Inheritance,
+    Initial,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CascadeExplanation {
+    pub candidates: Vec<CandidateExplanation>,
+    pub source: ValueSource,
+    pub substituted: Option<DeclaredValue>,
+}
+
+impl Cascade<'_> {
+    pub fn explain(
+        &self,
+        property: PropertyId,
+        (writing_mode, direction): (WritingMode, Direction),
+        custom: &CustomProperties,
+        has_parent: bool,
+    ) -> CascadeExplanation {
+        let physical = |property: PropertyId| property.to_physical(writing_mode, direction);
+        let property = physical(property);
+        let offers = self
+            .declarations()
+            .filter(|(_, _, declaration)| physical(declaration.property) == property)
+            .collect::<Vec<_>>();
+        let (winner, substituted) = self.winner(&offers, custom);
+        let keyword = match winner {
+            None => Some(CssWideKeyword::Unset),
+            Some(at) => match substituted.as_ref().unwrap_or(&offers[at].2.value) {
+                DeclaredValue::Wide(keyword) => Some(*keyword),
+                _ => None,
+            },
+        };
+        let inherits = match keyword {
+            Some(CssWideKeyword::Initial) => false,
+            Some(CssWideKeyword::Inherit) => true,
+            Some(_) => property.metadata().inherited,
+            None => false,
+        };
+        let source = match keyword {
+            None => ValueSource::Declaration,
+            Some(_) if has_parent && inherits => ValueSource::Inheritance,
+            Some(_) => ValueSource::Initial,
+        };
+        let winning = winner.map(|at| (at, offers[at].0));
+        let candidates = offers.iter().enumerate();
+        let candidates = candidates.map(|(at, (step, position, declaration))| {
+            let rule = &self.rules[step.rule];
+            CandidateExplanation {
+                declaration: (*declaration).clone(),
+                level: rule.level,
+                specificity: rule.specificity,
+                rule: step.rule,
+                position: *position,
+                lost_by: match winning {
+                    Some((winner, _)) if at == winner => None,
+                    Some((winner, best)) if at > winner => Some(self.loss(best, *step)),
+                    _ => Some(CascadeLoss::RollBack),
+                },
+            }
+        });
+        CascadeExplanation {
+            candidates: candidates.collect(),
+            source,
+            substituted,
+        }
+    }
+
+    fn winner(
+        &self,
+        offers: &[(Step, usize, &Declaration)],
+        custom: &CustomProperties,
+    ) -> (Option<usize>, Option<DeclaredValue>) {
+        let mut cut = Cut::default();
+        for (at, (step, _, declaration)) in offers.iter().enumerate() {
+            if !cut.admits(self, *step) {
+                continue;
+            }
+            let substituted = match &declaration.value {
+                DeclaredValue::Pending(pending) => {
+                    Some(resolve_pending(pending, declaration.property, custom))
+                },
+                _ => None,
+            };
+            match substituted.as_ref().unwrap_or(&declaration.value) {
+                DeclaredValue::Wide(CssWideKeyword::RollBack(back)) => {
+                    if !cut.extend(self, *step, *back) {
+                        break;
+                    }
+                },
+                _ => return (Some(at), substituted),
+            }
+        }
+        (None, None)
+    }
+
+    fn loss(&self, winner: Step, loser: Step) -> CascadeLoss {
+        let (best, other) = (&self.rules[winner.rule], &self.rules[loser.rule]);
+        if winner.is_important != loser.is_important {
+            CascadeLoss::Importance
+        } else if best.level.origin != other.level.origin {
+            CascadeLoss::Origin
+        } else if best.level.tree_depth != other.level.tree_depth {
+            CascadeLoss::Tree
+        } else if best.level.is_attached != other.level.is_attached {
+            CascadeLoss::Attachment
+        } else if best.level.layer != other.level.layer {
+            CascadeLoss::Layer
+        } else if best.specificity != other.specificity {
+            CascadeLoss::Specificity
+        } else {
+            CascadeLoss::SourceOrder
+        }
+    }
+}

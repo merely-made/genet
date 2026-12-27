@@ -1,0 +1,121 @@
+css: body { margin: 0 } .case { width: 300px; font: 10px/1 a } .s { font-size: 10px } .l { font-size: 40px } .m { font-size: 20px } .f { display: flex; align-items: baseline } .g { display: grid; align-items: baseline; grid-template-columns: 100px 100px } .if { display: inline-flex } .ig { display: inline-grid } .ib { display: inline-block } .box { width: 10px; height: 10px } html { scrollbar-width: none }
+== texts
+.ids case a
+<div class=case><div class=f><div class="s a">x</div><div class=l>x</div></div></div>
+== inline items
+.ids case a
+<div class=case><div class=f><span class="s a">x</span><span class=l>x</span></div></div>
+== bare text
+.ids case a
+<div class=case><div class=f>x<span class="l a">x</span></div></div>
+== first line counts
+.ids case a
+<div class=case><div class=f><div class="s a">x<br>x<br>x</div><div class=l>x</div></div></div>
+== wrapped text
+.ids case a
+<div class=case><div class=f><div class="s a" style='width: 20px'>xx xx xx</div><div class=l>x</div></div></div>
+== padding
+.ids case a
+<div class=case><div class=f><div class="s a" style='padding-top: 7px'>x</div><div class=l>x</div></div></div>
+== nested blocks
+.ids case a
+<div class=case><div class=f><div class="s a"><div><div style='padding-top: 3px'>x</div></div></div><div class=l>x</div></div></div>
+== no text
+.ids case a
+<div class=case><div class=f><div class="box a"></div><div class=l>x</div></div></div>
+== self
+.ids case a
+<div class=case><div class=f style='align-items: start'><div class="s a" style='align-self: baseline'>x</div><div class=l style='align-self: baseline'>x</div><div class=m>x</div></div></div>
+== nested flex
+.ids case a
+<div class=case><div class=f><div class="if a" style='align-items: center; height: 30px'><div class=s>x</div></div><div class=l>x</div></div></div>
+== nested column
+.ids case a
+<div class=case><div class="f><div a" style='display: flex; flex-direction: column'><div class=s>x</div><div class=m>x</div></div><div class=l>x</div></div></div>
+== table
+.ids case a
+<div class=case><div class="f><table a" cellspacing=0 cellpadding=0><tr><td class=s>x</td></tr><tr><td>x</td></tr></table><div class=l>x</div></div></div>
+== grid texts
+.ids case a
+<div class=case><div class=g><div class="s a">x</div><div class=l>x</div></div></div>
+== grid first line
+.ids case a
+<div class=case><div class=g><div class="s a">x<br>x<br>x</div><div class=l>x</div></div></div>
+== grid rows
+.ids case a
+<div class=case><div class=g><div class=m>x</div><div class=m>x</div><div class="s a">x</div><div class=l>x</div></div></div>
+== scrolling item
+.ids case a
+<div class=case><div class=f><div class="s a" style='overflow: auto; height: 5px'>x<br>x</div><div class=l>x</div></div></div>
+== inline-flex
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='width: 30px'><div class=l>x</div></div></div>
+== inline-flex first item
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a"><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex shared
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='align-items: baseline'><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex second shares
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a"><div class=s>x</div><div class=l style='align-self: baseline'>x</div></div></div>
+== inline-flex column
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='flex-direction: column'><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex column-reverse
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='flex-direction: column-reverse'><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex order
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a"><div class=l style='order: 1'>x</div><div class=s>x</div></div></div>
+== inline-flex wrapped
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='width: 40px; flex-wrap: wrap'><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex wrap-reverse
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='width: 40px; flex-wrap: wrap-reverse'><div class=s>x</div><div class=l>x</div></div></div>
+== inline-flex empty
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='width: 10px; height: 16px; padding-bottom: 20px; margin: 2px'></div></div>
+== inline-flex no text
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='height: 30px; align-items: start'><div class=box></div></div></div>
+== inline-flex padding
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='padding: 4px 6px; border: 1px solid'>x</div></div>
+== inline-flex hidden overflow
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='overflow: hidden; height: 40px; align-items: center'><div style='width: 10px; height: 100px'></div></div></div>
+== inline-flex hidden text
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='overflow: hidden; padding-top: 5px'>x</div></div>
+== inline-flex absolute child
+.ids case a t
+<div class=case><span class=t>x</span><div class="if a" style='height: 30px'><div class=l style='position: absolute'>x</div><div class=s>x</div></div></div>
+== inline-grid
+.ids case a t
+<div class=case><span class=t>x</span><div class="ig a"><div class=s>x</div><div class=l>x</div></div></div>
+== inline-grid row
+.ids case a t
+<div class=case><span class=t>x</span><div class="ig a" style='grid-template-columns: auto auto'><div class=l style='align-self: end'>x</div><div class=s>x</div></div></div>
+== inline-grid shared
+.ids case a t
+<div class=case><span class=t>x</span><div class="ig a" style='grid-template-columns: auto auto'><div class=s>x</div><div class=l style='align-self: baseline'>x</div></div></div>
+== inline-block with flex
+.ids case a t
+<div class=case><span class=t>x</span><div class="ib a"><div class=f><div class=s>x</div><div class=l>x</div></div></div></div>
+== inline-block with column
+.ids case a t
+<div class=case><span class=t>x</span><div class="ib a"><div style='display: flex; flex-direction: column'><div class=l>x</div><div class=s>x</div></div></div></div>
+== inline-block with grid
+.ids case a t
+<div class=case><span class=t>x</span><div class="ib a"><div class=g style='grid-template-columns: 20px'><div class=l>x</div><div class=s>x</div></div></div></div>
+== shrink to fit
+.ids case a
+<div class=case><div class="if a"><div class=s>xxx</div><div class=s>xx</div></div></div>
+== grows to its width
+.ids case a
+<div class=case><div class="if a" style='width: 100px'><div class=s style='flex: 1'>xxx</div><div class=s>xx</div></div></div>
+== narrow line
+.ids case a
+<div class=case><div style='width: 60px'>xx <div class="if a" style='flex-wrap: wrap'><div class=s>xxx</div><div class=s>xxx</div><div class=s>xx</div></div></div></div>

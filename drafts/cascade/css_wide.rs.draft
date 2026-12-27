@@ -1,0 +1,48 @@
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CssWideKeyword {
+    Initial,
+    Inherit,
+    Unset,
+    RollBack(RollBack),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RollBack {
+    Origin,
+    Layer,
+    Rule,
+}
+
+const KEYWORDS: [(&str, CssWideKeyword); 6] = [
+    ("initial", CssWideKeyword::Initial),
+    ("inherit", CssWideKeyword::Inherit),
+    ("unset", CssWideKeyword::Unset),
+    ("revert", CssWideKeyword::RollBack(RollBack::Origin)),
+    ("revert-layer", CssWideKeyword::RollBack(RollBack::Layer)),
+    ("revert-rule", CssWideKeyword::RollBack(RollBack::Rule)),
+];
+
+impl CssWideKeyword {
+    pub fn named(text: &str) -> Option<Self> {
+        let text = text.trim();
+        KEYWORDS
+            .iter()
+            .find(|(name, _)| text.eq_ignore_ascii_case(name))
+            .map(|(_, keyword)| *keyword)
+    }
+
+    pub fn name(self) -> &'static str {
+        KEYWORDS
+            .iter()
+            .find(|(_, keyword)| *keyword == self)
+            .map_or("unset", |(name, _)| name)
+    }
+}
+
+impl fmt::Display for CssWideKeyword {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}

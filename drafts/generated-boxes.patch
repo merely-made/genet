@@ -1,0 +1,886 @@
+diff --git a/components/buckram/src/box_tree.rs b/components/buckram/src/box_tree.rs
+index f74c835aeee..3260c3bb034 100644
+--- a/components/buckram/src/box_tree.rs
++++ b/components/buckram/src/box_tree.rs
+@@ -19,6 +19,8 @@ impl BoxId {
+     }
+ }
+ 
++pub type BoxSource<Id> = (Id, Option<PseudoElement>);
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum BoxOrigin<Id> {
+     Element(Id),
+@@ -27,20 +29,42 @@ pub enum BoxOrigin<Id> {
+         owner: Id,
+         pseudo: PseudoElement,
+     },
++    PseudoContent {
++        owner: Id,
++        pseudo: PseudoElement,
++        item: u32,
++    },
+     Anonymous {
+-        owner: Option<Id>,
++        owner: Option<BoxSource<Id>>,
+         kind: AnonymousBoxKind,
+     },
+ }
+ 
+ impl<Id: Copy> BoxOrigin<Id> {
+     pub fn node(self) -> Option<Id> {
++        self.source().map(|(node, _)| node)
++    }
++
++    pub fn source(self) -> Option<BoxSource<Id>> {
+         match self {
+-            Self::Element(node) | Self::Text(node) => Some(node),
+-            Self::Pseudo { owner, .. } => Some(owner),
++            Self::Element(node) | Self::Text(node) => Some((node, None)),
++            Self::Pseudo { owner, pseudo } | Self::PseudoContent { owner, pseudo, .. } => {
++                Some((owner, Some(pseudo)))
++            },
+             Self::Anonymous { owner, .. } => owner,
+         }
+     }
++
++    pub fn styled(self) -> Option<BoxSource<Id>> {
++        match self {
++            Self::Element(_) | Self::Pseudo { .. } => self.source(),
++            Self::Text(_) | Self::PseudoContent { .. } | Self::Anonymous { .. } => None,
++        }
++    }
++
++    fn is_text(self, replaced: bool) -> bool {
++        matches!(self, Self::Text(_)) || matches!(self, Self::PseudoContent { .. }) && !replaced
++    }
+ }
+ 
+ #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+@@ -277,6 +301,12 @@ impl<Id> CssBox<Id> {
+     }
+ }
+ 
++impl<Id: Copy> CssBox<Id> {
++    pub fn is_text(&self) -> bool {
++        self.origin.is_text(self.replaced)
++    }
++}
++
+ #[derive(Debug)]
+ pub struct CssBoxTree<Id> {
+     boxes: Vec<CssBox<Id>>,
+@@ -410,7 +440,7 @@ impl<Id: Copy> ProtoBox<Id> {
+         item_child: bool,
+         float_context: FloatContextProvenance,
+     ) -> Self {
+-        let blockify_as_item = item_child && !matches!(input.origin, BoxOrigin::Text(_));
++        let blockify_as_item = item_child && !input.origin.is_text(input.replaced);
+         Self {
+             origin: input.origin,
+             display: blockified_display(
+@@ -427,10 +457,7 @@ impl<Id: Copy> ProtoBox<Id> {
+             replaced: input.replaced,
+             collapsible_whitespace: input.collapsible_whitespace,
+             whitespace_only: input.whitespace_only,
+-            principal: !matches!(
+-                input.origin,
+-                BoxOrigin::Text(_) | BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. }
+-            ),
++            principal: matches!(input.origin, BoxOrigin::Element(_)),
+             formatting_context: None,
+             children: Vec::new(),
+         }
+@@ -450,7 +477,7 @@ impl<Id: Copy> ProtoBox<Id> {
+         self.positioning.is_in_flow()
+             && self.float == FloatSide::None
+             && (self.display.outside == Some(DisplayOutside::Inline)
+-                || matches!(self.origin, BoxOrigin::Text(_)))
++                || self.origin.is_text(self.replaced))
+     }
+ 
+     fn is_only_whitespace(&self) -> bool {
+@@ -467,8 +494,8 @@ impl<Id: Copy> ProtoBox<Id> {
+                     .all(Self::is_only_collapsible_whitespace))
+     }
+ 
+-    fn owner(&self) -> Option<Id> {
+-        self.origin.node()
++    fn owner(&self) -> Option<BoxSource<Id>> {
++        self.origin.source()
+     }
+ }
+ 
+@@ -537,7 +564,7 @@ where
+                 .collect::<Vec<_>>();
+             let children = repair_missing_table_parents(
+                 children,
+-                input.origin.node(),
++                input.origin.source(),
+                 input.flow,
+                 input.display,
+             );
+@@ -545,7 +572,7 @@ where
+             proto.children = children;
+ 
+             if proto.display.list_item
+-                && let Some(owner) = proto.owner()
++                && let Some((owner, None)) = proto.owner()
+             {
+                 proto.children.insert(0, marker_box(owner, proto.flow));
+             }
+@@ -570,8 +597,11 @@ where
+     }
+ }
+ 
+-fn child_float_context<Id>(input: &BoxTreeInput<Id>, item_child: bool) -> FloatContextProvenance {
+-    let blockify_as_item = item_child && !matches!(input.origin, BoxOrigin::Text(_));
++fn child_float_context<Id: Copy>(
++    input: &BoxTreeInput<Id>,
++    item_child: bool,
++) -> FloatContextProvenance {
++    let blockify_as_item = item_child && !input.origin.is_text(input.replaced);
+     let display = blockified_display(
+         input.display,
+         input.positioning,
+@@ -684,7 +714,7 @@ where
+ 
+ fn repair_missing_table_parents<Id>(
+     children: Vec<ProtoBox<Id>>,
+-    owner: Option<Id>,
++    owner: Option<BoxSource<Id>>,
+     flow: FlowAxes,
+     parent_display: DisplayRole,
+ ) -> Vec<ProtoBox<Id>>
+@@ -819,7 +849,7 @@ where
+ 
+ fn wrap_inline_runs<Id>(
+     children: Vec<ProtoBox<Id>>,
+-    owner: Option<Id>,
++    owner: Option<BoxSource<Id>>,
+     kind: AnonymousBoxKind,
+     flow: FlowAxes,
+ ) -> Vec<ProtoBox<Id>>
+@@ -1037,7 +1067,7 @@ where
+ }
+ 
+ fn anonymous_block<Id>(
+-    owner: Option<Id>,
++    owner: Option<BoxSource<Id>>,
+     kind: AnonymousBoxKind,
+     flow: FlowAxes,
+     children: Vec<ProtoBox<Id>>,
+@@ -1063,7 +1093,7 @@ where
+ }
+ 
+ fn anonymous_table_box<Id>(
+-    owner: Option<Id>,
++    owner: Option<BoxSource<Id>>,
+     kind: AnonymousBoxKind,
+     role: InternalTableRole,
+     flow: FlowAxes,
+@@ -1243,8 +1273,7 @@ where
+     .with_containing_block_establishment(proto.containing_block_establishment)
+     .with_float_context(proto.float_context)
+     .with_float(proto.float);
+-    css_box.text_is_whitespace_only =
+-        matches!(css_box.origin, BoxOrigin::Text(_)) && proto.whitespace_only;
++    css_box.text_is_whitespace_only = css_box.is_text() && proto.whitespace_only;
+     let id = tree.push_allocated(css_box, parent, proto.principal, next);
+ 
+     let child_containing_blocks = containing_blocks.for_children(
+@@ -1310,6 +1339,23 @@ where
+             .unwrap_or(&[])
+     }
+ 
++    pub fn boxes_of(&self, source: BoxSource<Id>) -> impl Iterator<Item = BoxId> + '_ {
++        let of_source = move |id: &BoxId| self[*id].origin.source() == Some(source);
++        self.boxes_for_node(source.0).iter().copied().filter(of_source)
++    }
++
++    pub fn principal_box_of(&self, (node, pseudo): BoxSource<Id>) -> Option<BoxId> {
++        let Some(pseudo) = pseudo else {
++            return self.principal_box(node);
++        };
++        let origin = BoxOrigin::Pseudo {
++            owner: node,
++            pseudo,
++        };
++        let boxes = self.boxes_for_node(node).iter().copied();
++        boxes.into_iter().find(|id| self[*id].origin == origin)
++    }
++
+     pub fn origin_node(&self, box_id: BoxId) -> Option<Id> {
+         self[box_id].origin.node()
+     }
+@@ -1659,7 +1705,7 @@ mod tests {
+         let wrapper = tree.push(
+             box_for(
+                 BoxOrigin::Anonymous {
+-                    owner: Some(7),
++                    owner: Some((7, None)),
+                     kind: AnonymousBoxKind::TableWrapper,
+                 },
+                 DisplayRole::BLOCK_FLOW,
+@@ -1671,7 +1717,7 @@ mod tests {
+         let row = tree.push(
+             box_for(
+                 BoxOrigin::Anonymous {
+-                    owner: Some(7),
++                    owner: Some((7, None)),
+                     kind: AnonymousBoxKind::TableRow,
+                 },
+                 DisplayRole {
+@@ -1839,6 +1885,72 @@ mod tests {
+         );
+     }
+ 
++    fn generated(inside: DisplayInside) -> CssBoxTree<u8> {
++        let content = |item| BoxOrigin::PseudoContent {
++            owner: 1,
++            pseudo: PseudoElement::Before,
++            item,
++        };
++        let mut image = input(content(1), DisplayRole::INLINE_FLOW, Vec::new());
++        image.replaced = true;
++        let before = input(
++            BoxOrigin::Pseudo {
++                owner: 1,
++                pseudo: PseudoElement::Before,
++            },
++            DisplayRole {
++                inside: Some(inside),
++                ..DisplayRole::BLOCK_FLOW
++            },
++            vec![
++                BoxTreeInput::text(content(0), FlowAxes::HORIZONTAL_LTR, false, false),
++                image,
++            ],
++        );
++        generate_box_tree([input(
++            BoxOrigin::Element(1),
++            DisplayRole::BLOCK_FLOW,
++            vec![before, text(2, false)],
++        )])
++    }
++
++    #[test]
++    fn boxes_made_for_generated_content_name_their_pseudo_element() {
++        let before = (1, Some(PseudoElement::Before));
++        for (inside, expected) in [
++            (DisplayInside::Flow, 3),
++            (DisplayInside::Flex, 4),
++            (DisplayInside::Table, 7),
++        ] {
++            let tree = generated(inside);
++            let own = tree.principal_box_of(before).expect("a generated box");
++            assert_eq!(tree[own].origin.styled(), Some(before), "{inside:?}");
++            assert_eq!(tree.boxes_of(before).count(), expected, "{inside:?}");
++            let element = tree.principal_box(1).expect("the element's box");
++            assert_eq!(tree.principal_box_of((1, None)), Some(element));
++            let around_the_text = tree[tree.boxes_for_node(2)[0]].parent().unwrap();
++            assert_eq!(
++                tree.boxes_of((1, None)).collect::<Vec<_>>(),
++                [element, around_the_text]
++            );
++        }
++    }
++
++    #[test]
++    fn a_generated_image_becomes_an_item_and_a_generated_text_does_not() {
++        let tree = generated(DisplayInside::Flex);
++        let flex = tree
++            .principal_box_of((1, Some(PseudoElement::Before)))
++            .unwrap();
++        let [text_item, image] = tree[flex].children() else {
++            panic!("two items");
++        };
++        assert_eq!(tree[*text_item].origin.styled(), None);
++        assert!(tree[tree[*text_item].children()[0]].is_text());
++        assert!(!tree[*image].is_text());
++        assert_eq!(tree[*image].display.outside, Some(DisplayOutside::Block));
++    }
++
+     #[test]
+     fn atomic_inlines_keep_in_flow_block_children() {
+         fn descendants(tree: &CssBoxTree<u8>, root: BoxId, out: &mut Vec<BoxId>) {
+@@ -2212,7 +2324,7 @@ mod tests {
+         assert_eq!(
+             tree[wrapper].origin,
+             BoxOrigin::Anonymous {
+-                owner: Some(1),
++                owner: Some((1, None)),
+                 kind: AnonymousBoxKind::TableWrapper,
+             }
+         );
+diff --git a/components/buckram/src/lib.rs b/components/buckram/src/lib.rs
+index aad51c461ae..65b051cd5ee 100644
+--- a/components/buckram/src/lib.rs
++++ b/components/buckram/src/lib.rs
+@@ -30,7 +30,7 @@ pub use block::{
+     solve_shrink_to_fit_inline_size,
+ };
+ pub use box_tree::{
+-    AnonymousBoxKind, BoxGeneration, BoxId, BoxOrigin, BoxTreeInput, ChildSpliceRefusal,
++    AnonymousBoxKind, BoxGeneration, BoxId, BoxOrigin, BoxSource, BoxTreeInput, ChildSpliceRefusal,
+     ContainingBlock, ContainingBlockEstablishment, CssBox, CssBoxTree, DisplayInside,
+     DisplayOutside, DisplayRole, FloatContextProvenance, FormattingContextKind, InternalTableRole,
+     PositioningScheme, PseudoElement, generate_box_tree,
+diff --git a/components/genet-livery/src/style.rs b/components/genet-livery/src/style.rs
+index f0b099e6ed3..8b6a74fee81 100644
+--- a/components/genet-livery/src/style.rs
++++ b/components/genet-livery/src/style.rs
+@@ -6,6 +6,8 @@ use std::{
+ };
+ 
+ mod batch_patch;
++mod generated;
++pub(crate) use generated::GeneratedBox;
+ mod page;
+ pub(crate) use batch_patch::StylePatch;
+ pub use page::{PageColors, PageDefaults};
+@@ -659,7 +661,7 @@ use explanation::{ExplanationProbe, with_source_url};
+ #[derive(Clone, Debug)]
+ pub struct StylePlane<Id> {
+     values: HashMap<Id, ComputedValues>,
+-    generated: HashMap<(Id, buckram::PseudoElement), (ComputedValues, String)>,
++    generated: HashMap<(Id, buckram::PseudoElement), GeneratedBox>,
+     markers: HashMap<Id, String>,
+     first_letter: HashMap<Id, FirstLetterCascade>,
+     custom: HashMap<Id, CustomProperties>,
+@@ -732,24 +734,10 @@ where
+         self.values.get(&id)
+     }
+ 
+-    pub(crate) fn title_used_in_generated_content(&self, id: Id) -> bool
+-    where
+-        Id: Copy,
+-    {
+-        use buckram::PseudoElement::{After, Before, Marker};
+-        use livery::values::{Content, ContentItem};
+-        [Before, After, Marker].iter().any(|pseudo| {
+-            self.generated.get(&(id, *pseudo)).is_some_and(|(style, _)| {
+-                matches!(&style.content, Content::Items(items) if items.iter().any(|item|
+-                    matches!(item, ContentItem::Attribute(name) if name.eq_ignore_ascii_case("title"))))
+-            })
+-        })
+-    }
+-
+     pub(crate) fn styles(&self) -> impl Iterator<Item = &ComputedValues> {
+         self.values
+             .values()
+-            .chain(self.generated.values().map(|(style, _)| style))
++            .chain(self.generated.values().map(|generated| &generated.style))
+     }
+ 
+     pub(crate) fn style_of_mut(
+@@ -759,7 +747,8 @@ where
+         self.invalidate_used_colors();
+         match pseudo {
+             None => self.values.get_mut(&id),
+-            Some(pseudo) => self.generated.get_mut(&(id, pseudo)).map(|(style, _)| style),
++            Some(pseudo) => (self.generated.get_mut(&(id, pseudo)))
++                .map(|generated| &mut generated.style),
+         }
+     }
+ 
+@@ -779,24 +768,6 @@ where
+         self.markers.get(&id).map(String::as_str)
+     }
+ 
+-    pub fn generated_text(&self, id: Id, pseudo: buckram::PseudoElement) -> Option<&str> {
+-        self.generated
+-            .get(&(id, pseudo))
+-            .map(|(_, text)| text.as_str())
+-    }
+-
+-    pub(crate) fn generated_image(&self, id: Id, pseudo: buckram::PseudoElement) -> Option<&str> {
+-        self.generated_style(id, pseudo)?.content.single_image()
+-    }
+-
+-    pub(crate) fn generated_style(
+-        &self,
+-        id: Id,
+-        pseudo: buckram::PseudoElement,
+-    ) -> Option<&ComputedValues> {
+-        self.generated.get(&(id, pseudo)).map(|(style, _)| style)
+-    }
+-
+     /// Whether boxes laid out with `previous` are also right for these styles.
+     pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
+         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
+@@ -965,7 +936,8 @@ where
+                 for values in used.values.values_mut() {
+                     values.resolve_used_colors_in_place(self.used_color_context_for(values));
+                 }
+-                for (values, _) in used.generated.values_mut() {
++                for generated in used.generated.values_mut() {
++                    let values = &mut generated.style;
+                     values.resolve_used_colors_in_place(self.used_color_context_for(values));
+                 }
+                 Arc::new(used)
+@@ -1019,7 +991,7 @@ where
+             || self
+                 .generated
+                 .values()
+-                .any(|(style, _)| style.content.has_counters())
++                .any(|generated| generated.style.content.has_counters())
+     }
+ 
+     pub fn is_empty(&self) -> bool {
+diff --git a/components/genet-livery/src/style/batch_patch.rs b/components/genet-livery/src/style/batch_patch.rs
+index c10b4d27d5b..4b8a46d5775 100644
+--- a/components/genet-livery/src/style/batch_patch.rs
++++ b/components/genet-livery/src/style/batch_patch.rs
+@@ -40,7 +40,7 @@ enum Change {
+ #[derive(Clone)]
+ pub(crate) struct StylePatch<Id> {
+     entries: Vec<(Id, Option<Entry>)>,
+-    generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,
++    generated: Vec<(GeneratedKey<Id>, Option<GeneratedBox>)>,
+     viewport_overflow: Option<Option<ViewportOverflow<Id>>>,
+     pub(crate) moved: Option<Id>,
+ }
+@@ -121,12 +121,15 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
+             .filter(|((owner, _), _)| nodes.contains(owner))
+             .collect::<HashMap<_, _>>();
+         let mut generated = Vec::new();
+-        for (key, (style, content)) in &cascade.generated {
++        for (key, generated_box) in &cascade.generated {
+             if !nodes.contains(&key.0) {
+                 continue;
+             }
+-            let style = cascade.measured_style((key.0, Some(key.1)), style, &mut measuring);
+-            let entry = (style, content.clone());
++            let style = &generated_box.style;
++            let entry = GeneratedBox {
++                style: cascade.measured_style((key.0, Some(key.1)), style, &mut measuring),
++                content: generated_box.content.clone(),
++            };
+             let previous = previous_generated.remove(key);
+             if kept(&key.0) {
+                 if previous != Some(&entry) {
+@@ -205,12 +208,15 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
+             .filter(|((owner, _), _)| nodes.contains(owner))
+             .collect::<HashMap<_, _>>();
+         let mut generated = Vec::new();
+-        for (key, (style, content)) in &cascade.generated {
++        for (key, generated_box) in &cascade.generated {
+             if !nodes.contains(&key.0) {
+                 continue;
+             }
+-            let style = cascade.measured_style((key.0, Some(key.1)), style, &mut measuring);
+-            let entry = (style, content.clone());
++            let style = &generated_box.style;
++            let entry = GeneratedBox {
++                style: cascade.measured_style((key.0, Some(key.1)), style, &mut measuring),
++                content: generated_box.content.clone(),
++            };
+             if previous_generated.remove(key) != Some(&entry) {
+                 reached.insert(key.0);
+                 generated.push((*key, Some(entry)));
+diff --git a/components/genet-livery/src/style/counters.rs b/components/genet-livery/src/style/counters.rs
+index ef6a80b4c92..ea581382faa 100644
+--- a/components/genet-livery/src/style/counters.rs
++++ b/components/genet-livery/src/style/counters.rs
+@@ -8,6 +8,7 @@ use livery::{
+     ComputedValues,
+     values::{
+         Content, CounterIncrement, CounterReset, CounterSet, CounterStart, CounterStyles, Display,
++        ResolvedContent,
+     },
+ };
+ 
+@@ -364,17 +365,17 @@ where
+         let key = Key::Pseudo(owner, pseudo);
+         let parent_key = Some(Key::Element(owner));
+         let mut set = self.inherit(parent, sibling);
+-        let (style, _) = self.plane.generated.get(&(owner, pseudo))?;
++        let style = self.plane.generated_style(owner, pseudo)?;
+         let operations = Operations::of(style);
+         let content = style.content.has_counters().then(|| style.content.clone());
+         self.apply(&operations, &mut set, key, parent_key);
+         if let Some(content) = content {
+-            let text = self.content(owner, &content, &mut set, key, parent_key);
++            let content = self.content(owner, &content, &mut set, key, parent_key);
+             if let Pass::Resolve(_) = self.pass
+-                && let Some((_, current)) = self.plane.generated.get_mut(&(owner, pseudo))
+-                && *current != text
++                && let Some(generated) = self.plane.generated.get_mut(&(owner, pseudo))
++                && generated.content != content
+             {
+-                *current = text;
++                generated.content = content;
+                 self.changed.push(owner);
+             }
+         }
+@@ -389,7 +390,7 @@ where
+         set: &mut Vec<Counter<D::NodeId>>,
+         key: Key<D::NodeId>,
+         parent: Option<Key<D::NodeId>>,
+-    ) -> String {
++    ) -> ResolvedContent {
+         content
+             .resolve_with_counters(
+                 |name| generated_content_attribute(self.dom, owner, name),
+diff --git a/components/genet-livery/src/style/generated.rs b/components/genet-livery/src/style/generated.rs
+new file mode 100644
+index 00000000000..c8d30ec214c
+--- /dev/null
++++ b/components/genet-livery/src/style/generated.rs
+@@ -0,0 +1,70 @@
++use buckram::{BoxSource, CssBox, PseudoElement};
++use livery::values::{Content, ContentItem, ResolvedContent};
++
++use super::*;
++
++#[derive(Clone, Debug, PartialEq)]
++pub(crate) struct GeneratedBox {
++    pub(crate) style: ComputedValues,
++    pub(crate) content: ResolvedContent,
++}
++
++impl GeneratedBox {
++    pub(super) fn new(
++        style: ComputedValues,
++        attribute: impl FnMut(&str) -> Option<String>,
++    ) -> Option<Self> {
++        if style.display == Display::None {
++            return None;
++        }
++        let content = (style.content).resolve_with_counters(attribute, |_, _, _| "0".into())?;
++        Some(Self { style, content })
++    }
++
++    pub(crate) fn sole_image(&self) -> Option<&str> {
++        self.style.content.single_image()
++    }
++
++    fn reads_attribute(&self, attribute: &str) -> bool {
++        matches!(&self.style.content, Content::Items(items) if items.iter().any(|item| {
++            matches!(item, ContentItem::Attribute(name) if name.eq_ignore_ascii_case(attribute))
++        }))
++    }
++}
++
++impl<Id: Eq + Hash> StylePlane<Id> {
++    pub(crate) fn generated_box(&self, id: Id, pseudo: PseudoElement) -> Option<&GeneratedBox> {
++        self.generated.get(&(id, pseudo))
++    }
++
++    pub fn generated_text(&self, id: Id, pseudo: PseudoElement) -> Option<&str> {
++        Some(self.generated_box(id, pseudo)?.content.text())
++    }
++
++    pub(crate) fn generated_style(&self, id: Id, pseudo: PseudoElement) -> Option<&ComputedValues> {
++        Some(&self.generated_box(id, pseudo)?.style)
++    }
++
++    pub(crate) fn of(&self, (id, pseudo): BoxSource<Id>) -> Option<&ComputedValues> {
++        match pseudo {
++            None => self.get(id),
++            Some(pseudo) => self.generated_style(id, pseudo),
++        }
++    }
++
++    pub(crate) fn of_box(&self, css_box: &CssBox<Id>) -> Option<&ComputedValues>
++    where
++        Id: Copy,
++    {
++        self.of(css_box.origin.styled()?)
++    }
++
++    pub(crate) fn title_used_in_generated_content(&self, id: Id) -> bool
++    where
++        Id: Copy,
++    {
++        settle::PSEUDO_ELEMENTS.into_iter().any(|pseudo| {
++            (self.generated_box(id, pseudo)).is_some_and(|generated| generated.reads_attribute("title"))
++        })
++    }
++}
+diff --git a/components/genet-livery/src/style/settle.rs b/components/genet-livery/src/style/settle.rs
+index 164ee4f5e01..81061bc328c 100644
+--- a/components/genet-livery/src/style/settle.rs
++++ b/components/genet-livery/src/style/settle.rs
+@@ -3,7 +3,7 @@ use livery::values::{ContainerType, FontLengths, RelativeLengthEnvironment};
+ use super::{lengths::Root, *};
+ use crate::{TextSystem, placement::flat_parent_element};
+ 
+-const PSEUDO_ELEMENTS: [buckram::PseudoElement; 3] = [
++pub(super) const PSEUDO_ELEMENTS: [buckram::PseudoElement; 3] = [
+     buckram::PseudoElement::Before,
+     buckram::PseudoElement::After,
+     buckram::PseudoElement::Marker,
+@@ -177,8 +177,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
+                 lengths::measure(style, root, viewport, text);
+             }
+             for pseudo in PSEUDO_ELEMENTS {
+-                if let Some((style, _)) = self.generated.get_mut(&(id, pseudo)) {
+-                    lengths::measure(style, around, viewport, text);
++                if let Some(generated) = self.generated.get_mut(&(id, pseudo)) {
++                    lengths::measure(&mut generated.style, around, viewport, text);
+                 }
+             }
+         }
+@@ -231,8 +231,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
+         let around = own.as_deref().unwrap_or(outer);
+         if waits {
+             for pseudo in PSEUDO_ELEMENTS {
+-                if let Some((style, _)) = self.generated.get_mut(&(id, pseudo)) {
+-                    resolve(style, around);
++                if let Some(generated) = self.generated.get_mut(&(id, pseudo)) {
++                    resolve(&mut generated.style, around);
+                 }
+             }
+         }
+diff --git a/components/genet-livery/src/style/used_color_tests.rs b/components/genet-livery/src/style/used_color_tests.rs
+index 791fa34b210..726f2da20a5 100644
+--- a/components/genet-livery/src/style/used_color_tests.rs
++++ b/components/genet-livery/src/style/used_color_tests.rs
+@@ -54,10 +54,9 @@ fn colored_plane() -> StylePlane<usize> {
+     values.background_color = ComputedColor::CURRENT_COLOR;
+     plane.values.insert(1, values.clone());
+     plane.values.insert(2, values.clone());
+-    plane.generated.insert(
+-        (1, buckram::PseudoElement::Before),
+-        (values, "before".into()),
+-    );
++    values.content = "'before'".parse().unwrap();
++    let before = GeneratedBox::new(values, |_| None).unwrap();
++    (plane.generated).insert((1, buckram::PseudoElement::Before), before);
+     plane
+ }
+ 
+@@ -246,11 +245,12 @@ fn counter_resolution_refreshes_cached_generated_strings() {
+         &InteractionStates::default(),
+     );
+     let id = target(&dom, &plane);
++    let pending = "'pending counter pass'".parse::<livery::values::Content>().unwrap();
+     plane
+         .generated
+         .get_mut(&(id, buckram::PseudoElement::Before))
+         .unwrap()
+-        .1 = "pending counter pass".into();
++        .content = pending.resolve_with_counters(|_| None, |_, _, _| String::new()).unwrap();
+     assert_eq!(
+         plane
+             .with_used_colors()
+diff --git a/components/genet-livery/src/style/walk.rs b/components/genet-livery/src/style/walk.rs
+index 71e65116961..2489a19e351 100644
+--- a/components/genet-livery/src/style/walk.rs
++++ b/components/genet-livery/src/style/walk.rs
+@@ -1,7 +1,7 @@
+ use livery::{
+     selector::GeneratedPseudo,
+     values::{
+-        ContainerType, Display, Float, MissingLengths, RelativeLengthEnvironment, WritingMode,
++        ContainerType, Display, MissingLengths, RelativeLengthEnvironment, WritingMode,
+     },
+ };
+ 
+@@ -303,13 +303,9 @@ where
+             let generates_boxes = inherited
+                 .style
+                 .is_some_and(|style| style.display != Display::None);
+-            if generates_boxes
+-                && has_generated_box(&style)
+-                && let Some(text) = style
+-                    .content
+-                    .resolve(|name| generated_content_attribute(self.dom(), id, name))
+-            {
+-                self.plane.generated.insert((id, pseudo), (style, text));
++            let attribute = |name: &str| generated_content_attribute(self.dom(), id, name);
++            if generates_boxes && let Some(generated) = GeneratedBox::new(style, attribute) {
++                self.plane.generated.insert((id, pseudo), generated);
+             }
+         }
+         (needed, explicit_inheritance)
+@@ -385,20 +381,6 @@ fn inherits_explicitly(taken: PropertySet) -> bool {
+     !taken.without(PropertySet::inherited()).is_empty()
+ }
+ 
+-fn has_generated_box(style: &ComputedValues) -> bool {
+-    match style.position {
+-        Position::Absolute | Position::Fixed => {
+-            matches!(style.display, Display::Inline | Display::Block)
+-                && style.content.single_image().is_none()
+-        },
+-        position => {
+-            style.display == Display::Inline
+-                && position == Position::Static
+-                && style.float == Float::None
+-        },
+-    }
+-}
+-
+ pub(crate) fn container_snapshot(
+     style: &ComputedValues,
+     (width, height): (f32, f32),
+diff --git a/components/livery/src/values/content.rs b/components/livery/src/values/content.rs
+index b3cd51fc087..573389aab64 100644
+--- a/components/livery/src/values/content.rs
++++ b/components/livery/src/values/content.rs
+@@ -1,4 +1,4 @@
+-use std::{fmt, str::FromStr};
++use std::{fmt, ops::Range, str::FromStr};
+ 
+ use super::{CounterStyleReference, ParseError};
+ use cssparser::{Parser, ToCss, Token};
+@@ -22,9 +22,59 @@ pub enum ContentItem {
+     Image(String),
+ }
+ 
++#[derive(Clone, Debug, Default, Eq, PartialEq)]
++pub struct ResolvedContent {
++    text: String,
++    pieces: Vec<ContentPiece>,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum ContentPiece {
++    Text(Range<usize>),
++    Image(String),
++}
++
++impl ResolvedContent {
++    pub fn text(&self) -> &str {
++        &self.text
++    }
++
++    pub fn pieces(&self) -> &[ContentPiece] {
++        &self.pieces
++    }
++
++    pub fn text_of(&self, piece: usize) -> Option<&str> {
++        match self.pieces.get(piece)? {
++            ContentPiece::Text(range) => self.text.get(range.clone()),
++            ContentPiece::Image(_) => None,
++        }
++    }
++
++    pub fn image_of(&self, piece: usize) -> Option<&str> {
++        match self.pieces.get(piece)? {
++            ContentPiece::Text(_) => None,
++            ContentPiece::Image(url) => Some(url),
++        }
++    }
++
++    fn push_text(&mut self, text: &str) {
++        if text.is_empty() {
++            return;
++        }
++        let start = self.text.len();
++        self.text.push_str(text);
++        let end = self.text.len();
++        match self.pieces.last_mut() {
++            Some(ContentPiece::Text(range)) => range.end = end,
++            _ => self.pieces.push(ContentPiece::Text(start..end)),
++        }
++    }
++}
++
+ impl Content {
+     pub fn resolve(&self, attribute: impl FnMut(&str) -> Option<String>) -> Option<String> {
+         self.resolve_with_counters(attribute, |_, _, _| "0".into())
++            .map(|content| content.text)
+     }
+ 
+     pub fn single_image(&self) -> Option<&str> {
+@@ -55,25 +105,26 @@ impl Content {
+         &self,
+         mut attribute: impl FnMut(&str) -> Option<String>,
+         mut counter: impl FnMut(&str, Option<&str>, &CounterStyleReference) -> String,
+-    ) -> Option<String> {
++    ) -> Option<ResolvedContent> {
+         let Self::Items(items) = self else {
+             return None;
+         };
+-        Some(
+-            items
+-                .iter()
+-                .map(|item| match item {
+-                    ContentItem::Text(text) => text.clone(),
+-                    ContentItem::Attribute(name) => attribute(name).unwrap_or_default(),
+-                    ContentItem::Counter {
+-                        name,
+-                        separator,
+-                        style,
+-                    } => counter(name, separator.as_deref(), style),
+-                    ContentItem::Image(_) => String::new(),
+-                })
+-                .collect(),
+-        )
++        let mut content = ResolvedContent::default();
++        for item in items {
++            match item {
++                ContentItem::Text(text) => content.push_text(text),
++                ContentItem::Attribute(name) => {
++                    content.push_text(&attribute(name).unwrap_or_default());
++                },
++                ContentItem::Counter {
++                    name,
++                    separator,
++                    style,
++                } => content.push_text(&counter(name, separator.as_deref(), style)),
++                ContentItem::Image(url) => content.pieces.push(ContentPiece::Image(url.clone())),
++            }
++        }
++        Some(content)
+     }
+ }
+ 
+@@ -235,6 +286,30 @@ mod tests {
+         assert!("url(a b)".parse::<Content>().is_err());
+     }
+ 
++    #[test]
++    fn a_list_becomes_pieces_of_text_and_images() {
++        let pieces = |source: &str| {
++            let content: Content = source.parse().unwrap();
++            content
++                .resolve_with_counters(|_| Some("[at]".into()), |_, _, _| "7".into())
++                .unwrap()
++        };
++        let mixed = pieces(r#""a" attr(x) url(1) "" counter(n) "b" url(2) url(3)"#);
++        assert_eq!(mixed.text(), "a[at]7b");
++        let read = (0..mixed.pieces().len()).map(|piece| (mixed.text_of(piece), mixed.image_of(piece)));
++        assert_eq!(
++            read.collect::<Vec<_>>(),
++            [
++                (Some("a[at]"), None),
++                (None, Some("1")),
++                (Some("7b"), None),
++                (None, Some("2")),
++                (None, Some("3")),
++            ]
++        );
++        assert!(pieces("\"\"").pieces().is_empty());
++    }
++
+     #[test]
+     fn text_content_is_tokenized_and_round_trips() {
+         let value: Content = r#""A\41 " attr(data-label) "!""#.parse().unwrap();
+@@ -276,7 +351,8 @@ mod tests {
+                         _ => panic!("unexpected counter request"),
+                     }
+                 )
+-                .as_deref(),
++                .as_ref()
++                .map(ResolvedContent::text),
+             Some("2.III.IV")
+         );
+         for invalid in [
+diff --git a/components/livery/src/values/mod.rs b/components/livery/src/values/mod.rs
+index aca47b623ed..f066758a09f 100644
+--- a/components/livery/src/values/mod.rs
++++ b/components/livery/src/values/mod.rs
+@@ -27,7 +27,7 @@ pub use color::{
+ };
+ pub use computed::ResolveViewport;
+ pub use color_scheme::{ColorScheme, ColorSchemeList, NormalScheme};
+-pub use content::{Content, ContentItem};
++pub use content::{Content, ContentItem, ContentPiece, ResolvedContent};
+ pub use counter_style::{
+     AnonymousCounterStyle, CounterStyleDescriptor, CounterStyleName, CounterStyleReference,
+     CounterStyleRule, CounterStyles, ListStyleType,

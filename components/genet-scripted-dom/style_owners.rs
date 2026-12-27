@@ -175,8 +175,9 @@ mod tests {
     fn a_detached_owner_lives_until_its_change_is_taken() {
         let (mut dom, root, style, link) = page();
         dom.append_child(root, style);
-        dom.remove(style);
-        dom.remove(link);
+        dom.remove_child(style);
+        dom.remove_child(link);
+        assert!(dom.is_live(style) && dom.is_live(link));
         dom.collect([]);
         assert!(dom.is_live(style));
         assert!(!dom.is_live(link));
@@ -194,7 +195,7 @@ mod tests {
         source.append_child(group, style);
         source.set_text_content(style, "p {}");
         source.append_child(root, link);
-        source.remove(group);
+        source.remove_child(group);
         source
             .transfer_detached_subtree_preserving_mutations_to(&mut destination, group)
             .expect("move the group");

@@ -338,6 +338,9 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     fn scroll_by(&mut self, dx: f32, dy: f32) -> bool {
         self.doc.scroll_by(dx, dy)
     }
+    fn scroll_at(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        self.doc.scroll_at(x, y, dx, dy)
+    }
     fn scroll_for_key(&mut self, key: SessionScrollKey) -> bool {
         self.doc.scroll_for_key(scripted_scroll_key(key))
     }

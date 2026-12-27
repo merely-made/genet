@@ -64,6 +64,7 @@ mod pointer_input;
 mod policy;
 mod request_client;
 mod scripts;
+mod scroll;
 mod secure_context;
 mod selector;
 mod streams;
@@ -216,6 +217,7 @@ pub struct HostState {
     pub console: Vec<String>,
     pub viewport_scroll: (f32, f32),
     pub viewport_size: (f32, f32),
+    pub(crate) view_events: scroll::ViewEvents,
     pub window_metrics: Option<SharedWindowMetrics>,
     pub scroll_into_view: Option<NodeId>,
     pub dom: ScriptedDom,
@@ -1373,10 +1375,13 @@ impl<E: ScriptEngine> Runtime<E> {
         delta_y: f64,
         delta_mode: u32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_event_task_top("__dispatchWheel", &[
+        let Some((realm, _)) = dom::adoption::owner_host(&self.host, NodeId::from_raw(raw_node_id)) else {
+            return Ok(false);
+        };
+        let v = self.call_event_task(realm, "__dispatchWheel", &[
             &raw_node_id.to_string(), &x.to_string(), &y.to_string(),
             &delta_x.to_string(), &delta_y.to_string(), &delta_mode.to_string(),
-        ])?;
+        ]).map_err(|error| self.engine_error(&error.to_string()))?;
         let proceed = self.task_boolean(&v)?;
         self.perform_microtask_checkpoint();
         Ok(proceed)
@@ -1797,6 +1802,7 @@ impl<E: ScriptEngine> Runtime<E> {
             Some(format!("now_ms={now_ms}")),
         );
         self.flush_autofocus()?;
+        self.send_view_events()?;
         self.publish_webgl_completions();
         let mut ran = 0usize;
         loop {
@@ -1848,7 +1854,7 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn has_animation_frame_callbacks(&mut self) -> Result<bool, E::Error> {
-        if self.autofocus_pending() {
+        if self.autofocus_pending() || self.view_events_pending() {
             return Ok(true);
         }
         let value = self

@@ -1276,27 +1276,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.cssom.scroll()
     }
 
-    pub fn scroll_for_key(&mut self, key: ScrollKey) -> bool {
-        let (_, height) = self.cssom.viewport();
-        let current = self.cssom.scroll();
-        let next = match key {
-            ScrollKey::Up => (current.0, current.1 - 40.0),
-            ScrollKey::Down => (current.0, current.1 + 40.0),
-            ScrollKey::Left => (current.0 - 40.0, current.1),
-            ScrollKey::Right => (current.0 + 40.0, current.1),
-            ScrollKey::PageUp => (current.0, current.1 - height as f32 * 0.9),
-            ScrollKey::PageDown => (current.0, current.1 + height as f32 * 0.9),
-            ScrollKey::Home => (0.0, 0.0),
-            ScrollKey::End => (0.0, f32::MAX),
-        };
-        self.cssom.scroll_to(next.0, next.1);
-        let moved = self.cssom.scroll() != current;
-        if moved {
-            self.rt.host().borrow_mut().viewport_scroll = self.cssom.scroll();
-        }
-        moved
-    }
-
     pub fn current_document_address(&self) -> String {
         let host = self.rt.host().borrow();
         NavigationFragment::parse(host.base_url.as_deref().unwrap_or("about:blank")).script_visible_url

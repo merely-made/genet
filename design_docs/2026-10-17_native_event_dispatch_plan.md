@@ -3,8 +3,8 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phase 3 in progress (2026-12-14), Phase 4 open. Phase 5 host pointer
-dispatch is on a local branch for review (2026-12-27).** The event classes for
+2026-10-28); Phase 3 in progress (2026-12-14), Phase 4 open. Phase 5 host pointer,
+key, focus and scroll dispatch are on local branches for review (2026-12-27).** The event classes for
 scripts come from one table since 2026-12-26 (§10). Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
@@ -456,9 +456,28 @@ cuts the paths in both cases, including shadow replacements, and drops
 retired or exported IDs during collection and adoption. A slotted element
 can stay connected after its slot leaves.
 
-Still open: wheel and keyboard input across frames, native pen and touch
-translation, test-driver migration, value and file registries and dispatch,
-and the host entry point that drives both owners in one walk.
+### Phase 5: host keys, focus and scroll (2026-12-27)
+
+On `host-keys`, `script-runtime-api/focus.rs` follows the active frame
+elements to the innermost document. Tab uses each document's own focus
+scope and climbs back through the embedding elements. The document session
+keeps wrapping at the edge. A browser host can leave the page instead.
+The two paths share the same walk. A host window losing focus keeps the
+field active, commits pending edits and suppresses input until it returns.
+The focus generation in `dom/bootstrap.js` belongs to the agent: even a
+listener in another document can overtake the current change.
+
+The wheel follows the hit path, independently of focus and capture. It
+fires once. Unless cancelled, the first box or viewport with room consumes
+the movement. Livery records actual changes, including script and focus
+scrolls. `script-runtime-api/scroll.rs` takes one snapshot across documents
+before dispatching resize, scroll and scrollend ahead of animation callbacks.
+Only document scroll events bubble. Listener changes wait for the next turn.
+
+Still open: native pen and touch translation, test-driver migration, smooth
+scrolling and gesture-end timing beyond the instant scrolls here, value and
+file registries and dispatch, and a host entry point driving both owners
+in one walk.
 
 ## 8. Listener-boundary microtask checkpoint (2026-12-09)
 

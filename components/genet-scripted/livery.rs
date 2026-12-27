@@ -83,6 +83,7 @@ struct LiveryState {
     font_faces: ActiveFontFaces,
     scroll: (f32, f32),
     element_scroll: HashMap<NodeId, (f32, f32)>,
+    scroll_targets: scroll::ScrollTargets,
     selection_anchor: Option<(NodeId, usize)>,
     selection_range: Option<TextRange<NodeId>>,
     live_sheets: Option<LiveStylesheetSource>,
@@ -135,12 +136,16 @@ struct LiveFrame {
 
 impl LiveryState {
     fn scroll_page_to(&mut self, x: f32, y: f32) -> (f32, f32) {
+        let before = self.scroll;
         self.scroll = (x.max(0.0), y.max(0.0));
         if let Some(frame) = self.frame.as_mut() {
             let room = |content: f32, view: u32| (content - view as f32).max(0.0);
             self.scroll.0 = (self.scroll.0).min(room(frame.content_extent.0, frame.viewport.0));
             self.scroll.1 = (self.scroll.1).min(room(frame.content_extent.1, frame.viewport.1));
             frame.fragments.set_page_scroll(self.scroll);
+        }
+        if self.scroll != before {
+            self.scroll_targets.add(None);
         }
         self.scroll
     }
@@ -154,6 +159,7 @@ impl LiveryState {
 mod author_sheets;
 mod embedded;
 mod authoring_geometry;
+mod scroll;
 mod style_sheets;
 use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
 use style_sheets::LiveryStyleSheets;
@@ -372,7 +378,9 @@ fn lay_out(
         )?
     };
     let content_extent = page_extent(&styles, &fragments);
-    clamp_element_scroll(&host.dom, &styles, &fragments, &mut state.element_scroll);
+    clamp_element_scroll(
+        &host.dom, &styles, &fragments, &mut state.element_scroll, &mut state.scroll_targets,
+    );
     state.cached_frame = None;
     state.arrangements += 1;
     state.frame = Some(LiveFrame {
@@ -516,6 +524,7 @@ impl LiveryCssom {
             font_faces: ActiveFontFaces::default(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
+            scroll_targets: Default::default(),
             selection_anchor: None,
             selection_range: None,
             live_sheets: None,
@@ -670,6 +679,7 @@ impl LiveryCssom {
             font_faces: ActiveFontFaces::default(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
+            scroll_targets: Default::default(),
             selection_anchor: None,
             selection_range: None,
             live_sheets: Some(LiveStylesheetSource {
@@ -1736,6 +1746,7 @@ fn clamp_element_scroll(
     styles: &StylePlane<NodeId>,
     fragments: &LiveryLayout<NodeId>,
     offsets: &mut HashMap<NodeId, (f32, f32)>,
+    targets: &mut scroll::ScrollTargets,
 ) {
     offsets.retain(|&node, offset| {
         if !dom.is_live(node) {
@@ -1751,8 +1762,12 @@ fn clamp_element_scroll(
             return false;
         };
         let max = metrics.max_offset();
+        let before = *offset;
         offset.0 = offset.0.clamp(0.0, max.0);
         offset.1 = offset.1.clamp(0.0, max.1);
+        if before != *offset {
+            targets.add(Some(node));
+        }
         true
     });
 }
@@ -1839,10 +1854,8 @@ fn show_at(
     ) else {
         return;
     };
-    if !shown.nested.is_empty() {
-        state.element_scroll.extend(shown.nested);
-        state.cached_frame = None;
-        state.arrangements += 1;
+    for (scroller, offset) in shown.nested {
+        state.scroll_element_to(scroller, offset);
     }
     let (x, y) = state.scroll;
     state.scroll_page_to(x + shown.page.0, y + shown.page.1);
@@ -2213,13 +2226,20 @@ impl GeometryHandler for LiveryGeometry {
                 left.unwrap_or(current.0).clamp(0.0, max.0),
                 top.unwrap_or(current.1).clamp(0.0, max.1),
             );
-            if next == current {
-                return;
-            }
-            state.element_scroll.insert(node, next);
-            state.cached_frame = None;
-            state.arrangements += 1;
+            state.scroll_element_to(node, next);
         });
+    }
+
+    fn scroll_from(&self, node: u64, dx: f32, dy: f32) -> Option<(f32, f32)> {
+        self.with_layout(|host, state| state.scroll_from(&host.dom, NodeId::from_raw(node), dx, dy))?
+    }
+
+    fn has_scroll_targets(&self) -> bool {
+        self.state.borrow().scroll_targets.pending()
+    }
+
+    fn take_scroll_targets(&self) -> Vec<Option<u64>> {
+        self.state.borrow_mut().scroll_targets.take()
     }
 
     fn viewport_scroll(&self) -> (f32, f32) {

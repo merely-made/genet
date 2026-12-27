@@ -46,7 +46,7 @@ impl<E: ScriptEngine> Runtime<E> {
         self.aim_from_top(place)
     }
 
-    fn aim_from_top(&self, place: (f64, f64)) -> Vec<Spot> {
+    pub(crate) fn aim_from_top(&self, place: (f64, f64)) -> Vec<Spot> {
         let mut spots = Vec::new();
         let (width, height) = self.host.borrow().viewport_size;
         if !(0.0..f64::from(width)).contains(&place.0)

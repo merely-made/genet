@@ -6573,19 +6573,14 @@
   };
 
   globalThis.__dispatchWheel = function(rawId, x, y, deltaX, deltaY, deltaMode) {
-    var node = wrapNode(__reflectNode(userAgentString(rawId)));
+    var node = wrapNode(nativeFormReflect(userAgentString(rawId)));
     if (!node) { return false; }
-    var proceed = true;
-    for (var i = 0; i < 2; i++) {
-      var type = (i === 0) ? 'wheel' : 'mousewheel';
-      var given = { __proto__: null, bubbles: true, cancelable: hasNonPassiveListener(node, type), view: globalThis,
-        clientX: userAgentNumber(x), clientY: userAgentNumber(y),
-        screenX: userAgentNumber(x), screenY: userAgentNumber(y),
-        deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaMode: userAgentNumber(deltaMode),
-        wheelDeltaX: -userAgentNumber(deltaX) * 120, wheelDeltaY: -userAgentNumber(deltaY) * 120 };
-      if (!fireAt(node, 'WheelEvent', type, given)) proceed = false;
-    }
-    return proceed;
+    return fireAt(node, 'WheelEvent', 'wheel', { __proto__: null,
+      bubbles: true, composed: true, cancelable: hasNonPassiveListener(node, 'wheel'), view: globalThis,
+      clientX: userAgentNumber(x), clientY: userAgentNumber(y),
+      screenX: userAgentNumber(x), screenY: userAgentNumber(y),
+      deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaMode: userAgentNumber(deltaMode),
+      wheelDeltaX: -userAgentNumber(deltaX) * 120, wheelDeltaY: -userAgentNumber(deltaY) * 120 });
   };
 
   Object.defineProperty(globalThis, 'frames', {
@@ -7896,6 +7891,11 @@
           {__proto__:null, bubbles:true, cancelable:true});
         case 'pressLayers': return pressPointer(b, wrapNode(nativeFormReflect(a)));
         case 'windowFocus': hostWindowFocus(b === 'yes'); return true;
+        case 'viewEvent': {
+          if (b === 'resize') return eventCore.fire(globalThis, 'Event', b, {__proto__:null});
+          var scroller = wrapNode(nativeFormReflect(a));
+          return fireAt(scroller, 'Event', b, {__proto__:null, bubbles:scroller === document});
+        }
         case 'focusOutside': return changeFocus(null, undefined, false, null, undefined, true);
         case 'focusTab': {
           var tabbed = nativeFormReflect(a);

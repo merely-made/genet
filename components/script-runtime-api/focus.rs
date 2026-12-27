@@ -7,7 +7,7 @@ use crate::form_submission::key_details;
 use crate::{AgentState, FormKeyModifiers, NodeId, OwnerResolvedCx as _, Runtime};
 
 /// The focused document and the frames on its way out to the top.
-fn path(agent: &AgentState) -> Vec<RealmId> {
+pub(crate) fn path(agent: &AgentState) -> Vec<RealmId> {
     let mut realm = agent.frames.top_realm();
     let mut path = vec![realm];
     while let Some(host) = agent.hosts.get(&realm) {
@@ -175,9 +175,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 return None;
             }
             let host = host.borrow();
-            host.focus_start
-                .or(host.target_node)
-                .filter(|&id| host.dom.is_connected(id))
+            host.focus_start.filter(|&id| host.dom.is_connected(id))
         });
         let next = self.tab_from(realm, after, back).or_else(|| {
             if wrap {

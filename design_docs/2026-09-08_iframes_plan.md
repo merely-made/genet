@@ -2,12 +2,13 @@
 
 **Date:** 2026-09-08
 
-**Current status (2026-11-28).** Genet uses one runtime per agent and one
+**Current status (2026-12-27).** Genet uses one runtime per agent and one
 document realm per browsing context. The `WindowProxy` keeps its identity
 when navigation replaces a document. Scripted Ortet passed headed G5 on both
 engines at the recorded September revision. The
 [Realms plan](2026-11-03_realms_frontier_plan.md) tracks document metadata,
-retained documents, history and remaining navigation behavior.
+retained documents, history and remaining navigation behavior. Host input
+through child documents is on local branches for review (item 11).
 
 The [Fetch plan](2026-10-20_fetch_request_security_plan.md) covers host HTTP
 policy for eager top-document iframe insertion and later `src` changes.
@@ -610,8 +611,13 @@ Named, in the order they would be taken up.
     the host routes mouse and pointer input through frame content boxes. Capture
     and the original press keep the receiving document through a drag. Boundary
     and press paths belong to their document; adoption cuts them rather than
-    transferring hover or a click. Keyboard routing, window focus and wheel
-    chaining still need the focused or hit document's path to the top.
+    transferring hover or a click. On `host-keys` (2026-12-27) the active
+    frame chain routes keys, edits and window focus. An empty child can
+    take Tab, and a focused frame in the parent need not mean the child
+    still has focus. Wheel input follows the pointer instead, scrolling
+    through the child and then the parent without redispatch. See
+    [native dispatch phase 5](2026-10-17_native_event_dispatch_plan.md#phase-5-host-keys-focus-and-scroll-2026-12-27)
+    for the remaining host work.
 
 ---
 

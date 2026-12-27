@@ -3,15 +3,42 @@ use layout_dom_api::LayoutDom;
 use script_engine_api::{RealmId, ScriptEngine};
 use script_runtime_api::FormKeyModifiers;
 
-use super::{LiveryScriptedDocument, report_runtime_task_error};
+use super::{LiveryScriptedDocument, ScrollKey, report_runtime_task_error};
 
 impl<E: ScriptEngine> LiveryScriptedDocument<E> {
+    pub fn scroll_at(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        if self.lifecycle.frozen {
+            return false;
+        }
+        self.send_pointer_work();
+        let moved = self.rt.wheel_at(x, y, dx, dy).unwrap_or_else(|error| {
+            report_runtime_task_error(&mut self.rt, "wheel", error);
+            false
+        });
+        self.flush_dom_capture();
+        moved
+    }
+
     pub fn set_window_focus(&mut self, focused: bool) {
         if let Err(error) = self.rt.set_window_focus(focused) {
             report_runtime_task_error(&mut self.rt, "window focus", error);
         }
         self.flush_dom_capture();
     }
+
+    pub fn scroll_for_key(&mut self, key: ScrollKey) -> bool {
+        self.rt.scroll_from_focus(|height| match key {
+            ScrollKey::Up => (0.0, -40.0),
+            ScrollKey::Down => (0.0, 40.0),
+            ScrollKey::Left => (-40.0, 0.0),
+            ScrollKey::Right => (40.0, 0.0),
+            ScrollKey::PageUp => (0.0, -height * 0.9),
+            ScrollKey::PageDown => (0.0, height * 0.9),
+            ScrollKey::Home => (-f32::MAX, -f32::MAX),
+            ScrollKey::End => (-f32::MAX, f32::MAX),
+        })
+    }
+
     pub fn window_has_focus(&self) -> bool {
         self.rt.window_has_focus()
     }
@@ -53,7 +80,17 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             }
             .unwrap_or_else(|| editing.value.encode_utf16().count().min(u32::MAX as usize) as u32);
             let byte = genet_scripted_dom::form_edit_byte_offset_from_utf16(&editing.value, focus);
-            let caret = self.cssom_of(realm)?.text_control_caret(dom, node, byte)?;
+            let mut caret = self.cssom_of(realm)?.text_control_caret(dom, node, byte)?;
+            let mut place = realm;
+            while place != self.rt.top_realm() {
+                let child = self.rt.host_in_realm(place).ok()?;
+                let (outer, parent, owner) = child.borrow().embedding_element(place)?;
+                let geometry = parent.borrow().geometry.clone()?;
+                let origin = geometry.point_places(owner.raw(), 0.0, 0.0)?.in_content_box;
+                caret[0] -= origin[0];
+                caret[1] -= origin[1];
+                place = outer;
+            }
             genet_render::text_input::text_input_state(dom, node, caret)
         })?
     }

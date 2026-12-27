@@ -121,6 +121,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted/host.rs`
 - `components/genet-scripted/lib.rs`
 - `components/genet-scripted/livery.rs`
+- `components/genet-scripted/livery/scroll.rs`
 - `components/genet-scripted/resource_bridge.rs`
 - `components/genet-scripted/script_fetch.rs`
 - `components/genet-scripted/livery/style_sheets.rs`
@@ -408,6 +409,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/scripts/facts.rs`
 - `components/script-runtime-api/scripts/mod.rs`
 - `components/script-runtime-api/scripts/prepare.rs`
+- `components/script-runtime-api/scroll.rs`
 - `components/script-runtime-api/secure_context.js`
 - `components/script-runtime-api/secure_context.rs`
 - `components/script-runtime-api/selector.rs`

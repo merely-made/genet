@@ -128,11 +128,34 @@ pub(crate) fn send_before_script<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader
     tell(loader, &now);
 }
 
+/// At the last load barrier, a parser sheet with no listener needs neither a task nor a fetch.
+pub(crate) fn delays_load(page: &Page) -> bool {
+    {
+        let host = page.host.borrow();
+        if host.style_events.is_empty() {
+            return false;
+        }
+        if host
+            .style_events
+            .due
+            .iter()
+            .any(|due| !due.from_parser || observed(page, due))
+        {
+            return true;
+        }
+    }
+    page.host.borrow_mut().style_events.due.clear();
+    false
+}
+
+fn observed(page: &Page, due: &Due) -> bool {
+    hears(page, due.owner, "load") || hears(page, due.owner, "error")
+}
+
 /// Parts off the elements that nobody listens to and asks the host how it went with the others,
 /// which loads what isn't there yet.
 fn heard(page: &Page, due: Vec<Due>) -> (Vec<Heard>, Vec<Due>) {
-    let is_heard = |due: &Due| hears(page, due.owner, "load") || hears(page, due.owner, "error");
-    let (heard, unheard): (Vec<_>, Vec<_>) = due.into_iter().partition(is_heard);
+    let (heard, unheard): (Vec<_>, Vec<_>) = due.into_iter().partition(|due| observed(page, due));
     let handler = page.host.borrow().stylesheets.clone();
     let outcome = |due: Due| {
         let outcome = handler.as_ref()?.outcome(due.owner.raw());

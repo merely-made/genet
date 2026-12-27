@@ -132,7 +132,6 @@ fn is_complete(page: &Page) -> bool {
     host.load.stage == Stage::Waiting
         && host.load.images == 0
         && !host.scripts.any_awaited()
-        && host.style_events.is_empty()
         && !frames.any_loading_in(page.realm)
         && !frames.document_is_detached(page.realm)
 }
@@ -144,7 +143,7 @@ pub(crate) fn finish<'cx, E: ScriptEngine + 'cx>(
 ) {
     let mut next = Page::of(agent, realm);
     while let Some(page) = next {
-        if !is_complete(&page) {
+        if !is_complete(&page) || style_events::delays_load(&page) {
             return;
         }
         page.host.borrow_mut().load.stage = Stage::Loaded;

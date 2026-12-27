@@ -137,6 +137,8 @@ Of phase 2, with the answers of Chrome 159 in `genet-scripted/tests/fixtures/sty
   alive until the checkpoint. Then `script-runtime-api/style_events.rs` holds them until
   dispatch. Adoption transfers both kinds of pending work with the subtree. The tests cover
   collection on either side of the checkpoint and moves into a frame before delivery.
+  Once the document is ready, only parser sheets with a listener still hold up window load.
+  The listener check includes handlers installed during `DOMContentLoaded`.
 
 - **2026-12-26.** Phase 1. Six libraries that write their styles from scripts were tried on pages of
   their own. With Emotion, styled-components, Stitches, Aphrodite and JSS no rule reached the page

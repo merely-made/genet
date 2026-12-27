@@ -202,6 +202,33 @@ fn detached_styles_wait_through_collection<E: ScriptEngine>() {
     assert_eq!(run(&mut rt, ""), "");
 }
 
+fn parser_sheets_count_listeners_at_the_load_barrier<E: ScriptEngine>() {
+    for (subscribe, immediate, finished) in [
+        ("", "window", "window"),
+        ("s.onload = told", "", "s load, window"),
+    ] {
+        let sheets = Sheets::default();
+        let mut rt = Runtime::<E>::new().expect("runtime");
+        sheets.install(&mut rt);
+        let html = format!(
+            "<style id=s data-sheet='at hand'></style><script>{HELPERS}
+             var s = document.getElementById('s');
+             document.addEventListener('DOMContentLoaded', () => {{ {subscribe} }});
+             addEventListener('load', () => {{ log('window'); s.onload = told; }});
+             </script>"
+        );
+        rt.parse_document_interleaved(&html, &NoScriptLoader);
+        rt.run_microtasks();
+        let lines = rt.eval("lines.join(', ')").expect("lines");
+        assert_eq!(
+            rt.value_to_string(&lines).unwrap(),
+            immediate,
+            "{subscribe}"
+        );
+        assert_eq!(run(&mut rt, ""), finished, "{subscribe}");
+    }
+}
+
 fn the_window_waits_for_its_sheets<E: ScriptEngine>() {
     let sheets = Sheets::default();
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -257,5 +284,6 @@ both!(
     links_follow_their_attributes,
     only_elements_that_somebody_listens_to_are_asked,
     detached_styles_wait_through_collection,
+    parser_sheets_count_listeners_at_the_load_barrier,
     the_window_waits_for_its_sheets,
 );

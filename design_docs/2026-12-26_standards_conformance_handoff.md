@@ -2,9 +2,9 @@
 
 **Status (2026-12-26): open work, for a new agent to take over.** The rewrite of inline-blocks, line breaking
 and block layout is on `main` ("Lay out inline-blocks in their line, and let Livery break its own lines"); this
-page holds what is left around it. A plan that covers a subject is linked
-and stays the authority; what stands only here is marked *(only here)*. Line numbers move, so search for the
-names. "Design" means the last agent's own proposal, not a ruling, unless it says Mark.
+page holds what is left around it. A plan that covers a subject is linked and stays the authority; what stands
+only here is marked *(only here)*. Line numbers move, so search for the names. "Design" means the last agent's
+own proposal, not a ruling, unless it says Mark.
 
 ## Mark's rulings that bind this work
 
@@ -185,6 +185,30 @@ Netrender's page backend lacks a fill rule on `PathItem` and `ClipKind::Path`, b
 from drawn content (`LayerSpec.mask` is dropped in `paint_list_render/src/emit.rs`), most blend modes, and draws
 double, ridge, inset and outset borders solid. Then clip paths and the [SVG plan](2026-12-23_svg_plan.md).
 Emblem's `pictograph`, Cambium, Graphshell and Turnstone use `paint_list_api` too.
+
+## What changed for hosts
+
+Cambium, Graphshell, Turnstone, Woodshed, Emblem and Isocosm take Genet by `branch = "main"`. None of them used
+the removed names when they were searched.
+
+- **No host sets `Device.resolution`** (only `genet-scripted/livery.rs` does). Boxes, pictures and baselines are
+  painted on whole device pixels now, so at a window scale other than 1 they snap to whole CSS pixels until the
+  host gives its window's scale there. `resolution` media queries become right with it. A host's vector images
+  keep their exact place.
+- Cambium's `tests/tip_layout.rs` waited for this; run it, and `.command-menu-bar` once `inline-flex` works. Its
+  own workarounds for transforms in scroll sizes and for right-to-left tables stay needed.
+- Sizes that move: buttons and drop-downs are as wide as their label, floats beside text count in shrink-to-fit
+  widths, an inline element has one box per line as high as its font, `Range` and `text_rects` give the font's
+  content area, a minimum wins over a smaller maximum, positioned boxes follow their containing block in
+  percentages, `clientWidth` of an inline table holds its borders.
+- New: `LiveryLayout::text_rects`, `Size::Stretch` and `FlexBasis { Content, Width(Size) }` in Livery,
+  `BlockSizeValue::Stretch`, `BoxRatio`, `PositionedBoxGeometry::with_size`, `TableFragments::cells_by_track`,
+  `InlineContent` with `AlgorithmTree::with_lines` in Buckram.
+- Gone or changed: `BlockAlgorithm`, `BlockDeferral`, `set_column_line_reader`,
+  `Fragment::from_physical_with_logical` (now `from_physical`),
+  `FloatLineConstraints::horizontal_physical_space` (now `line_left_space`), `propagate_baselines()` (now
+  `propagate_baselines_within(root)`), `fragmentation_output()` gives a value, `static_layout` is the margin
+  box, four fields of `TextShapingStats`. `max-width: auto` and `width: none` are refused.
 
 ## Not this work
 

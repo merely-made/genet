@@ -1,7 +1,8 @@
 # Style sheets for scripts
 
-**Status (2026-12-26).** Phases 1 and 2 built, but for the sheets of other sites. Phases 3 and 4 are
-open.
+**Status (2026-12-26): in progress.** Phase 1 built. Phase 2 imports and events are on
+`load-events` for review. Reading sheets from other sites, replacement timing, alternate
+sheets and phases 3 and 4 remain open.
 
 A script could read the rules of a sheet and change some of them. Every rule object asked for its
 rule by the place it stood at, so an object went dead when its rule or its sheet left the page. A
@@ -64,9 +65,9 @@ elements, and `shadowRoot.styleSheets` lists the sheets of a shadow tree.
 
 ### Phase 2: sheets that come later
 
-An `@import` that a script inserts has no sheet, because only the loader of the page asks for
-sheets. `<style>` and `<link>` never fire `load` or `error`. A `<style>` whose children change keeps
-its sheet when the text stays the same, with all that scripts have put into it.
+An inserted `@import` now goes through the document's sheet loader. A change to the children
+of a `<style>` replaces the sheet even if its text stays the same. Each such change gets an
+event. A `<link>` instead drops superseded requests. An address change alone keeps the sheet.
 
 Still open: `cssRules` of a sheet from another site isn't refused. That needs the mode of the request
 and the headers of the answer, which `ResourceResponse` doesn't have.
@@ -89,6 +90,11 @@ set of trees that adopted it and its place in the order of each.
 `CSSFontPaletteValuesRule` and `CSSFontFeatureValuesRule` come with the rules that they show.
 
 ## Findings
+
+**2026-12-26.** Keeping a detached style node in the DOM arena does not keep its script
+object alive. A collection before the checkpoint or between the checkpoint and the task
+can discard its listener. `HostState::keeps_tree` must cover the same pending owners as
+the DOM collector, including after the node moves into another frame.
 
 Every answer of phase 1 was compared with Chrome 159. Genet follows the standard where Chrome
 doesn't:
@@ -125,6 +131,12 @@ Of phase 2, with the answers of Chrome 159 in `genet-scripted/tests/fixtures/sty
 - Alternative style sheets aren't read, so they have no events, and a script can't switch them on.
 
 ## Progress
+
+- **2026-12-26.** Phase 2, local branch `load-events`. The document loader tracks import
+  failures and sheet generations. `genet-scripted-dom/style_owners.rs` keeps changed elements
+  alive until the checkpoint. Then `script-runtime-api/style_events.rs` holds them until
+  dispatch. Adoption transfers both kinds of pending work with the subtree. The tests cover
+  collection on either side of the checkpoint and moves into a frame before delivery.
 
 - **2026-12-26.** Phase 1. Six libraries that write their styles from scripts were tried on pages of
   their own. With Emotion, styled-components, Stitches, Aphrodite and JSS no rule reached the page

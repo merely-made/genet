@@ -18,7 +18,7 @@ pub(super) struct Piece {
     pub(super) kind: PieceKind,
     pub(super) level: u8,
     pub(super) x: f32,
-    pub(super) width: f32,
+    pub(super) end: f32,
 }
 
 pub(super) struct LineContent {
@@ -108,13 +108,28 @@ impl LineContent {
             self.advances[index] += before + after;
             self.leads[index] = before;
         }
+    }
+
+    /// Advance in the same order as the glyphs. Adding a subtotal at each
+    /// span boundary would let a change of colour move the next letter.
+    pub(super) fn position<Id>(&mut self, tape: &Tape<'_, Id>, mut x: f32) -> f32 {
+        let start = self.line.start.cluster;
         for piece in &mut self.pieces {
-            if let PieceKind::Text { clusters, .. } = &piece.kind {
-                let clusters = clusters.start - self.line.start.cluster
-                    ..clusters.end - self.line.start.cluster;
-                piece.width = self.advances[clusters].iter().sum();
+            piece.x = x;
+            match &piece.kind {
+                PieceKind::Atom(atom) => x += tape.atoms[*atom].line_width,
+                PieceKind::Text { clusters, .. } => {
+                    let advances = &self.advances[clusters.start - start..clusters.end - start];
+                    if piece.level % 2 == 1 {
+                        advances.iter().rev().for_each(|advance| x += advance);
+                    } else {
+                        advances.iter().for_each(|advance| x += advance);
+                    }
+                },
             }
+            piece.end = x;
         }
+        x
     }
 
     fn pieces_of<Id: Copy + Eq + Hash>(&self, tape: &Tape<'_, Id>, items: &[Item]) -> Vec<Piece> {
@@ -134,13 +149,13 @@ impl LineContent {
             });
         let mut pieces: Vec<Piece> = Vec::new();
         for item in items {
-            let (kind, level, width) = match *item {
+            let (kind, level) = match *item {
                 Item::Atom(atom) => {
                     let level = match tape.atoms[atom].kind {
                         AtomKind::Atomic(ordinal) => levels.at_atomic(ordinal),
                         _ => levels.base,
                     };
-                    (PieceKind::Atom(atom), level, tape.atoms[atom].line_width)
+                    (PieceKind::Atom(atom), level)
                 },
                 Item::Cluster(index) => {
                     let cluster = &tape.shaped.clusters[index];
@@ -157,7 +172,6 @@ impl LineContent {
                     } else {
                         levels.at_text(start)
                     };
-                    let width = self.advance(index);
                     if let Some(piece) = pieces.last_mut()
                         && piece.level == level
                         && let PieceKind::Text { span, clusters } = &mut piece.kind
@@ -165,18 +179,17 @@ impl LineContent {
                         && tape.shaped.clusters[clusters.start].run == cluster.run
                     {
                         clusters.end = index + 1;
-                        piece.width += width;
                         continue;
                     }
                     let clusters = index..index + 1;
-                    (PieceKind::Text { span: of, clusters }, level, width)
+                    (PieceKind::Text { span: of, clusters }, level)
                 },
             };
             pieces.push(Piece {
                 kind,
                 level,
                 x: 0.0,
-                width,
+                end: 0.0,
             });
         }
         pieces

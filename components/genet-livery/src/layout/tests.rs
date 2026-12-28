@@ -2008,8 +2008,15 @@ fn a_collapsed_space_keeps_the_start_of_an_inline_on_its_line() {
         .collect::<Vec<_>>();
     let marker = containing_fragments.first().expect("empty first fragment");
     assert_eq!(marker.width, 0.0);
-    let middle = marker.y + marker.height / 2.0;
-    assert_eq!(middle, rect_for("container").y + 10.0);
+    // An odd pixel of leading sits below the font. The empty fragment
+    // shares the prefix's font box on the first line.
+    assert_eq!((marker.y, marker.height), (prefix.y, prefix.height));
+    let range = layout.text_range_for_text("BBBBBB").expect("prefix text");
+    let selection = layout.text_selection(range).expect("prefix line");
+    let [line] = selection.rects[..] else {
+        panic!("the prefix stays on one line");
+    };
+    assert_eq!((line.y, line.height), (rect_for("container").y, 20.0));
     assert_eq!(
         rect_for("first"),
         PhysicalRect {

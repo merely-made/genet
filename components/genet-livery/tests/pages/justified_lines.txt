@@ -36,12 +36,15 @@ css: html, body { margin: 0; } body { font: 10px/1 a; width: 60px } b { font-wei
 .text 0 12 50 10
 <div class="j"><span class="i"></span> <span class="i k"></span> xxxxx</div>
 == ideographs
+.css @font-face { font-family: squares; src: url(squares.ttf) } .j { font-family: a, squares }
 .text 0 0 40 10 | 50 0 40 10 | 0 10 30 10
 <div class="j">字字字字 字字字字字字字</div>
 == ideographs and letters
+.css @font-face { font-family: squares; src: url(squares.ttf) } .j { font-family: a, squares }
 .text 0 0 90.032 10 | 0 10 70 10
 <div class="j">字x字x xxxxxxx</div>
 == hangul
+.css @font-face { font-family: squares; src: url(squares.ttf) } .j { font-family: a, squares }
 .text 0 0 40 10 | 50 0 40 10 | 0 10 30 10
 <div class="j">가가가가 가가가가가가가</div>
 == pre-wrap two spaces

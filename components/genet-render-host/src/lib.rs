@@ -880,6 +880,9 @@ impl RenderCore {
         (tex, view)
     }
 
+    /// The first blocking raster on a native CPU adapter allows 30 seconds
+    /// for shader startup. Set `GENET_SOFTWARE_RASTER_STARTUP_SECS` to a
+    /// positive number of seconds to override it. Later waits allow five seconds.
     pub fn try_rasterize_scaled_for(
         &self,
         surface: u64,
@@ -1081,7 +1084,8 @@ impl RenderCore {
     fn qualify_native_raster(&self) -> Result<(), RasterizeFailure> {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let timeout = self.take_blocking_raster_timeout();
+        let deadline = std::time::Instant::now() + timeout;
         loop {
             if let Some(loss) = self.device_failure() {
                 return Err(RasterizeFailure::DeviceLost(loss));
@@ -1100,16 +1104,20 @@ impl RenderCore {
                 .checked_duration_since(std::time::Instant::now())
                 .filter(|remaining| !remaining.is_zero())
                 .ok_or_else(|| {
-                    Self::native_raster_unavailable(
-                        "native Classic quality completion exceeded five seconds",
-                    )
+                    Self::native_raster_unavailable(format!(
+                        "native Classic quality completion exceeded {timeout:?}"
+                    ))
                 })?;
             if let Err(error) = self.device().poll(wgpu::PollType::Wait {
                 submission_index: None,
-                timeout: Some(remaining),
+                timeout: Some(remaining.min(native_frame::PATIENCE)),
             }) {
                 if let Some(loss) = self.device_failure() {
                     return Err(RasterizeFailure::DeviceLost(loss));
+                }
+                // Recheck quality and loss between waits on the same submission.
+                if matches!(error, wgpu::PollError::Timeout) && remaining > native_frame::PATIENCE {
+                    continue;
                 }
                 return Err(Self::native_raster_unavailable(format!(
                     "native Classic quality completion failed: {error}"

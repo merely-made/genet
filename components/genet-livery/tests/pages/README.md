@@ -32,4 +32,6 @@ rewrites all numbers of the file, so look at the diff: only the new page should
 change.
 
 Use letters that Ahem has. Others come from a font of the system, and their
-widths differ from one machine to the next.
+widths differ from one machine to the next. For `字` and `가`, use the
+`squares.ttf` fallback as in `justified_lines.txt`. Both letters have a
+one-em advance. Run `squares.py` to regenerate this test font.

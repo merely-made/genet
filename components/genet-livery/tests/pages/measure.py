@@ -114,6 +114,9 @@ def ids(marks):
 def document(css, marks, body, face):
     doctype = "" if ".quirks" in marks else "<!DOCTYPE html>"
     style = " ".join([face, css, *value(marks, "css")])
+    if "url(squares.ttf)" in style:
+        font = base64.b64encode((HERE / "squares.ttf").read_bytes()).decode()
+        style = style.replace("url(squares.ttf)", f"url(data:font/ttf;base64,{font})")
     return (
         f"{doctype}<html><head><style>{style}</style></head><body>{body}</body></html>"
     )

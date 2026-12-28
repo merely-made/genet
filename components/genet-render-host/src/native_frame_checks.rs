@@ -1,5 +1,25 @@
 use super::*;
 
+impl RenderCore {
+    /// A software adapter may compile its shaders on the CPU during the first
+    /// submission. Only the first blocking raster on this core gets that time.
+    pub(crate) fn take_blocking_raster_timeout(&self) -> Duration {
+        let started = &self.native_frames.blocking_raster_started;
+        let adapter = &self.renderer.wgpu_device.core.adapter;
+        if started.swap(true, std::sync::atomic::Ordering::Relaxed)
+            || adapter.get_info().device_type != wgpu::DeviceType::Cpu
+        {
+            return PATIENCE;
+        }
+        let seconds = std::env::var("GENET_SOFTWARE_RASTER_STARTUP_SECS")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|seconds| *seconds > 0)
+            .unwrap_or(30);
+        Duration::from_secs(u64::from(seconds))
+    }
+}
+
 impl Qualification {
     pub(super) fn check_live(&self) -> Result<Arc<RenderCore>, RasterizeFailure> {
         if let Some(loss) = &self

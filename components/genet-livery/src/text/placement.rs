@@ -156,10 +156,7 @@ impl TextSystem {
             if style.direction == Direction::Ltr {
                 x += indent;
             }
-            for piece in &mut line.content.pieces {
-                piece.x = x;
-                x += piece.width;
-            }
+            x = line.content.position(tape, x);
             if !line.line_box.phantom {
                 if style.direction == Direction::Ltr {
                     x -= line.content.ends.hanging + line.content.ends.hanging_if_needed;
@@ -192,7 +189,7 @@ impl TextSystem {
         let line_fragment = Fragment {
             x: piece.x,
             y: line.top,
-            width: piece.width.max(0.0),
+            width: (piece.end - piece.x).max(0.0),
             height: line.line_box.height.max(0.0),
         };
         let position = boxes.position(tape, piece);
@@ -350,7 +347,7 @@ impl TextSystem {
         RunLines {
             baseline,
             from: piece.x,
-            to: piece.x + piece.width.max(0.0),
+            to: piece.end.max(piece.x),
             said: None,
             start: piece.x,
             central: line_central_baseline(tape.paragraph.style),
@@ -411,7 +408,7 @@ fn place_inline_boxes<Id: Copy + Eq + Hash>(
                 (atom.owners.as_slice(), is_own.then_some(atom.source))
             },
         };
-        let end = piece.x + piece.width;
+        let end = piece.end;
         let mut depth = 0;
         for source in owners.iter().copied().chain(own) {
             if open.get(depth).is_some_and(|open| open.source != source) {

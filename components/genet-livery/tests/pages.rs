@@ -104,6 +104,9 @@ fn lay_out(page: &Page) -> LiveryDocument<StaticDocument> {
     let device = Device::screen(WINDOW.0 as f32, WINDOW.1 as f32);
     let mut document = LiveryDocument::new(dom, StyleSet::page(&[&css]), device);
     document.set_font_resource("a.ttf", AHEM.to_vec());
+    if page.css.contains("squares.ttf") {
+        document.set_font_resource("squares.ttf", include_bytes!("pages/squares.ttf").to_vec());
+    }
     document.frame(WINDOW.0, WINDOW.1).expect("a layout");
     document
 }

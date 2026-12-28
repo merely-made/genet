@@ -12,7 +12,7 @@ use std::{
 
 type Scope = Pin<Box<dyn Future<Output = Option<wgpu::Error>> + Send>>;
 type Wake = Arc<dyn Fn() + Send + Sync>;
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(super) const PATIENCE: Duration = Duration::from_secs(5);
 mod availability;
 pub use availability::NativeFrameWaiter;
 mod timing;
@@ -25,6 +25,7 @@ pub(crate) struct NativeFrames {
     worker: Arc<Worker>,
     changed: Arc<Condvar>,
     batch_counter: std::sync::atomic::AtomicU64,
+    blocking_raster_started: std::sync::atomic::AtomicBool,
     diagnostic: std::sync::atomic::AtomicBool,
 }
 #[derive(Default)]

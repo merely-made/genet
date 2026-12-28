@@ -17,6 +17,32 @@ fn scene() -> Scene {
     scene.push_rect(0., 0., 32., 24., [0.25, 0.5, 0.75, 1.]);
     scene
 }
+
+#[test]
+#[ignore = "actual GPU; run in a fresh process with an empty driver shader cache"]
+fn the_first_blocking_raster_finishes_and_matches_the_next_one() {
+    let core = core();
+    let scene = scene();
+    let draw = || {
+        let (texture, _) = core
+            .try_rasterize_scaled_for(
+                101,
+                &scene,
+                32,
+                24,
+                ColorLoad::Clear(wgpu::Color::TRANSPARENT),
+                1.,
+            )
+            .expect("the device finished the checked frame");
+        assert_eq!(core.renderer.vello_curve_quality_status(), Some((0, 0)));
+        pixels(&core, &texture)
+    };
+    let first = draw();
+    assert!(!first.is_blank());
+    assert_eq!(first.rgba, draw().rgba);
+    assert_eq!(core.take_blocking_raster_timeout(), PATIENCE);
+}
+
 fn draw(frame: &NativeFrameSubmission, scene: &Scene) -> (wgpu::Texture, wgpu::TextureView) {
     frame
         .rasterize(

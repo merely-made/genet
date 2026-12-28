@@ -133,7 +133,8 @@ fn colours_inside_one_font_do_not_move_its_letters() {
         let mut places = Vec::new();
         for node in laid.texts() {
             let text = laid.layout.shown_text(node).unwrap();
-            let clusters = laid.clusters(node);
+            let mut clusters = laid.clusters(node);
+            clusters.sort_by_key(|cluster| cluster.range.start);
             places.extend(clusters.into_iter().map(|cluster| {
                 let TextCluster { range, rect, .. } = cluster;
                 (text[range].to_owned(), [rect.x, rect.width])
@@ -147,6 +148,14 @@ fn colours_inside_one_font_do_not_move_its_letters() {
     assert_eq!(f, i, "both are half of one glyph");
     assert_eq!(places("<p>an <i>of</i><i>f</i>ice</p>"), plain);
     assert_eq!(places("<p>an off<i>i</i>ce</p>"), plain);
+    for word in ["an office", "שלום עולם"] {
+        let whole = places(&format!("<p>{word}</p>"));
+        for (at, _) in word.char_indices().skip(1) {
+            let (before, after) = word.split_at(at);
+            let split = format!("<p>{before}<i>{after}</i></p>");
+            assert_eq!(places(&split), whole, "{split}");
+        }
+    }
 }
 
 #[test]

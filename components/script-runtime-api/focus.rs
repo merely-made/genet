@@ -6,25 +6,15 @@ use crate::dom::reflect_pinned;
 use crate::form_submission::key_details;
 use crate::{AgentState, FormKeyModifiers, NodeId, OwnerResolvedCx as _, Runtime};
 
-/// The focused document and the frames on its way out to the top.
-pub(crate) fn path(agent: &AgentState) -> Vec<RealmId> {
-    let mut realm = agent.frames.top_realm();
-    let mut path = vec![realm];
-    while let Some(host) = agent.hosts.get(&realm) {
-        let host = host.borrow();
-        let Some(frame) = host
+/// The top document down to the document that holds focus.
+pub(crate) fn path(agent: &AgentState) -> impl Iterator<Item = RealmId> + '_ {
+    std::iter::successors(Some(agent.frames.top_realm()), |realm| {
+        let host = agent.hosts.get(realm)?.borrow();
+        let frame = host
             .focused_node
-            .filter(|&id| host.enters_frame && host.dom.is_connected(id))
-        else {
-            break;
-        };
-        let Some(child) = agent.frames.shown_by(frame) else {
-            break;
-        };
-        realm = child;
-        path.push(realm);
-    }
-    path
+            .filter(|&id| host.enters_frame && host.dom.is_connected(id))?;
+        agent.frames.shown_by(frame)
+    })
 }
 
 pub(crate) struct FocusFact;
@@ -49,7 +39,7 @@ impl<E: ScriptEngine> NativeFn<E> for FocusFact {
             let a = agent.borrow();
             let document = |a: &AgentState, r| a.hosts.get(&r).map(|h| h.borrow().dom.document());
             match what.as_str() {
-                "holder" if !a.focus_outside => path(&a).last().and_then(|&r| document(&a, r)),
+                "holder" if !a.focus_outside => path(&a).last().and_then(|r| document(&a, r)),
                 "shown" => a.frames.shown_by(node.id()).and_then(|r| document(&a, r)),
                 "around" => node
                     .host()
@@ -58,7 +48,7 @@ impl<E: ScriptEngine> NativeFn<E> for FocusFact {
                     .map(|(_, _, frame)| frame),
                 "has" => {
                     return cx.make_string(
-                        if !a.window_blurred && !a.focus_outside && path(&a).contains(&realm) {
+                        if !a.window_blurred && !a.focus_outside && path(&a).any(|r| r == realm) {
                             "1"
                         } else {
                             ""
@@ -78,10 +68,7 @@ impl<E: ScriptEngine> NativeFn<E> for FocusFact {
 
 impl<E: ScriptEngine> Runtime<E> {
     pub fn focused_place(&self) -> RealmId {
-        path(&self.agent.borrow())
-            .last()
-            .copied()
-            .unwrap_or_else(|| self.top_realm())
+        path(&self.agent.borrow()).last().expect("top document")
     }
 
     pub fn window_has_focus(&self) -> bool {
@@ -89,10 +76,18 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn focused_node(&self) -> Option<NodeId> {
-        let host = self.host_in_realm(self.focused_place()).ok()?;
-        let host = host.borrow();
-        host.focused_node
-            .filter(|&id| FocusScope::new(&host.dom, host.dom.document()).available(id))
+        self.focused_target().1
+    }
+
+    /// Resolve both parts of the target before a listener can change focus.
+    pub fn focused_target(&self) -> (RealmId, Option<NodeId>) {
+        let realm = self.focused_place();
+        let node = self.host_in_realm(realm).ok().and_then(|host| {
+            let host = host.borrow();
+            host.focused_node
+                .filter(|&id| FocusScope::new(&host.dom, host.dom.document()).available(id))
+        });
+        (realm, node)
     }
 
     fn focus_document(&self, realm: RealmId) -> Option<NodeId> {
@@ -166,12 +161,12 @@ impl<E: ScriptEngine> Runtime<E> {
         if !self.window_has_focus() {
             return Ok(false);
         }
-        let realm = self.focused_place();
-        let host = self.host_in_realm(realm).expect("active focus host");
-        let after = self.focused_node().or_else(|| {
+        let (realm, node) = self.focused_target();
+        let after = node.or_else(|| {
             if self.agent.borrow().focus_outside {
                 return None;
             }
+            let host = self.host_in_realm(realm).ok()?;
             let host = host.borrow();
             host.focus_start.filter(|&id| host.dom.is_connected(id))
         });

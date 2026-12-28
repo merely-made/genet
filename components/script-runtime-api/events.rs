@@ -438,7 +438,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
                 .with_dom(|dom| dom.is_live(node).then(|| RelatedNode::new(dom, node))),
             _ => None,
         };
-        let fallback = (has('t') && event_type == "wheel").then_some("mousewheel");
+        let fallback = if has('t') { genet_events::trusted_fallback(&event_type) } else { None };
         let is_heard = event.activation_event || registry.borrow().has_type(&event_type)
             || fallback.is_some_and(|name| registry.borrow().has_type(name));
         if !is_heard && !leaves_a_shadow_tree(cx, target, related.as_ref())? {

@@ -47,8 +47,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if !self.window_has_focus() {
             return None;
         }
-        let realm = self.rt.focused_place();
-        let node = self.rt.focused_node()?;
+        let (realm, node) = self.rt.focused_target();
+        let node = node?;
         let host = self.rt.host_in_realm(realm).ok()?;
         let host = host.borrow();
         Some(read(realm, &host.dom, node))

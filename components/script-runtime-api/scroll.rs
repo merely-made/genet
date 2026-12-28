@@ -66,7 +66,7 @@ impl<E: ScriptEngine> Runtime<E> {
         if !self.window_has_focus() || self.agent.borrow().focus_outside {
             return false;
         }
-        let path = crate::focus::path(&self.agent.borrow());
+        let path: Vec<_> = crate::focus::path(&self.agent.borrow()).collect();
         for realm in path.into_iter().rev() {
             let Ok(host) = self.host_in_realm(realm) else {
                 continue;

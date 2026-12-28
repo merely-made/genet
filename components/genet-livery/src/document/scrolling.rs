@@ -35,9 +35,15 @@ where
             y + self.scroll.1,
         );
         let step = node.and_then(|node| {
-            std::iter::once(node)
-                .chain(crate::scroll_geometry::carriers(&layout.fragments, node))
-                .find_map(|id| Some((id, self.scroll_step(layout, id, dx, dy)?)))
+            crate::scroll_step(
+                &self.dom,
+                &layout.styles,
+                &layout.fragments,
+                &self.nested_scroll,
+                node,
+                (dx, dy),
+                |_| false,
+            )
         });
         let Some((scrolled, next)) = step else {
             return self.scroll_by(dx, dy);
@@ -191,34 +197,6 @@ where
         }
     }
 
-    pub(in crate::document) fn scroll_step(
-        &self,
-        layout: &LayoutState<D::NodeId>,
-        node: D::NodeId,
-        dx: f32,
-        dy: f32,
-    ) -> Option<(f32, f32)> {
-        let style = layout.styles.get(node)?;
-        if !self.is_scroll_container(style) {
-            return None;
-        }
-        let (max_x, max_y) = self.scroll_extent(layout, node);
-        let current = self.nested_scroll.get(&node).copied().unwrap_or((0.0, 0.0));
-        let next = (
-            if self.scrolls_x(style) {
-                (current.0 + dx).clamp(0.0, max_x)
-            } else {
-                current.0
-            },
-            if self.scrolls_y(style) {
-                (current.1 + dy).clamp(0.0, max_y)
-            } else {
-                current.1
-            },
-        );
-        if next == current { None } else { Some(next) }
-    }
-
     pub(in crate::document) fn scroll_extent(
         &self,
         layout: &LayoutState<D::NodeId>,
@@ -229,20 +207,8 @@ where
             .max_offset()
     }
 
-    pub(in crate::document) fn is_scroll_container(&self, style: &livery::ComputedValues) -> bool {
-        self.scrolls_x(style) || self.scrolls_y(style)
-    }
-
     pub(in crate::document) fn clips_content(&self, style: &livery::ComputedValues) -> bool {
         style.overflow_x != Overflow::Visible || style.overflow_y != Overflow::Visible
-    }
-
-    pub(in crate::document) fn scrolls_x(&self, style: &livery::ComputedValues) -> bool {
-        matches!(style.overflow_x, Overflow::Auto | Overflow::Scroll)
-    }
-
-    pub(in crate::document) fn scrolls_y(&self, style: &livery::ComputedValues) -> bool {
-        matches!(style.overflow_y, Overflow::Auto | Overflow::Scroll)
     }
 
     pub(in crate::document) fn scrollable_axes(

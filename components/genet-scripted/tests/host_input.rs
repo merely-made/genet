@@ -242,6 +242,44 @@ fn fallback<E: ScriptEngine>() {
     );
 }
 
+fn changed_listeners<E: ScriptEngine>() {
+    let mut doc = open::<E>(SCROLLERS);
+    doc.evaluate(
+        r#"
+        var log=[], hit=document.querySelector('#hit'), box=document.querySelector('#box');
+        function modern() { log.push('removed') }
+        box.addEventListener('wheel', modern, { passive:true });
+        box.addEventListener('mousewheel', e => {
+            e.preventDefault();
+            log.push([e.type,e.cancelable,e.defaultPrevented].join(':'));
+        }, { passive:false });
+        hit.addEventListener('wheel', () => box.removeEventListener('wheel', modern),
+            { once:true, passive:true });
+    "#,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        assert!(doc.scroll_at(15.0, 15.0, 0.0, 5.0));
+    }
+    assert_eq!(
+        doc.evaluate_to_string("log.concat(box.scrollTop).join('/')")
+            .unwrap(),
+        "mousewheel:false:false/mousewheel:true:true/5"
+    );
+}
+
+fn hidden_axis<E: ScriptEngine>() {
+    let mut doc = open::<E>(&SCROLLERS.replace("overflow:auto", "overflow:hidden auto"));
+    doc.evaluate("var box=document.querySelector('#box'); box.scrollLeft=20")
+        .unwrap();
+    assert!(doc.scroll_at(15.0, 15.0, 40.0, 30.0));
+    assert_eq!(
+        doc.evaluate_to_string("[box.scrollLeft,box.scrollTop,scrollY].join()")
+            .unwrap(),
+        "20,30,0"
+    );
+}
+
 fn zero_boxes<E: ScriptEngine>() {
     let mut doc = open::<E>(
         r#"<!doctype html><style>
@@ -281,6 +319,14 @@ macro_rules! cases {
         #[test]
         fn trusted_wheel_uses_one_event_and_a_per_target_legacy_name() {
             super::fallback::<$engine>();
+        }
+        #[test]
+        fn wheel_checks_the_listeners_again_at_each_target() {
+            super::changed_listeners::<$engine>();
+        }
+        #[test]
+        fn wheel_preserves_the_script_offset_on_a_hidden_axis() {
+            super::hidden_axis::<$engine>();
         }
         #[test]
         fn tab_reaches_rendered_zero_size_boxes_but_not_hidden_fields() {

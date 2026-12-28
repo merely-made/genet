@@ -1,4 +1,4 @@
-use super::{LiveryState, NodeId, ScriptedDom, is_scroll_container, root_and_body, scroll_metrics};
+use super::{LiveryState, NodeId, ScriptedDom, root_and_body};
 use layout_dom_api::{LayoutDom, QuirksMode};
 use livery::values::Overflow;
 use std::collections::HashSet;
@@ -53,28 +53,15 @@ impl LiveryState {
         let holds_page = |node| {
             root == Some(node) || (body == Some(node) && dom.quirks_mode() == QuirksMode::Quirks)
         };
-        let nested = std::iter::once(hit)
-            .chain(genet_livery::carriers(&frame.fragments, hit))
-            .find_map(|node| {
-                let style = frame.styles.get(node)?;
-                if holds_page(node) || !is_scroll_container(style) {
-                    return None;
-                }
-                let max = scroll_metrics(dom, &frame.styles, &frame.fragments, node)?.max_offset();
-                let current = self.element_scroll.get(&node).copied().unwrap_or_default();
-                let step = |value: f32, overflow, delta: f32, end: f32| {
-                    if matches!(overflow, Overflow::Auto | Overflow::Scroll) {
-                        (value + delta).clamp(0.0, end)
-                    } else {
-                        value
-                    }
-                };
-                let next = (
-                    step(current.0, style.overflow_x, dx, max.0),
-                    step(current.1, style.overflow_y, dy, max.1),
-                );
-                (next != current).then_some((node, next))
-            });
+        let nested = genet_livery::scroll_step(
+            dom,
+            &frame.styles,
+            &frame.fragments,
+            &self.element_scroll,
+            hit,
+            (dx, dy),
+            holds_page,
+        );
         if let Some((node, next)) = nested {
             self.scroll_element_to(node, next);
             return Some(self.scroll);

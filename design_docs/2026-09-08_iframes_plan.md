@@ -615,7 +615,9 @@ Named, in the order they would be taken up.
     frame chain routes keys, edits and window focus. An empty child can
     take Tab, and a focused frame in the parent need not mean the child
     still has focus. Wheel input follows the pointer instead, scrolling
-    through the child and then the parent without redispatch. See
+    through the child and then the parent without redispatch. As of 2026-12-28,
+    key and field reads resolve the document and node in one walk. Each frame
+    uses Livery's shared scroll step before handing off to its parent. See
     [native dispatch phase 5](2026-10-17_native_event_dispatch_plan.md#phase-5-host-keys-focus-and-scroll-2026-12-27)
     for the remaining host work.
 

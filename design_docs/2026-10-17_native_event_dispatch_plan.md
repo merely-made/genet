@@ -478,7 +478,14 @@ through to the next target. Unless cancelled, the first box or viewport with roo
 the movement. Livery records actual changes, including script and focus
 scrolls. `script-runtime-api/scroll.rs` takes one snapshot across documents
 before dispatching resize, scroll and scrollend ahead of animation callbacks.
-Only document scroll events bubble. Listener changes wait for the next turn.
+Only document scroll events bubble. Scrolls caused by listeners wait for the next turn.
+
+**2026-12-28.** Livery's `scroll_step` finds the first box that can move
+for both document types. The caller still handles the page and frame edges.
+Wheel cancellation and dispatch use the same listener rule. Dispatch checks
+again at each target because an earlier listener may have changed the list.
+Focus resolves the document and field together. Only keyboard scrolling
+needs to save the frame path to walk it backwards.
 
 Still open: native pen and touch translation, test-driver migration, smooth
 scrolling and gesture-end timing beyond the instant scrolls here, value and

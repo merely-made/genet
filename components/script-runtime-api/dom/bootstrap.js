@@ -7668,13 +7668,15 @@
     }
     return path;
   }
-  function changeFocus(next, source, force, child, shows, outside, windowOnly) {
+  function changeFocus(next, source, options) {
     var here = privateGet(documentPlatforms, document);
     if (!here) return false;
     if (next) {
       var owner = focusPlatform(next);
-      if (owner && owner !== here) return owner.changeFocus(next, source, force, child, shows);
+      if (owner && owner !== here) return owner.changeFocus(next, source, options);
     }
+    var force = options && options.force, shows = options && options.shows;
+    var outside = options && options.outside, windowOnly = options && options.windowOnly;
     var before = platformOfDocument(focusFact(docRef, 'holder'));
     var old = before && before.focused();
     if (windowOnly && before === here) return true;
@@ -7760,7 +7762,7 @@
     if (!gains && turn === focusSteps.focusGeneration) here.tellWindow('blur');
   }
   if (globalThis.window === globalThis) {
-    globalThis.focus = function focus() { changeFocus(null, 'script', false, null, undefined, false, true); };
+    globalThis.focus = function focus() { changeFocus(null, 'script', { __proto__: null, windowOnly: true }); };
   }
   function installFocus(focusPrototype, namespace) {
     function focusRef(node) {
@@ -7776,7 +7778,7 @@
         stays = !!options.preventScroll;
       }
       var next = nativeControlGet(ref, 'focus:resolve');
-      if (next && changeFocus(next, 'script', false, null, shows) && !stays) nativeControlGet(next, 'focus:show');
+      if (next && changeFocus(next, 'script', { __proto__: null, shows }) && !stays) nativeControlGet(next, 'focus:show');
     };
     focusPrototype.blur = function() {
       var ref = focusRef(this);
@@ -7883,7 +7885,7 @@
         }
         case 'formFocusRaw': {
           var focusRef = nativeFormReflect(a);
-          if (b === 'true') return changeFocus(focusRef, undefined, true);
+          if (b === 'true') return changeFocus(focusRef, undefined, { __proto__: null, force: true });
           return currentFocus() !== focusRef || changeFocus(null);
         }
         case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
@@ -7896,7 +7898,7 @@
           var scroller = wrapNode(nativeFormReflect(a));
           return fireAt(scroller, 'Event', b, {__proto__:null, bubbles:scroller === document});
         }
-        case 'focusOutside': return changeFocus(null, undefined, false, null, undefined, true);
+        case 'focusOutside': return changeFocus(null, undefined, { __proto__: null, outside: true });
         case 'focusTab': {
           var tabbed = nativeFormReflect(a);
           if (tabbed === docRef) return changeFocus(null);
@@ -7980,7 +7982,7 @@
       var platform = privateGet(documentPlatforms, document);
       return platform && platform.embeddingFrame ? platform.embeddingFrame() : null;
     },
-    focus: function(ref, force) { return changeFocus(ref, 'script', force); }, focused: currentFocus,
+    focus: function(ref, force) { return changeFocus(ref, 'script', { __proto__: null, force }); }, focused: currentFocus,
     removeAttribute: moRemoveAttribute, forget: privateDelete, attributeNames: globalThis.__attributeNames,
     scrollPage: globalThis.__scrollTo, scrollIntoView: scrollNodeIntoView,
     internals: nativeInternals, labelsOf: labelsOf, formOwner: formOwner,

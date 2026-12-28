@@ -92,7 +92,7 @@ pub use presentational_hints::{
 };
 pub use scroll_geometry::{
     Carrier, PageView, Reveal, ScrollMetrics, ancestor_scroll, bring_into_view, carrier, carriers,
-    inline_boxes, is_scroll_container, page_extent, reveal, scroll_metrics,
+    inline_boxes, is_scroll_container, page_extent, reveal, scroll_metrics, scroll_step,
 };
 pub use livery::values::Color;
 pub use style::{

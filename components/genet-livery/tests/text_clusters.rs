@@ -97,6 +97,35 @@ fn clusters_cover_the_shown_text_and_lie_where_it_is_selected() {
 }
 
 #[test]
+fn editing_boxes_follow_the_line_even_when_the_font_is_taller_or_shorter() {
+    for height in [12, 50] {
+        let css = format!("p {{ font-family: 'Lato Medium Liga'; line-height: {height}px }}");
+        let laid = Laid::new("<p>abc אבג</p>", &css);
+        let [node] = laid.texts()[..] else {
+            panic!("one text node");
+        };
+        let mut count = 0;
+        for cluster in laid.layout.selection_clusters() {
+            let range = TextRange {
+                anchor_node: node,
+                anchor_offset: cluster.range.start,
+                focus_node: node,
+                focus_offset: cluster.range.end,
+            };
+            let selection = laid.layout.text_selection(range).unwrap();
+            assert_eq!(selection.rects, [cluster.rect]);
+            let caret = laid.layout.caret_rect(node, cluster.range.start).unwrap();
+            assert_eq!(
+                (caret.y, caret.height),
+                (cluster.rect.y, cluster.rect.height)
+            );
+            count += 1;
+        }
+        assert_eq!(count, 7);
+    }
+}
+
+#[test]
 fn colours_inside_one_font_do_not_move_its_letters() {
     let css = "p { font-family: 'Lato Medium Liga' } i { font-style: normal; color: red }";
     let places = |content: &str| {

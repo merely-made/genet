@@ -547,17 +547,16 @@ impl TextSystem {
                 made_up: run.made_up,
                 lines: run.lines,
                 glyph_origin: (origin.0.into(), origin.1.into()),
-                run: TextRunItem {
-                    placement: CommonPlacement::new(LayoutRect::new(
-                        LayoutPoint::new(origin_x, origin_y),
-                        LayoutPoint::new(origin_x + width, origin_y + height),
-                    )),
-                    font_instance: run.font_instance,
-                    font_size: run.font_size,
-                    color: run.color,
-                    glyphs: run.glyphs,
-                    options: TextOptions::default(),
+                bounds: Fragment {
+                    x: origin_x,
+                    y: origin_y,
+                    width,
+                    height,
                 },
+                font_instance: run.font_instance,
+                font_size: run.font_size,
+                color: run.color,
+                glyphs: run.glyphs,
             });
         }
         if frame.prepared_controls.insert(node) {
@@ -1157,19 +1156,11 @@ impl TextSystem {
                     if run.kind == SpanKind::Text {
                         frame.record_inline_fragment(source, run.fragment, line_y);
                     }
-                    let text = TextRunItem {
-                        placement: CommonPlacement::new(super::paint::bounds(parent_fragment)),
-                        font_instance: run.font_instance,
-                        font_size: run.font_size,
-                        color: run.color,
-                        glyphs: run.glyphs,
-                        options: TextOptions::default(),
-                    };
                     frame.used_fonts.insert(run.font_instance);
                     if frame.prepared_sources.insert(source) {
                         prepared_sources.push((source, OwnText::of(&run.kind)));
                     }
-                    if text.glyphs.is_empty() {
+                    if run.glyphs.is_empty() {
                         continue;
                     }
                     visual_commands.push(PreparedCommand {
@@ -1182,7 +1173,11 @@ impl TextSystem {
                         made_up: run.made_up,
                         lines: run.lines,
                         glyph_origin: (origin.0.into(), origin.1.into()),
-                        run: text,
+                        bounds: *parent_fragment,
+                        font_instance: run.font_instance,
+                        font_size: run.font_size,
+                        color: run.color,
+                        glyphs: run.glyphs,
                     });
                 },
                 ShapedItem::Box(mut shown) => {
@@ -1626,20 +1621,15 @@ where
                         made_up: run.made_up,
                         lines: run.lines.placed(&mut node_for, turn),
                         glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
-                        run: TextRunItem {
-                            placement: CommonPlacement::new(super::paint::bounds(
-                                if vertical.is_some() {
-                                    &run.fragment
-                                } else {
-                                    column_container.as_ref().unwrap_or(&container)
-                                },
-                            )),
-                            font_instance: run.font_instance,
-                            font_size: run.font_size,
-                            color: run.color,
-                            glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
-                            options: TextOptions::default(),
+                        bounds: if vertical.is_some() {
+                            run.fragment
+                        } else {
+                            column_container.unwrap_or(container)
                         },
+                        font_instance: run.font_instance,
+                        font_size: run.font_size,
+                        color: run.color,
+                        glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
                     });
                 },
                 ShapedItem::Box(shown) if within_slice(shown.line_y) => {
@@ -1755,11 +1745,7 @@ impl<Id> PreparedCommand<Id> {
         } else {
             self.glyph_origin.0 += f64::from(offset.0);
             self.glyph_origin.1 += f64::from(offset.1);
-            let bounds = &mut self.run.placement.bounds;
-            bounds.min.x += offset.0;
-            bounds.max.x += offset.0;
-            bounds.min.y += offset.1;
-            bounds.max.y += offset.1;
+            translate_fragment(&mut self.bounds, offset);
         }
     }
 }
@@ -1833,7 +1819,7 @@ where
     fn rebuild_used_fonts(&mut self) {
         self.used_fonts.clear();
         for command in self.prepared_groups.iter().flatten() {
-            self.used_fonts.insert(command.run.font_instance);
+            self.used_fonts.insert(command.font_instance);
         }
     }
 
@@ -2013,7 +1999,13 @@ struct PreparedCommand<Id> {
     dress: Dress,
     lines: RunLines<Id>,
     glyph_origin: (f64, f64),
-    run: TextRunItem,
+    // Keep the size until paint. Translating a rounded far edge can give
+    // a different result from adding the width at the new origin.
+    bounds: Fragment,
+    font_instance: FontInstanceKey,
+    font_size: f32,
+    color: ColorF,
+    glyphs: Vec<GlyphInstance>,
 }
 
 #[derive(Clone, Debug)]

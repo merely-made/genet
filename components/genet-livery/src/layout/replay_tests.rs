@@ -385,6 +385,18 @@ fn a_text_change_stops_at_the_row_that_keeps_its_size() {
 }
 
 #[test]
+fn moving_a_fractional_width_text_run_keeps_its_paint_bounds() {
+    let mut page = Page::new(
+        "<html><body><div id=body><div id=rows><span id=label>long label here</span>\
+         <span style='display:inline-block;width:21.1px'>Go</span></div></div></body></html>",
+    );
+    for label in ["x", "long label here", "x"] {
+        assert!(page.change(|dom| set_text(dom, "label", label)));
+        page.equals_a_full_layout();
+    }
+}
+
+#[test]
 fn rows_of_a_fractional_height_match_a_full_layout() {
     let mut page = Page::new(&list_html(100));
     assert!(

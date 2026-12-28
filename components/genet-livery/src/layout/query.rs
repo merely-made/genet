@@ -650,11 +650,6 @@ where
             .map_or_else(Vec::new, |frame| frame.text_rects(range))
     }
 
-    /// Every cluster of text in the layout, in document coordinates.
-    pub fn text_clusters(&self) -> impl Iterator<Item = crate::TextCluster<Id>> + '_ {
-        self.text_frame().into_iter().flat_map(TextFrame::clusters)
-    }
-
     /// A text node's text as it is shown: white space collapsed, case transformed.
     pub fn shown_text(&self, node: Id) -> Option<&str> {
         self.text_frame()?.shown_text(node)

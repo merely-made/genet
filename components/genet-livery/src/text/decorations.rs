@@ -441,9 +441,21 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             mut rotation,
             lines,
             glyph_origin,
-            mut run,
+            bounds,
+            font_instance,
+            font_size,
+            color,
+            glyphs,
             ..
         } = self;
+        let mut run = TextRunItem {
+            placement: CommonPlacement::new(crate::paint::bounds(&bounds)),
+            font_instance,
+            font_size,
+            color,
+            glyphs,
+            options: TextOptions::default(),
+        };
         let from = commands.len();
         let style = given.dress(source, dress);
         let shown = style.is_none_or(|style| style.visibility == Visibility::Visible);

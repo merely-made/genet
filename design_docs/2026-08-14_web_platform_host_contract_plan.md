@@ -3,6 +3,9 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 **Date:** 2026-08-14  
+**Status 2026-12-28.** [Gemini Pelt](#3-gemini-pelt) is the next
+document contract proof. It is planned and leaves S2 to S5 open.
+
 **Status 2026-12-26.** Active. S0 and S1 landed. S2 reached the local policy
 and Weld adapter boundary. Rendered prompts and headed proof remain open.
 The [document session contract](#document-session-contract) now covers
@@ -284,6 +287,30 @@ Callers deciding absence must use the covered field read. The original
 and the real Inker Q5 fixtures give the same answers directly and through
 Cue. Title and link reads retain their existing values. A host can tell an
 empty heading list from an omitted field without reading diagnostic text.
+
+#### 3. Gemini Pelt
+
+Q6 in `turnstone/design_docs/2026-08-03_turnstone_engine_adoption_plan.md`
+tests what the host can learn when the requested destination never becomes
+a document. Reuse the [session API](../components/shared/document-session-api/src/session_engine.rs)
+and [inspection answers](../components/shared/document-session-api/src/operations.rs)
+with a real Nematic session and without requiring Livery.
+
+For a live Gemtext link, check target identity, dispatch once and record
+the navigation effect. That effect requests a host decision. It says
+nothing yet about transport, representation or presentation. Preserve
+the initiating observation and correlate the host's outcome with it.
+The host can refuse a scheme before acquisition or find that it lacks
+a reader after acquisition. Neither changes a successful activation
+into a stale target, a document failure or an unavailable inspection
+field. Only an installed session can answer a field read.
+
+**Done when** the narrow Pelt build can use `document-session-api`,
+inspect the source headings, activate each link and distinguish both
+refusals with tracing disabled. The source remains usable on refusal.
+On successful replacement, reject the old target even if the next
+reader reuses its node number. Check the direct answers against Inker's
+Q6 binding tests. Keep transport inventory and build policy in the host.
 
 ## GUI consequences for Turnstone
 

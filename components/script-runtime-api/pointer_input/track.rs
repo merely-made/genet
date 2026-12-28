@@ -153,7 +153,6 @@ pub(super) struct Pointer {
     pub(super) moved_from: Option<(f64, f64)>,
     /// Whether the last input changed neither the place nor the touch.
     pub(super) is_still: bool,
-    pub(super) passed: Vec<(f64, f64)>,
     pub(super) modifiers: FormKeyModifiers,
     pub(super) contact: PointerContact,
     pub(super) buttons: u16,
@@ -268,8 +267,9 @@ impl Pointers {
         };
         let pointer = &mut self.known[index];
         if !matches!(input.action, PointerAction::Leave | PointerAction::Cancel) {
-            pointer.is_still =
-                pointer.moved_from == Some(input.place) && pointer.contact == input.contact;
+            pointer.is_still = pointer.moved_from == Some(input.place)
+                && pointer.contact == input.contact
+                && input.passed.iter().all(|place| *place == input.place);
             pointer.place = input.place;
             pointer.contact = input.contact;
             pointer.is_inside = true;
@@ -292,7 +292,6 @@ impl Pointers {
             place: input.place,
             moved_from: None,
             is_still: false,
-            passed: Vec::new(),
             modifiers: input.modifiers,
             contact: input.contact,
             buttons: 0,

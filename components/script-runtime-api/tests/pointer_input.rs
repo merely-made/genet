@@ -247,6 +247,28 @@ fn one_move_stands_for_several<E: ScriptEngine>() {
     ];
     assert_eq!(lines[0].split(' ').take(2).collect::<Vec<_>>(), ["15", "5"]);
     assert_eq!(lines[1..], parts);
+
+    page.0.set_secure_context(true).unwrap();
+    page.run(
+        "document.onpointermove = null;
+         hear('pointerrawupdate pointermove', function(event) {
+             return event.getCoalescedEvents().map(function(part) {
+                 return part.clientX + ':' + part.movementX;
+             });
+         })",
+    );
+    page.0.pointer_input(&input).expect("out and back");
+    page.mouse(PointerAction::Move, 15.0, 10.0);
+    page.mouse(PointerAction::Move, 18.0, 10.0);
+    assert_eq!(
+        page.run(""),
+        [
+            "pointerrawupdate p 11:-4 14:3 15:1",
+            "pointermove p 11:-4 14:3 15:1",
+            "pointerrawupdate p 18:3",
+            "pointermove p 18:3",
+        ]
+    );
 }
 
 fn links_are_left_to_the_host<E: ScriptEngine>() {

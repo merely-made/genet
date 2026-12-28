@@ -445,6 +445,11 @@ compatibility mouse events through the existing listener registry. The host
 receives uncancelled navigation, selection and menu actions. The platform
 chooses whether the menu opens on press or release.
 
+**2026-12-28.** The move owns the samples. Both raw and ordinary pointer
+events borrow them for that dispatch, including an excursion that ends
+where it started. Only a selection in a child needs an extra lookup
+after the drag ends. The top document is already checked.
+
 The paths behind hover, active state and clicks are weak. A bulk replacement
 can disconnect an entire branch without a detach call. `held_paths.rs` now
 cuts the paths in both cases, including shadow replacements, and drops

@@ -28,20 +28,22 @@ impl EventClass {
 
 /// What an event says beside the state of its pointer.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Cause {
+pub(super) struct Cause<'a> {
     /// The button that went down or up, or -1.
     pub(super) button: i16,
     /// How many presses followed each other.
     pub(super) detail: u32,
     pub(super) movement: (f64, f64),
+    pub(super) passed: &'a [(f64, f64)],
 }
 
-impl Cause {
+impl Cause<'_> {
     pub(super) fn boundary(button: i16) -> Self {
         Self {
             button,
             detail: 0,
             movement: (0.0, 0.0),
+            passed: &[],
         }
     }
 
@@ -65,7 +67,7 @@ pub(super) struct Sent {
     pub(super) is_cancelled: bool,
 }
 
-fn values(pointer: &Pointer, class: EventClass, place: (f64, f64), cause: Cause) -> String {
+fn values(pointer: &Pointer, class: EventClass, place: (f64, f64), cause: Cause<'_>) -> String {
     let held = pointer.modifiers;
     let keys = u8::from(held.ctrl)
         | u8::from(held.shift) << 1
@@ -122,7 +124,7 @@ impl<E: ScriptEngine> Runtime<E> {
         kind: &'static str,
         spot: Spot,
         related: Option<NodeId>,
-        cause: Cause,
+        cause: Cause<'_>,
     ) -> Result<Answer, E::Error> {
         if !self.holds_node(spot.realm, spot.node) || !self.is_heard(spot.realm, kind) {
             return Ok(Answer::default());
@@ -207,13 +209,10 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     /// Adds the places that `getCoalescedEvents()` tells, the last one being that of the event.
-    fn write_steps(&self, id: u32, spot: Spot, cause: Cause, text: &mut String) {
-        let (passed, place) = {
-            let pointer = self.pointer(id);
-            (pointer.passed.clone(), pointer.place)
-        };
+    fn write_steps(&self, id: u32, spot: Spot, cause: Cause<'_>, text: &mut String) {
+        let place = self.pointer(id).place;
         let mut before = (place.0 - cause.movement.0, place.1 - cause.movement.1);
-        for on_screen in passed.into_iter().chain([place]) {
+        for on_screen in cause.passed.iter().copied().chain([place]) {
             let (x, y) = if on_screen == place {
                 spot.place
             } else {
@@ -237,7 +236,7 @@ impl<E: ScriptEngine> Runtime<E> {
         &mut self,
         id: u32,
         kind: &'static str,
-        cause: Cause,
+        cause: Cause<'_>,
         pressed: Option<PointerButton>,
     ) -> Result<Sent, E::Error> {
         self.process_capture(id, cause.button)?;
@@ -292,7 +291,7 @@ impl<E: ScriptEngine> Runtime<E> {
         id: u32,
         kind: &'static str,
         aim: &[Spot],
-        cause: Cause,
+        cause: Cause<'_>,
     ) -> Result<Answer, E::Error> {
         let spot = aim.last();
         match spot.and_then(|&spot| self.standing(Stream::Mouse.key(id), spot)) {

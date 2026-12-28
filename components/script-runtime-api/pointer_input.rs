@@ -120,16 +120,11 @@ impl<E: ScriptEngine> Runtime<E> {
         })
     }
 
-    fn move_pointer(
-        &mut self,
-        id: u32,
-        passed: &[(f64, f64)],
-    ) -> Result<PointerOutcome, E::Error> {
+    fn move_pointer(&mut self, id: u32, passed: &[(f64, f64)]) -> Result<PointerOutcome, E::Error> {
         let (movement, is_still) = {
             let mut pointer = self.pointer(id);
             let place = pointer.place;
             let from = pointer.moved_from.replace(place).unwrap_or(place);
-            pointer.passed = passed.to_vec();
             ((place.0 - from.0, place.1 - from.1), pointer.is_still)
         };
         if is_still {
@@ -138,6 +133,7 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         let cause = Cause {
             movement,
+            passed,
             ..Cause::boundary(-1)
         };
         let hears_all = {
@@ -154,7 +150,6 @@ impl<E: ScriptEngine> Runtime<E> {
             let answer = self.fire_mouse(id, "mousemove", &sent.aim, cause)?;
             outcome.is_refused = answer.is_cancelled;
         }
-        self.pointer(id).passed.clear();
         Ok(outcome)
     }
 

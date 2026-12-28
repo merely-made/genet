@@ -158,6 +158,36 @@ fn as_in_chrome<E: ScriptEngine>(name: &str, html: &str, recorded: &str) {
     assert_eq!(lines.len(), expected.len(), "{name}: {:?}", lines.last());
 }
 
+fn copy_after_release<E: ScriptEngine>() {
+    let mut page = Page::<E>::open(
+        "<!doctype html><style>body { margin:0; font:20px monospace }
+         iframe { position:absolute; top:80px; left:0; border:0 }</style>
+         outside<iframe srcdoc='<!doctype html><body style=\"margin:0;font:20px monospace\">inside</body>'></iframe>",
+    );
+    for (y, word) in [(10.0, "outside"), (90.0, "inside")] {
+        page.place = (1.0, y);
+        page.point(PointerAction::Press(PointerButton::Primary), None);
+        page.place = (150.0, y);
+        page.point(PointerAction::Move, None);
+        page.point(PointerAction::Release(PointerButton::Primary), None);
+        assert_eq!(page.document.host_selected_text().as_deref(), Some(word));
+        assert!(page.document.cancel_text_selection());
+        assert_eq!(page.document.host_selected_text(), None);
+        assert!(!page.document.cancel_text_selection());
+    }
+}
+
+#[test]
+fn copy_after_release_on_bole() {
+    copy_after_release::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(all(genet_vano, target_pointer_width = "64"))]
+#[test]
+fn copy_after_release_on_vano() {
+    copy_after_release::<script_engine_nova::NovaEngine>();
+}
+
 macro_rules! recorded {
     ($($name:ident),+) => {
         fn page(name: &str) -> (&'static str, &'static str) {

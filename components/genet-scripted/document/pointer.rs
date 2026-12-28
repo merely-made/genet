@@ -39,8 +39,8 @@ pub(super) struct PointerWork {
     has_told_page: bool,
     /// The document in which the held primary button selects text.
     selecting: Option<RealmId>,
-    /// The document in which text was selected last.
-    selected: Option<RealmId>,
+    /// The child document to check before the top document after release.
+    selected_child: Option<RealmId>,
     refuses_menu: bool,
 }
 
@@ -173,7 +173,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
     pub fn cancel_text_selection(&mut self) -> bool {
         self.pointers.selecting = None;
-        let inner = self.pointers.selected.take();
+        let inner = self.pointers.selected_child.take();
         let inner = inner.and_then(|realm| self.cssom_of(realm));
         let had_inner = inner.is_some_and(|cssom| cssom.cancel_text_selection());
         self.cssom.cancel_text_selection() || had_inner
@@ -181,7 +181,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
     /// The text that was selected last with a pointer, in whatever document of the page.
     pub(super) fn text_under_selection(&self) -> Option<String> {
-        let inner = self.pointers.selected;
+        let inner = self.pointers.selected_child;
         let inner = inner.and_then(|realm| self.cssom_of(realm)?.text_selection());
         let selection = inner.or_else(|| self.cssom.text_selection());
         selection.map(|selection| selection.text)
@@ -235,7 +235,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             cssom.begin_text_selection(spot.place.0 as f32, spot.place.1 as f32)
         });
         self.pointers.selecting = begins.then_some(spot.realm);
-        self.pointers.selected = self.pointers.selecting;
+        self.pointers.selected_child = self
+            .pointers
+            .selecting
+            .filter(|&id| id != self.rt.top_realm());
     }
 
     fn follow_link(&mut self, link: String) -> ScriptedClick {

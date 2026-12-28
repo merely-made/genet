@@ -85,13 +85,13 @@ landing notes and the Realms status history, is archived whole as
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Fast changes to a page from a script](2026-12-26_script_dom_speed_plan.md): one call into the host per plain move, an index of ids and names, named elements behind the window, built; `insertAdjacentHTML`, `cloneNode` and `querySelectorAll` open.
 - [Members that scripts expect](2026-12-26_everyday_members_plan.md): `closest`, tables, form lists, numbers and dates, navigator, idle callbacks, `ResizeObserver`, history, dialogs, popovers, `innerText`, `ElementInternals` and the ARIA members, built; the rarer interfaces open.
-- [Windows that pages open](2026-12-26_opened_windows_plan.md): `window.open`, links and forms with a new target, names, openers and closing, several top windows in one agent; planned.
+- [Windows that pages open](2026-12-26_opened_windows_plan.md): `window.open`, links and forms with a new target, names, openers and closing, several top windows, those of one site in one agent; planned.
 - [Component model](2026-10-20_component_model_plan.md): reactions, creation and upgrade by the standard, customized built-ins, `ElementInternals`, form-associated elements and scoped registries landed; `slotchange`, declarative attachment and focus delegation open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): headed integration (P3) open. Async timing (P1) landed with the page modules plan; XML and foreign scripts (P2) are in the XML documents plan.
 - [Page modules](2026-12-23_page_modules_plan.md): `import()`, import maps, JSON, text and WebAssembly modules, script elements in the standard's order, module workers, all landed. CSS modules, preloading and `import()` in text that timers run are open.
 - [Realms and document lifetime](2026-11-03_realms_frontier_plan.md): one runtime per agent, per-context realms; history, security and navigation choices open.
-- [iframes and nested browsing contexts](2026-09-08_iframes_plan.md): tree, resource route and composition landed; current status in the plan.
+- [iframes and nested browsing contexts](2026-09-08_iframes_plan.md): tree, resource route and composition landed; frames of another site in their own runtime planned.
 - [Globals, clone and timing](2026-11-03_globals_clone_timing_frontier_plan.md): transfer custody, serialization, timing producers, cross-agent reach.
 - [Observers and timing](2026-10-20_observers_and_timing_plan.md): clock, timeline, geometry, IntersectionObserver landed; MutationObserver phase M checks open.
 - [Accessible names, roles and descriptions](2026-11-03_accessible_names_roles_plan.md): remaining name families, role hooks, dialog projection.
@@ -112,6 +112,7 @@ landing notes and the Realms status history, is archived whole as
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
 - [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.
 - [WebGL conformance](2026-12-10_webgl_conformance_plan.md): W1 to W10 and acceptance gates D1 to D6. Includes the ranked implementation briefs and independent review gates for remaining gaps.
+- [Page processes](2026-12-28_page_processes_plan.md): D1 to D3 and phases P1 to P6: a sandboxed process per site, and the shared wgpu device in a drawing process, with measured costs; nothing built yet.
 - [WebGPU in pages](2026-12-28_webgpu_pages_plan.md): D1 to D4 and phases P1 to P12, from wgpu 31 to a conformance claim: page GPU work in a helper process, measured by the WebGPU conformance suite; nothing built yet.
 - [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P10 landed on both engines: WebAssembly 3.0, promise integration, and Wasmtime as an optional second runtime; shared memory and the default runtime open.
 - [WebRTC mDNS](2026-11-04_webrtc_mdns_plan.md), with the [Firefox restart investigation](2026-11-05_webrtc_firefox_mdns_restart.md) and [resolution trace](2026-11-05_webrtc_firefox_resolution_trace.md): eight Firefox direct-acceptance failures open.

@@ -16,6 +16,10 @@ the generated iframe WPT files remain open. The
 [initial blank-load results](archive_docs/2026-11-03/2026-09-08_realms_plan.md#phase-initial-blank-load-ordering-2026-09-13)
 record nine Boa WPT gains and both-engine runtime and headed evidence.
 
+**Direction from 2026-12-28.** Frames of another site leave the parent's runtime
+([page processes](2026-12-28_page_processes_plan.md) D2, P5). See "Frames of
+another site" below. Frames of one site stay as they are.
+
 **Original lane status (2026-09-08).** The browsing-context tree, loading,
 script-free composition and the window's view of its children landed here.
 “Residuals” and “What is Mark's” below record the runtime proposals that
@@ -320,6 +324,39 @@ The cross-origin `WindowProxy` member list exists as data
 (`CROSS_ORIGIN_WINDOW_PROPERTIES`) and is tested, but nothing consults it yet:
 there is no cross-origin `WindowProxy` to guard until §4's decision is taken.
 That is stated here rather than left for someone to discover.
+
+---
+
+## Frames of another site (2026-12-28, planned)
+
+Mark on 2026-12-28, about opened windows and this plan: "I'm good with changing
+those 2 plans." Each site in a group of connected windows gets one
+runtime, and one process with [page processes](2026-12-28_page_processes_plan.md)
+P5. In A that frames B that frames A, both As share a runtime. That plan says
+what counts as a site. This replaces "as far as one process allows" in section
+5 as the goal. The rest of that section describes what is built.
+
+| Part | Frame of the parent's site | Frame whose parent is of another site |
+|---|---|---|
+| Runtime | the parent's, one realm per context | the group's runtime for that site |
+| `contentWindow` | direct, with object identity when same-origin | a remote window: cross-origin members only, from a copied window tree and messages |
+| Picture | spliced into the parent's paint list (section 3) | its own scene, placed by the drawing owner at the frame's slot |
+| Clip, transform, opacity | from the live paint walk | sent with the slot, applied by the drawing owner |
+| Size, scale, visibility | from layout | sent to the child when they change |
+| Input, focus, find, accessibility | walks into the child | the host routes to the child and joins the results |
+| Loading | through the parent's route | through the host, as its own page, with the parent as referrer |
+
+- The parent learns the child's `load`, never why it failed or how large it is.
+- Sandboxed frames with an opaque origin count as another site.
+- A frame that navigates to another site and back keeps its `WindowProxy`.
+- Section 3's splice stays for frames of one site. A nested scene needs the same
+  place in the clip and transform stack, so `FrameSlot` carries what is needed.
+
+This is part of page processes P5, which also owns the remote window and input
+routing. **Done when** the `frame_composite_tests` have
+twins with a child of another site that draw the same pixels; a click, a key and
+a find reach a child of another site; and COOP and COEP stop being "recorded, not
+enforced" or name what still blocks them.
 
 ---
 

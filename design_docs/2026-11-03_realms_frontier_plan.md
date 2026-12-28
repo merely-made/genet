@@ -10,6 +10,8 @@ One agent hosts a realm per browsing context; context identity is a stable Windo
 
 Mark revised the earlier one-Runtime-per-context proposal: one Runtime per agent and one realm per browsing context, with same-origin frames holding direct references and real object identity, and cross-origin access restricted through WindowProxy with `SecurityError` for forbidden members. Preserve the original ruling and its engine-specific limits.
 
+Refined 2026-12-28 ([page processes](2026-12-28_page_processes_plan.md) D2): contexts of different sites get separate agents. This is planned, not built.
+
 The first connected `base` selection, parent effective-base snapshots, and inherited about-document fallback are distinct from the visible document URL and security origin. Invalid, data and JavaScript base URLs use the fallback; changing a base does not change document URL or security origin. Verify the current code and the historical boundary cases before extending these contracts.
 
 ## Phase R1: synthetic and template metadata

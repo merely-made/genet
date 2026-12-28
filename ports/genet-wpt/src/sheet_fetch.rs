@@ -100,9 +100,32 @@ impl ScriptResourceLoader for ServerSheets {
     }
 
     fn load_document(&self, url: &str) -> Option<FetchOutcome> {
-        let answer = url
-            .starts_with("http")
-            .then(|| crate::net::http_get_sheet(url));
-        answer.map(|answer| answer.unwrap_or_else(FetchOutcome::network_error))
+        url.starts_with("http").then(|| {
+            let page = genet_host_api::PageContext::visited(&self.0);
+            let request = page.request(url, Destination::Style);
+            crate::net::http_get_sheet(request).unwrap_or_else(FetchOutcome::network_error)
+        })
     }
+}
+
+#[cfg(all(test, feature = "netfetch"))]
+#[test]
+fn server_sheets_ask_as_the_page_and_read_cross_origin_css() {
+    let mut server = mockito::Server::new();
+    let sheet = server
+        .mock("GET", "/style")
+        .match_header("sec-fetch-site", "cross-site")
+        .match_header("sec-fetch-mode", "no-cors")
+        .match_header("sec-fetch-dest", "style")
+        .with_header("content-type", "text/css")
+        .with_body("body {}")
+        .expect(1)
+        .create();
+    let loader = ServerSheets("https://web-platform.test/page".into());
+    let route = StylesheetRoute(Some(Box::new(loader)));
+    let url = format!("{}/style", server.url());
+    let response = route.fetch_for(&url, Destination::Style).unwrap();
+    sheet.assert();
+    assert_eq!(response.content_type.as_deref(), Some("text/css"));
+    assert_eq!(response.bytes, b"body {}");
 }

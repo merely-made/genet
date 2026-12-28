@@ -54,9 +54,9 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                         let _ = reply.send(do_get(&url).await);
                     });
                 },
-                Ok(Job::GetSheet(url, reply)) => {
+                Ok(Job::GetSheet(request, reply)) => {
                     tokio::spawn(async move {
-                        let _ = reply.send(do_get_sheet(&url).await);
+                        let _ = reply.send(do_get_sheet(&request).await);
                     });
                 },
                 Ok(Job::GetDocument(url, options, reply)) => {
@@ -254,15 +254,14 @@ async fn do_get(url: &str) -> Option<String> {
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-pub(crate) fn http_get_sheet(url: &str) -> Option<FetchOutcome> {
+pub(crate) fn http_get_sheet(request: FetchRequest) -> Option<FetchOutcome> {
     let (tx, rx) = std::sync::mpsc::channel();
-    worker_jobs().send(Job::GetSheet(url.to_owned(), tx)).ok()?;
+    worker_jobs().send(Job::GetSheet(request, tx)).ok()?;
     rx.recv().ok().flatten()
 }
 
-async fn do_get_sheet(url: &str) -> Option<FetchOutcome> {
-    let request = netfetcher::Request::get(url::Url::parse(url).ok()?)
-        .with_destination(netfetcher::Destination::Style);
+async fn do_get_sheet(sheet: &FetchRequest) -> Option<FetchOutcome> {
+    let request = netfetcher::Request::from_host(sheet)?;
     let response = netfetcher::fetch(request, &base_context()).await;
     if response.is_network_error() {
         return None;
@@ -270,12 +269,12 @@ async fn do_get_sheet(url: &str) -> Option<FetchOutcome> {
     let address = response.url_list.last().map(ToString::to_string);
     Some(FetchOutcome {
         network_error: false,
-        status: response.status,
+        status: response.internal_status(),
         status_text: String::new(),
         response_type: "basic".to_owned(),
-        url: address.unwrap_or_else(|| url.to_owned()),
+        url: address.unwrap_or_else(|| sheet.url.clone()),
         redirected: response.url_list.len() > 1,
-        headers: response.headers.clone(),
+        headers: response.internal_headers().to_vec(),
         body: response.bytes().await.ok()?.to_vec(),
     })
 }
@@ -501,7 +500,7 @@ async fn run_websocket(
 
 pub enum Job {
     Get(String, std::sync::mpsc::Sender<Option<String>>),
-    GetSheet(String, std::sync::mpsc::Sender<Option<FetchOutcome>>),
+    GetSheet(FetchRequest, std::sync::mpsc::Sender<Option<FetchOutcome>>),
     GetDocument(
         String,
         script_runtime_api::HtmlDecodeOptions,

@@ -1,6 +1,6 @@
 # Style sheets for scripts
 
-**Status (2026-12-26): in progress.** Phase 1 built. Phase 2 imports and events are on
+**Status (2026-12-28): in progress.** Phase 1 built. Phase 2 imports and events are on
 `load-events` for review. Reading sheets from other sites, replacement timing, alternate
 sheets and phases 3 and 4 remain open.
 
@@ -91,6 +91,11 @@ set of trees that adopted it and its place in the order of each.
 
 ## Findings
 
+**2026-12-28.** The WPT server route asked for sheets without the page origin. That
+made an HTTP sheet look the same to the fetcher whether an HTTP or an HTTPS page
+asked for it. The page is still the requester when a data URL imports the sheet.
+The loader needs the internal response status and MIME type for cross-origin CSS.
+
 **2026-12-26.** Keeping a detached style node in the DOM arena does not keep its script
 object alive. A collection before the checkpoint or between the checkpoint and the task
 can discard its listener. `HostState::keeps_tree` must cover the same pending owners as
@@ -131,6 +136,10 @@ Of phase 2, with the answers of Chrome 159 in `genet-scripted/tests/fixtures/sty
 - Alternative style sheets aren't read, so they have no events, and a script can't switch them on.
 
 ## Progress
+
+- **2026-12-28.** Phase 2. Server sheets now use the page request path. The DOM and
+  the runtime share the rule for replacing a pending sheet. Delivery walks the saved
+  outcomes directly, checking listeners again after each callback.
 
 - **2026-12-26.** Phase 2, local branch `load-events`. The document loader tracks import
   failures and sheet generations. `genet-scripted-dom/style_owners.rs` keeps changed elements

@@ -14,6 +14,27 @@ pub struct ChangedSheet {
     pub changes: u32,
 }
 
+impl ChangedSheet {
+    /// Take the earlier entry before appending the new one. Only styles keep both counts.
+    pub fn replacing<T>(
+        mut self,
+        pending: &mut Vec<T>,
+        is_style: bool,
+        sheet: impl Fn(&T) -> Self,
+    ) -> Self {
+        if let Some(index) = pending
+            .iter()
+            .position(|old| sheet(old).owner == self.owner)
+        {
+            let old = pending.remove(index);
+            if is_style {
+                self.changes += sheet(&old).changes;
+            }
+        }
+        self
+    }
+}
+
 /// The style and link elements of a document whose sheets have to be read again.
 #[derive(Default)]
 pub(crate) struct StyleOwners {
@@ -78,12 +99,12 @@ impl ScriptedDom {
             return;
         }
         let changed = &mut self.style_owners.changed;
-        let known = changed.iter().position(|known| known.owner == id);
-        let before = known.map_or(0, |place| changed.remove(place).changes);
-        changed.push(ChangedSheet {
+        let sheet = ChangedSheet {
             owner: id,
-            changes: if is_style { before + 1 } else { 1 },
-        });
+            changes: 1,
+        };
+        let sheet = sheet.replacing(changed, is_style, |entry| *entry);
+        changed.push(sheet);
     }
 
     /// Takes note of children that went out together before others came in. For a style element

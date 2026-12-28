@@ -20,10 +20,7 @@ pub(crate) struct StyleEvents {
 
 #[derive(Clone, Copy)]
 struct Due {
-    owner: NodeId,
-    /// How often its sheet changed. Each change has its event, and only the last sheet can still be
-    /// asked how it went: for the others there was nothing to wait for.
-    changes: u32,
+    sheet: ChangedSheet,
     from_parser: bool,
 }
 
@@ -40,12 +37,12 @@ impl StyleEvents {
 
     /// The elements whose events are due. They stay until then, also outside of the document.
     pub(crate) fn waiting(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.due.iter().map(|due| due.owner)
+        self.due.iter().map(|due| due.sheet.owner)
     }
 
     /// Hands over the elements that move to another document.
     pub(crate) fn hand_over(&mut self, moving: &[NodeId], destination: &mut Self) {
-        let moved = |due: &mut Due| moving.contains(&due.owner);
+        let moved = |due: &mut Due| moving.contains(&due.sheet.owner);
         destination.due.extend(self.due.extract_if(.., moved));
     }
 }
@@ -67,15 +64,10 @@ pub(crate) fn collect(
             return;
         }
         let events = &mut host.style_events;
-        for ChangedSheet { owner, changes } in changed {
-            let known = events.due.iter().position(|due| due.owner == owner);
-            let before = known.map_or(0, |place| events.due.remove(place).changes);
-            let is_style = is_style(&host.dom, owner);
-            events.due.push(Due {
-                owner,
-                changes: if is_style { before + changes } else { changes },
-                from_parser,
-            });
+        for sheet in changed {
+            let style = is_style(&host.dom, sheet.owner);
+            let sheet = sheet.replacing(&mut events.due, style, |due| due.sheet);
+            events.due.push(Due { sheet, from_parser });
         }
     }
     queue(agent, realm, host);
@@ -149,7 +141,8 @@ pub(crate) fn delays_load(page: &Page) -> bool {
 }
 
 fn observed(page: &Page, due: &Due) -> bool {
-    hears(page, due.owner, "load") || hears(page, due.owner, "error")
+    let owner = due.sheet.owner;
+    hears(page, owner, "load") || hears(page, owner, "error")
 }
 
 /// Parts off the elements that nobody listens to and asks the host how it went with the others,
@@ -158,8 +151,9 @@ fn heard(page: &Page, due: Vec<Due>) -> (Vec<Heard>, Vec<Due>) {
     let (heard, unheard): (Vec<_>, Vec<_>) = due.into_iter().partition(|due| observed(page, due));
     let handler = page.host.borrow().stylesheets.clone();
     let outcome = |due: Due| {
-        let outcome = handler.as_ref()?.outcome(due.owner.raw());
-        let is_style = is_style(&page.host.borrow().dom, due.owner);
+        let owner = due.sheet.owner;
+        let outcome = handler.as_ref()?.outcome(owner.raw());
+        let is_style = is_style(&page.host.borrow().dom, owner);
         let gone = StyleSheetOutcome {
             is_loaded: true,
             was_asked_for: false,
@@ -195,18 +189,18 @@ fn tell<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>, heard: &[He
         } else {
             "error"
         };
-        (heard.due.owner, kind)
+        (heard.due.sheet.owner, kind)
     };
     let at_once = heard.iter().flat_map(|heard| {
-        let replaced =
-            std::iter::repeat_n((heard.due.owner, "load"), heard.due.changes as usize - 1);
+        let sheet = heard.due.sheet;
+        let replaced = std::iter::repeat_n((sheet.owner, "load"), sheet.changes as usize - 1);
         replaced.chain((!heard.outcome.was_asked_for).then(|| last(heard)))
     });
     let loaded = heard
         .iter()
         .filter(|heard| heard.outcome.was_asked_for)
         .map(last);
-    for (owner, kind) in at_once.chain(loaded).collect::<Vec<_>>() {
+    for (owner, kind) in at_once.chain(loaded) {
         if hears(&loader.page, owner, kind) {
             let element = frames::owner_expression(owner);
             document_load::fire::<E>(loader.cx, &loader.page, &element, kind);

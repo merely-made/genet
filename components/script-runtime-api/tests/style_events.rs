@@ -109,6 +109,11 @@ fn a_style_element_tells_after_each_change<E: ScriptEngine>() {
         ),
         ("add('d', 'missing').append('p {}')", "d load, d error"),
         ("add('e', 'missing').remove()", "e load"),
+        (
+            "var once = add('once', 'at hand'); once.append('p {}'); once.append('i {}');
+             once.onload = function(event) { told(event); once.onload = null; }",
+            "once load",
+        ),
     ];
     for (script, expected) in cases {
         assert_eq!(run(&mut rt, script), expected, "{script}");

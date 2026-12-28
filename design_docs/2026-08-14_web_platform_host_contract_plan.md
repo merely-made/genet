@@ -3,8 +3,8 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 **Date:** 2026-08-14  
-**Status 2026-12-28.** [Gemini Pelt](#3-gemini-pelt) is the next
-document contract proof. It is planned and leaves S2 to S5 open.
+**Status 2026-12-28.** [Gemini Pelt](#3-gemini-pelt) exercises the existing
+session contract. S2 to S5 remain open.
 
 **Status 2026-12-26.** Active. S0 and S1 landed. S2 reached the local policy
 and Weld adapter boundary. Rendered prompts and headed proof remain open.
@@ -289,6 +289,13 @@ Cue. Title and link reads retain their existing values. A host can tell an
 empty heading list from an omitted field without reading diagnostic text.
 
 #### 3. Gemini Pelt
+
+**Receiver 2026-12-28.** `turnstone/ports/pelt/tests/gemini.rs` compares
+the direct heading answer with the Webcue answer for the same revision.
+The host keeps the source session on transport or reader refusal. A
+successful replacement expires the earlier target. Pelt records the
+resolved destination alongside the initiating event's scope and sequence.
+The session API does not need a transport or reader registry.
 
 Q6 in `turnstone/design_docs/2026-08-03_turnstone_engine_adoption_plan.md`
 tests what the host can learn when the requested destination never becomes

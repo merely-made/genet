@@ -26,7 +26,7 @@ pub use block::{
     BlockFormattingContext, BlockMarginCollapse, BlockMarginState, BlockPlacement, BlockPosition,
     BlockSizeValue, BlockStyle, ClearSide, CollapsedMargin, FloatAvailableSpace,
     FloatLineConstraints, FloatReferenceBox, FloatSide, FlowLength, FlowLengthAuto,
-    OverconstrainedInlineAlignment, UsedInlineSize,
+    OverconstrainedInlineAlignment, QuirksElement, QuirksSizing, UsedInlineSize,
 };
 pub use box_tree::{
     AnonymousBoxKind, BoxGeneration, BoxId, BoxOrigin, BoxTreeInput, ChildSpliceRefusal,

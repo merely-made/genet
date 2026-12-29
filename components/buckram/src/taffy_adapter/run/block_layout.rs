@@ -201,8 +201,18 @@ impl AlgorithmRun<'_> {
             percentage_block = Some(rest - decoration);
         }
         let content_block = block.map(|size| (size - decoration).max(0.0));
+        let authored = self.tree.nodes[id.index()].block_style;
+        let limit_floor = |floor: f32| extents.limited_by(floor, (floor - decoration).max(0.0));
+        let quirks_floor = self.quirks_floor(authored, &edges, None).map(limit_floor);
 
         let columns = self.tree.nodes[id.index()].columns;
+        let quirks = self.quirks_inside_block(
+            authored,
+            columns.is_some(),
+            container_inline,
+            percentage_block,
+            quirks_floor.map(|floor| (floor - decoration).max(0.0)),
+        );
         style.establishes_bfc |= columns.is_some();
         let tracks = columns
             .filter(|input| input.direct_inline.is_none())
@@ -258,6 +268,7 @@ impl AlgorithmRun<'_> {
                     content_inline
                 }),
                 block: percentage_block,
+                quirks,
             };
             let order = order
                 .try_into()
@@ -272,6 +283,14 @@ impl AlgorithmRun<'_> {
         collapse.block_end &= context.active_margin_may_collapse_with_parent_end();
         let collapses_through =
             style.can_collapse_through(0.0, None, is_layout_root, false, all_collapse_through);
+        let mut margins = BlockMarginState::from_box(
+            style,
+            0.0,
+            context.first_child_margin(),
+            context.last_child_margin(),
+            collapse,
+            collapses_through,
+        );
         let content_sized = BlockStyle {
             size: crate::BlockDimensions::default(),
             ..style
@@ -330,6 +349,19 @@ impl AlgorithmRun<'_> {
             None => extents
                 .used_by(line_extent.map_or(content, |extent| (extent - decoration).max(0.0))),
         };
+        let used_floor =
+            if authored.quirks.element == crate::QuirksElement::Body && quirks_floor.is_some() {
+                self.quirks_floor(authored, &edges, Some(margins))
+                    .map(limit_floor)
+            } else {
+                quirks_floor
+            };
+        let used_block = if let Some(floor) = used_floor.filter(|&floor| floor > used_block) {
+            margins.collapses_through = false;
+            floor
+        } else {
+            used_block
+        };
         if slice.following {
             let used = match self.tree.nodes[id.index()].block_style.box_sizing {
                 BlockBoxSizing::ContentBox => (used_block - decoration).max(0.0),
@@ -386,14 +418,7 @@ impl AlgorithmRun<'_> {
 
         let node = &mut self.tree.nodes[id.index()];
         node.column_layout = column_layout.or(line_columns).map(Box::new);
-        node.block_margins = Some(BlockMarginState::from_box(
-            style,
-            0.0,
-            context.first_child_margin(),
-            context.last_child_margin(),
-            collapse,
-            collapses_through,
-        ));
+        node.block_margins = Some(margins);
         node.exported_float_state =
             (!style.establishes_bfc).then(|| context.exported_float_state());
         let size = LogicalSize {

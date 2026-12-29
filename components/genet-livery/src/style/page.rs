@@ -95,6 +95,8 @@ where
 {
     let device = sources.device;
     let mut plane = StylePlane::for_device(device);
+    plane.html_quirks_layout = sources.style_set.is_page
+        && sources.tree.dom().quirks_mode() == layout_dom_api::QuirksMode::Quirks;
     let (root, body) = elements(sources.tree.dom());
     plane.root_element = root;
     plane.top_layer = sources.tree.dom().top_layer();

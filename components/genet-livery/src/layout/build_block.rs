@@ -296,6 +296,14 @@ where
                 let mut block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
                 block_style.justify_self = justify_self;
+                block_style.quirks = quirks::sizing(
+                    self.dom,
+                    self.styles,
+                    &self.boxes[box_id],
+                    node,
+                    table_style.as_ref().unwrap_or(&computed),
+                    stretched,
+                );
                 controls::center_button_content(
                     &mut block_style,
                     self.dom,

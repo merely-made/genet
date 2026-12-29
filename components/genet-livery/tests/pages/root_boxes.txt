@@ -203,7 +203,6 @@ css: html, body { margin: 0; } body { font: 10px/1 a } i { font-style: normal; d
 == quirks body fills the page
 .quirks
 .css body { margin: 10px }
-.differs html and body do not fill the window in quirks mode
 .box html 0 0 800 600
 .box body 10 10 780 580
 .box x 10 10 50 10
@@ -211,7 +210,6 @@ css: html, body { margin: 0; } body { font: 10px/1 a } i { font-style: normal; d
 == quirks body with a percentage child
 .quirks
 .css body { margin: 10px }
-.differs percentage heights do not look up to body in quirks mode
 .box html 0 0 800 600
 .box body 10 10 780 580
 .box x 10 10 50 290

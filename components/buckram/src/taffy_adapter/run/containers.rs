@@ -51,7 +51,14 @@ impl AlgorithmRun<'_> {
             .filter(|_| is_content_sizing_mode(inputs.sizing_mode))
             .map(|_| self.extents(id, axis, &edges))
             .filter(|limits| limits.limits_follow_content());
-        let is_plain = style.aspect_ratio.is_none() && !stretches && !is_contained;
+        let quirks_floor = self
+            .quirks_floor(style, &edges, None)
+            .map(|floor| extents.limited_by(floor, (floor - extents.padding_border).max(0.0)));
+        let is_plain = style.aspect_ratio.is_none()
+            && !stretches
+            && !is_contained
+            && quirks_floor.is_none()
+            && self.quirks_height_basis(style, !horizontal).is_none();
         if is_plain && limits.is_none() && !style.is_limited_by_content(!horizontal) {
             let known_dimensions = size(Some(inline), known.block);
             return self.lay_out_container(
@@ -103,6 +110,7 @@ impl AlgorithmRun<'_> {
             (Some(size), None) => size,
             (None, _) => extents.used_by(content_block()),
         };
+        let block = quirks_floor.map_or(block, |floor| block.max(floor));
         if asked {
             return outer_size(flow, LogicalSize { inline, block });
         }
@@ -163,16 +171,19 @@ impl AlgorithmRun<'_> {
             let unlimited = taffy::LengthPercentageAuto::auto();
             set_along(&mut node.style.max_size, in_blocks, unlimited);
         }
-        let output = if node.kind == AlgorithmKind::Grid {
-            self.compute_owned_grid_layout(id.into_taffy(), inputs)
-        } else {
-            let authored = self.settle_items(id, &inputs);
-            let output = compute_flexbox_layout(self, id.into_taffy(), inputs);
-            for (item, edges) in authored {
-                self.set_backend_edges(item, edges);
+        let kind = node.kind;
+        let output = self.with_quirks(super::super::quirks::QuirksSpace::default(), |run| {
+            if kind == AlgorithmKind::Grid {
+                run.compute_owned_grid_layout(id.into_taffy(), inputs)
+            } else {
+                let authored = run.settle_items(id, &inputs);
+                let output = compute_flexbox_layout(run, id.into_taffy(), inputs);
+                for (item, edges) in authored {
+                    run.set_backend_edges(item, edges);
+                }
+                output
             }
-            output
-        };
+        });
         let node = &mut self.tree.nodes[id.index()];
         node.style.max_size = limits;
         if inputs.run_mode == RunMode::PerformLayout {

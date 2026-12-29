@@ -13,6 +13,7 @@ mod flex_items;
 mod item_limits;
 mod line_boxes;
 mod orthogonal;
+mod quirks_height;
 mod replaced_leaf;
 mod roots;
 mod sizes;
@@ -41,6 +42,7 @@ pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
     pub(in crate::taffy_adapter) record_column_lines: bool,
     pub(in crate::taffy_adapter) column_block_limit: Option<f32>,
     pub(in crate::taffy_adapter) column_block_start: f32,
+    pub(in crate::taffy_adapter) quirks: super::quirks::QuirksSpace,
 }
 
 impl<'a> AlgorithmRun<'a> {
@@ -61,6 +63,7 @@ impl<'a> AlgorithmRun<'a> {
             record_column_lines: false,
             column_block_limit: None,
             column_block_start: 0.0,
+            quirks: super::quirks::QuirksSpace::default(),
         }
     }
 }
@@ -81,6 +84,17 @@ fn border_box_size(output: &LayoutOutput) -> PhysicalSize {
 }
 
 impl AlgorithmRun<'_> {
+    pub(in crate::taffy_adapter) fn with_quirks<T>(
+        &mut self,
+        quirks: super::quirks::QuirksSpace,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = std::mem::replace(&mut self.quirks, quirks);
+        let result = run(self);
+        self.quirks = previous;
+        result
+    }
+
     fn style(&self, id: NodeId) -> &Style {
         &self.tree.nodes[AlgorithmNodeId::from_taffy(id).index()].style
     }
@@ -256,7 +270,9 @@ impl LayoutPartialTree for AlgorithmRun<'_> {
 
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
         let id = AlgorithmNodeId::from_taffy(node_id);
-        self.compute_node(id, self.with_item_basis(id, inputs))
+        self.with_quirks(super::quirks::QuirksSpace::default(), |run| {
+            run.compute_node(id, run.with_item_basis(id, inputs))
+        })
     }
 }
 
@@ -289,7 +305,7 @@ impl CacheTree for AlgorithmRun<'_> {
         if input.run_mode == RunMode::PerformLayout && node.layout_is_stale {
             return None;
         }
-        node.cache.get(input)
+        node.cache.get(input, self.quirks)
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, output: LayoutOutput) {
@@ -297,7 +313,7 @@ impl CacheTree for AlgorithmRun<'_> {
         if input.run_mode == RunMode::PerformLayout {
             node.layout_is_stale = false;
         }
-        node.cache.store(input, output);
+        node.cache.store(input, self.quirks, output);
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {

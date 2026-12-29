@@ -143,6 +143,9 @@ where
     else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
+    if styles.html_quirks_layout && state.tree.has_quirks_sizing_queries() {
+        return Ok(RetainedRootFormatting::Unsupported);
+    }
     let formatter_root = state.tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {

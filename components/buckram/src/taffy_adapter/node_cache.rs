@@ -1,18 +1,22 @@
 use taffy::{Cache, LayoutInput, LayoutOutput, Line, RunMode, SizingMode};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+use super::quirks::QuirksSpace;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Mode {
     sizing: SizingMode,
     margins_collapse: Line<bool>,
     parent_height: Option<u32>,
+    quirks: QuirksSpace,
 }
 
-impl From<&LayoutInput> for Mode {
-    fn from(input: &LayoutInput) -> Self {
+impl Mode {
+    fn of(input: &LayoutInput, quirks: QuirksSpace) -> Self {
         Self {
             sizing: input.sizing_mode,
             margins_collapse: input.vertical_margins_are_collapsible,
             parent_height: input.parent_size.height.map(f32::to_bits),
+            quirks,
         }
     }
 }
@@ -20,6 +24,7 @@ impl From<&LayoutInput> for Mode {
 #[derive(Clone, Debug)]
 pub(super) struct NodeCache {
     layout: Cache,
+    layout_quirks: Option<QuirksSpace>,
     sizes: Vec<(Mode, Cache)>,
 }
 
@@ -27,25 +32,29 @@ impl NodeCache {
     pub(super) const fn new() -> Self {
         Self {
             layout: Cache::new(),
+            layout_quirks: None,
             sizes: Vec::new(),
         }
     }
 
-    pub(super) fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
+    pub(super) fn get(&self, input: &LayoutInput, quirks: QuirksSpace) -> Option<LayoutOutput> {
         if input.run_mode != RunMode::ComputeSize {
-            return self.layout.get(input);
+            return (self.layout_quirks == Some(quirks))
+                .then(|| self.layout.get(input))
+                .flatten();
         }
-        let mode = Mode::from(input);
+        let mode = Mode::of(input, quirks);
         let (_, sizes) = self.sizes.iter().find(|(stored, _)| *stored == mode)?;
         sizes.get(input)
     }
 
-    pub(super) fn store(&mut self, input: &LayoutInput, output: LayoutOutput) {
+    pub(super) fn store(&mut self, input: &LayoutInput, quirks: QuirksSpace, output: LayoutOutput) {
         if input.run_mode != RunMode::ComputeSize {
+            self.layout_quirks = Some(quirks);
             self.layout.store(input, output);
             return;
         }
-        let mode = Mode::from(input);
+        let mode = Mode::of(input, quirks);
         let index = self
             .sizes
             .iter()
@@ -59,11 +68,13 @@ impl NodeCache {
 
     pub(super) fn clear(&mut self) {
         self.layout.clear();
+        self.layout_quirks = None;
         self.sizes.clear();
     }
 
     pub(super) fn forget_layout(&mut self) {
         self.layout.clear();
+        self.layout_quirks = None;
     }
 }
 

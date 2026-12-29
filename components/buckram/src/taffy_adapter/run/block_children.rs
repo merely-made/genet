@@ -9,9 +9,18 @@ pub(super) struct ChildSpace {
     pub(super) flow: FlowAxes,
     pub(super) inline: Option<f32>,
     pub(super) block: Option<f32>,
+    pub(super) quirks: super::super::quirks::QuirksSpace,
 }
 
 impl ChildSpace {
+    fn quirks_for(self, flow: FlowAxes) -> super::super::quirks::QuirksSpace {
+        if flow.is_horizontal() == self.flow.is_horizontal() {
+            self.quirks
+        } else {
+            super::super::quirks::QuirksSpace::default()
+        }
+    }
+
     pub(super) fn physical(self) -> PhysicalOptionalSize {
         let size = LogicalOptionalSize {
             inline: self.inline,
@@ -160,7 +169,8 @@ impl AlgorithmRun<'_> {
         let authored = vertical_edges.then(|| self.settle_backend_edges(child, &edges));
         let lines = std::mem::replace(&mut self.line_constraints, around.lines);
         let floats = std::mem::replace(&mut self.nested_float_state, around.floats);
-        let output = self.compute_node(child, input);
+        let quirks = space.quirks_for(own_flow);
+        let output = self.with_quirks(quirks, |run| run.compute_node(child, input));
         self.line_constraints = lines;
         self.nested_float_state = floats;
         if let Some(authored) = authored {
@@ -200,6 +210,19 @@ impl AlgorithmRun<'_> {
     }
 
     pub(super) fn child_inline(
+        &mut self,
+        child: AlgorithmNodeId,
+        space: ChildSpace,
+        edges: &UsedEdges,
+        in_line: bool,
+    ) -> ChildInline {
+        let quirks = space.quirks_for(self.tree.nodes[child.index()].block_style.flow);
+        self.with_quirks(quirks, |run| {
+            run.size_child_inline(child, space, edges, in_line)
+        })
+    }
+
+    fn size_child_inline(
         &mut self,
         child: AlgorithmNodeId,
         space: ChildSpace,
@@ -269,6 +292,20 @@ impl AlgorithmRun<'_> {
     }
 
     pub(super) fn place_child(
+        &mut self,
+        context: &mut BlockFormattingContext,
+        child: AlgorithmNodeId,
+        order: u32,
+        space: ChildSpace,
+        spans_columns: bool,
+    ) -> PlacedChild {
+        let quirks = space.quirks_for(self.tree.nodes[child.index()].block_style.flow);
+        self.with_quirks(quirks, |run| {
+            run.place_scoped_child(context, child, order, space, spans_columns)
+        })
+    }
+
+    fn place_scoped_child(
         &mut self,
         context: &mut BlockFormattingContext,
         child: AlgorithmNodeId,

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::quirks::QuirksSpace;
 use super::*;
 
 const MAX_ANSWERS: usize = 24;
@@ -7,6 +8,7 @@ const MAX_ANSWERS: usize = 24;
 #[derive(Clone, Debug, PartialEq)]
 struct Answer {
     input: LayoutInput,
+    quirks: QuirksSpace,
     output: LayoutOutput,
 }
 
@@ -24,8 +26,10 @@ impl AnswerLog {
         *self = Self::default();
     }
 
-    fn find(&self, input: &LayoutInput) -> Option<usize> {
-        self.answers.iter().position(|a| a.input == *input)
+    fn find(&self, input: &LayoutInput, quirks: QuirksSpace) -> Option<usize> {
+        self.answers
+            .iter()
+            .position(|a| a.input == *input && a.quirks == quirks)
     }
 
     fn content_sizes(&self, basis: ContentBasis) -> Option<ContentSizes> {
@@ -33,11 +37,11 @@ impl AnswerLog {
         known.map(|(_, content)| *content)
     }
 
-    fn note(&mut self, input: LayoutInput, output: &LayoutOutput) {
+    fn note(&mut self, input: LayoutInput, quirks: QuirksSpace, output: &LayoutOutput) {
         if self.unusable {
             return;
         }
-        let index = match self.find(&input) {
+        let index = match self.find(&input, quirks) {
             Some(index) => {
                 self.answers[index].output = output.clone();
                 index
@@ -49,6 +53,7 @@ impl AnswerLog {
             None => {
                 self.answers.push(Answer {
                     input,
+                    quirks,
                     output: output.clone(),
                 });
                 self.answers.len() - 1
@@ -455,7 +460,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                 .iter()
                 .chain(log.last_layout.map(|last| &log.answers[last]))
             {
-                run.compute_node(node, answer.input);
+                run.with_quirks(answer.quirks, |run| run.compute_node(node, answer.input));
             }
             for (basis, _) in &log.content_sizes {
                 run.content_sizes(node, *basis);
@@ -482,7 +487,7 @@ impl AlgorithmRun<'_> {
         let in_columns = self.column_block_limit.is_some() || self.record_column_lines;
         let log = &mut self.tree.nodes[node.index()].log;
         log.unusable |= shaped_by_floats || in_columns;
-        log.note(input, output);
+        log.note(input, self.quirks, output);
     }
 
     pub(super) fn replay_answer(
@@ -499,7 +504,7 @@ impl AlgorithmRun<'_> {
             .as_mut()
             .expect("only a stand-in replays");
         let log = stand_in.replay.answers(self.tree.positions_resolved);
-        if !unknown && let Some(index) = log.find(input) {
+        if !unknown && let Some(index) = log.find(input, self.quirks) {
             if input.run_mode == RunMode::PerformLayout {
                 stand_in.laid_out_as = Some(index);
             }

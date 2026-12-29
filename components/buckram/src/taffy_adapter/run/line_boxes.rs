@@ -109,6 +109,7 @@ impl AlgorithmRun<'_> {
             flow,
             inline: Some(inline),
             block,
+            quirks: self.quirks,
         };
         boxes
             .into_iter()
@@ -154,6 +155,7 @@ impl AlgorithmRun<'_> {
                         flow,
                         inline: empty.then_some(0.0),
                         block,
+                        quirks: self.quirks,
                     };
                     let size = (!itself).then(|| contribution.get(kind));
                     self.lay_out_line_box(id, space, size)

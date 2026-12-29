@@ -152,6 +152,21 @@ pub enum OverconstrainedInlineAlignment {
     LineRight,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum QuirksElement {
+    #[default]
+    None,
+    Document,
+    Body,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct QuirksSizing {
+    pub element: QuirksElement,
+    pub percentage_height: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockStyle {
     pub flow: FlowAxes,
@@ -184,6 +199,7 @@ pub struct BlockStyle {
     pub align_content: ContentAlignment,
     pub is_root_element: bool,
     pub anonymous: bool,
+    pub quirks: QuirksSizing,
 }
 
 impl Default for BlockStyle {
@@ -219,6 +235,7 @@ impl Default for BlockStyle {
             align_content: ContentAlignment::default(),
             is_root_element: false,
             anonymous: false,
+            quirks: QuirksSizing::default(),
         }
     }
 }

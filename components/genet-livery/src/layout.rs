@@ -68,6 +68,7 @@ mod line_boxes;
 mod multicol;
 mod positioned;
 mod query;
+mod quirks;
 mod replay;
 mod replay_damage;
 mod replay_session;
@@ -583,6 +584,7 @@ where
         },
         is_root_element: css_box.parent().is_none()
             && matches!(css_box.origin, BoxOrigin::Element(_)),
+        quirks: buckram::QuirksSizing::default(),
     }
 }
 

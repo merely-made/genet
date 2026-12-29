@@ -1,6 +1,6 @@
 use genet_livery::{LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{LayoutDom, LayoutDomMut};
 use livery::media::Device;
 use livery::stylesheet::RuleMutationError;
 
@@ -20,6 +20,105 @@ fn retained(
         LiveryDocument::new(document, styles, Device::screen(200.0, 100.0)),
         card,
     )
+}
+
+fn element_heights<const N: usize>(
+    doctype: &str,
+    body: &str,
+    css: &str,
+    classes: [&str; N],
+) -> [f32; N] {
+    let html = format!("{doctype}<html class=page><body class=body>{body}</body></html>");
+    let dom = StaticDocument::parse(&html);
+    let ids = classes.map(|class| dom.first_with_class(dom.document(), class).unwrap());
+    let mut page = LiveryDocument::new(dom, StyleSet::page(&[css]), Device::screen(200.0, 100.0));
+    page.frame(200, 100).unwrap();
+    ids.map(|id| page.fragment_rect(id).unwrap()[3])
+}
+
+#[test]
+fn the_html_and_body_quirks_fill_the_viewport_and_offer_stretch_to_direct_children() {
+    let css = "body { margin:8px } .stretch { height:stretch }";
+    let body = "<div class=stretch></div><div><div class='stretch nested'></div></div>";
+    let classes = ["body", "stretch", "nested"];
+    assert_eq!(element_heights("", body, css, classes), [84.0, 84.0, 0.0]);
+    assert_eq!(
+        element_heights("<!doctype html>", body, css, classes),
+        [0.0; 3]
+    );
+}
+
+#[test]
+fn a_percentage_height_can_cross_auto_blocks_but_not_flex_or_absolute_boundaries() {
+    let body = "<div class=outer><div>
+      <div class=plain></div><div class=minimum></div><div class=both></div>
+      <div class=flex><div class=flex_target></div></div>
+      <div class=positioned><div class=abs_target></div></div></div></div>";
+    let css = "body { margin:0 } .outer { position:relative;height:200px }
+        .plain, .flex_target, .abs_target { height:50% }
+        .minimum { height:0px;min-height:100% }
+        .both { height:0%;min-height:50% }
+        .flex { display:flex } .positioned { position:absolute;width:40px }";
+    let classes = ["plain", "minimum", "both", "flex_target", "abs_target"];
+    assert_eq!(
+        element_heights("", body, css, classes),
+        [100.0, 0.0, 100.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        element_heights("<!doctype html>", body, css, classes),
+        [0.0; 5]
+    );
+}
+
+#[test]
+fn the_body_uses_collapsed_margins_without_changing_its_percentage_basis() {
+    let css = "body { margin:8px } .child { height:50%;margin-block:20px }";
+    assert_eq!(
+        element_heights("", "<div class=child></div>", css, ["body", "child"]),
+        [60.0, 42.0]
+    );
+}
+
+#[test]
+fn a_table_uses_the_quirks_basis_for_its_own_height() {
+    let css = "body { margin:0 } .outer { height:80px } table { height:50%; border-spacing:0 } td { padding:0 }";
+    let body = "<div class=outer><div><table class=table><tr><td class=cell>x</td></tr></table></div></div>";
+    assert_eq!(element_heights("", body, css, ["table", "cell"]), [40.0; 2]);
+}
+
+#[test]
+fn retaining_a_percentage_height_under_the_quirks_body_matches_fresh_layout() {
+    let sheet = "html,body { margin:0 } body { min-height:700px } div { height:50% }";
+    let page = |text| {
+        let html = format!("<html><body><div>{text}</div></body></html>");
+        let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&html);
+        LiveryDocument::new(dom, StyleSet::page(&[sheet]), Device::screen(800.0, 600.0))
+    };
+    let first_div = |dom: &genet_scripted_dom::ScriptedDom| {
+        let body = dom
+            .dom_children(dom.document())
+            .next()
+            .and_then(|html| {
+                dom.dom_children(html).find(|&node| {
+                    dom.element_name(node)
+                        .is_some_and(|name| name.local.as_str() == "body")
+                })
+            })
+            .unwrap();
+        dom.dom_children(body).next().unwrap()
+    };
+    let mut retained = page("before");
+    retained.frame(800, 600).unwrap();
+    let child = first_div(retained.dom());
+    let text = retained.dom().dom_children(child).next().unwrap();
+    retained.mutate_dom(|dom| dom.set_text(text, "xxxxxxx xxxx xx"));
+    retained.frame(800, 600).unwrap();
+
+    let mut fresh = page("xxxxxxx xxxx xx");
+    fresh.frame(800, 600).unwrap();
+    let expected = fresh.fragment_rect(first_div(fresh.dom())).unwrap();
+    assert_eq!(expected[3], 350.0);
+    assert_eq!(retained.fragment_rect(child), Some(expected));
 }
 
 #[test]

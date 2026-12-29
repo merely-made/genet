@@ -120,11 +120,19 @@ impl AlgorithmRun<'_> {
                 width: Some(size.width),
                 height: Some(size.height),
             });
-        let flow = self.tree.nodes[grid.index()].block_style.flow;
+        let style = self.tree.nodes[grid.index()].block_style;
+        let flow = style.flow;
         let available = logical_optional_size(flow, available);
+        let block = available.block.or_else(|| {
+            if wrapper.block_style.is_out_of_flow() {
+                None
+            } else {
+                self.quirks_height_basis(style, !flow.is_horizontal())
+            }
+        });
         let basis = TableBasis {
             inline: available.inline,
-            block: available.block,
+            block,
         };
         self.prepare_table(grid, basis);
         let sizing = self.tree.nodes[grid.index()].table_sizing.as_ref()?;
@@ -160,7 +168,11 @@ impl AlgorithmRun<'_> {
             .iter()
             .map(|cell| {
                 cell.map_or(IntrinsicSizes::ZERO, |cell| {
-                    self.isolated(|run| run.content_extent(cell, flow))
+                    self.isolated(|run| {
+                        run.with_quirks(super::super::quirks::QuirksSpace::default(), |run| {
+                            run.content_extent(cell, flow)
+                        })
+                    })
                 })
             })
             .collect::<Vec<_>>();
@@ -317,7 +329,9 @@ impl AlgorithmRun<'_> {
                 };
                 let edge = styles.cells[request.cell].sizes.block.edge(padding_basis);
                 self.isolated(|run| {
-                    run.layout_table_cell(cell, flow, request, edge.start, edge.end)
+                    run.with_quirks(super::super::quirks::QuirksSpace::default(), |run| {
+                        run.layout_table_cell(cell, flow, request, edge.start, edge.end)
+                    })
                 })
             },
         );

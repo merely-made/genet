@@ -38,6 +38,7 @@ mod line_box_tests;
 mod node_cache;
 mod positioned;
 mod promotion;
+mod quirks;
 #[cfg(test)]
 mod ratio_tests;
 mod replay;
@@ -382,6 +383,26 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn source(&self, id: AlgorithmNodeId) -> &Source {
         &self.sources[id.index()]
+    }
+
+    pub fn has_quirks_sizing_queries(&self) -> bool {
+        self.core.nodes.iter().any(|node| {
+            let style = node.block_style;
+            use crate::QuirksElement;
+            match style.quirks.element {
+                QuirksElement::None => false,
+                QuirksElement::Document | QuirksElement::Body => true,
+                QuirksElement::Other => {
+                    style.quirks.percentage_height
+                        || [style.size, style.min_size, style.max_size]
+                            .into_iter()
+                            .any(|size| {
+                                size.height == BlockSizeValue::Stretch
+                                    || size.width == BlockSizeValue::Stretch
+                            })
+                },
+            }
+        })
     }
 
     pub fn content_inline_sizes<Measure>(
@@ -832,7 +853,7 @@ fn from_taffy_available(value: taffy::AvailableSpace) -> AlgorithmAvailableSpace
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct PhysicalOptionalSize {
     width: Option<f32>,
     height: Option<f32>,

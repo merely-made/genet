@@ -99,15 +99,20 @@ impl AlgorithmRun<'_> {
         id: AlgorithmNodeId,
         basis: impl Into<ContentBasis>,
     ) -> ContentSizes {
-        let basis = self.used_basis(id, basis.into());
+        let mut basis = basis.into();
+        if basis.quirks == super::super::quirks::QuirksSpace::default() {
+            basis.quirks = self.quirks;
+        }
+        let basis = self.used_basis(id, basis);
         if let Some(content) = self.replay_content_sizes(id, basis) {
             return content;
         }
         if let Some(content) = recall(&self.tree.nodes[id.index()].content_sizes, basis) {
             return content;
         }
-        let content =
-            crate::box_tree::with_box_tree_stack(|| self.compute_content_sizes(id, basis));
+        let content = crate::box_tree::with_box_tree_stack(|| {
+            self.with_quirks(basis.quirks, |run| run.compute_content_sizes(id, basis))
+        });
         remember(
             &mut self.tree.nodes[id.index()].content_sizes,
             basis,
@@ -118,7 +123,7 @@ impl AlgorithmRun<'_> {
     }
 
     fn compute_content_sizes(&mut self, id: AlgorithmNodeId, basis: ContentBasis) -> ContentSizes {
-        let ContentBasis { block, limits } = basis;
+        let ContentBasis { block, limits, .. } = basis;
         let node = &self.tree.nodes[id.index()];
         let style = node.block_style;
         let contained = if style.flow.is_horizontal() {
@@ -147,7 +152,11 @@ impl AlgorithmRun<'_> {
                 });
                 ContentSizes::of(size.inline, size.inline)
             },
-            AlgorithmKind::Leaf | AlgorithmKind::Block => self.block_content_sizes(id, block),
+            AlgorithmKind::Leaf | AlgorithmKind::Block => {
+                let quirks =
+                    self.quirks_inside_block(style, node.columns.is_some(), 0.0, block, None);
+                self.with_quirks(quirks, |run| run.block_content_sizes(id, block))
+            },
             AlgorithmKind::Flex => {
                 let sizes = self.with_limits(id, limits, |run| run.flex_content_sizes(id, block));
                 ContentSizes::of(sizes.min_content, sizes.max_content)
@@ -416,6 +425,7 @@ impl AlgorithmRun<'_> {
                 flow,
                 inline,
                 block,
+                quirks: self.quirks,
             };
             let output = self.isolated(|run| {
                 let known = LogicalOptionalSize {

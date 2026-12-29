@@ -323,6 +323,7 @@ pub struct StylePlane<Id> {
     place_marks: HashMap<Id, u64>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
+    pub(crate) html_quirks_layout: bool,
     root_element: Option<Id>,
     top_layer: Vec<Id>,
     viewport_overflow: Option<ViewportOverflow<Id>>,
@@ -351,6 +352,7 @@ where
             && self.explicit_inheritance == other.explicit_inheritance
             && self.own_display == other.own_display
             && self.page == other.page
+            && self.html_quirks_layout == other.html_quirks_layout
             && self.top_layer == other.top_layer
             && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
@@ -374,6 +376,7 @@ impl<Id> Default for StylePlane<Id> {
             place_marks: HashMap::new(),
             explanation_probe: None,
             page: None,
+            html_quirks_layout: false,
             root_element: None,
             top_layer: Vec::new(),
             viewport_overflow: None,

@@ -51,7 +51,10 @@ impl AlgorithmRun<'_> {
                 sizes.height.filter(|_| asked != Some(false)),
             )
         };
-        let parent = PhysicalOptionalSize::from_taffy(inputs.parent_size);
+        let mut parent = PhysicalOptionalSize::from_taffy(inputs.parent_size);
+        parent.height = parent
+            .height
+            .or_else(|| self.quirks_height_basis(style, false));
         let [size, minimum, maximum] = self.outer_sizes(leaf, parent, &edges).map(content);
         let preferred = if stretches_across {
             size

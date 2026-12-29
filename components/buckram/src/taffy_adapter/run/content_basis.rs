@@ -1,3 +1,4 @@
+use super::super::quirks::QuirksSpace;
 use super::sizes::{AxisBasis, Extents, UsedEdges};
 use super::*;
 use crate::{LinePair, PerAxis};
@@ -8,6 +9,7 @@ pub(in crate::taffy_adapter) type AxisLimits = LinePair<Option<f32>>;
 pub(in crate::taffy_adapter) struct ContentBasis {
     pub(super) block: Option<f32>,
     pub(super) limits: PerAxis<AxisLimits>,
+    pub(super) quirks: QuirksSpace,
 }
 
 impl From<Option<f32>> for ContentBasis {
@@ -50,6 +52,7 @@ impl AlgorithmRun<'_> {
         ContentBasis {
             block: extents.definite().map(|size| (size - inside).max(0.0)),
             limits: PerAxis::new(AxisLimits::default(), limits_inside(extents, inside)),
+            quirks: self.quirks,
         }
     }
 
@@ -70,6 +73,7 @@ impl AlgorithmRun<'_> {
             |limits: AxisLimits, is_used| if is_used { limits } else { LinePair::default() };
         ContentBasis {
             block,
+            quirks: basis.quirks,
             limits: PerAxis::new(
                 limits(basis.limits.inline, basis_use.inline_limits),
                 limits(

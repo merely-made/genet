@@ -409,9 +409,11 @@ impl AlgorithmRun<'_> {
         let style = self.tree.nodes[id.index()].block_style;
         let size = sizes.along(horizontal);
         if size == BlockSizeValue::Stretch {
-            let room = basis? - edges.outside_when_stretched(horizontal);
+            let basis = basis.or_else(|| self.quirks_stretch_basis(horizontal))?;
+            let room = basis - edges.outside_when_stretched(horizontal);
             return Some(room.max(edges.inside(horizontal)));
         }
+        let basis = basis.or_else(|| self.quirks_height_basis(style, horizontal));
         let specified = if style.has_nonlinear_lengths && matches!(size, BlockSizeValue::Length(_))
         {
             let lowered = if horizontal {
@@ -450,6 +452,9 @@ impl AlgorithmRun<'_> {
         let style = node.block_style;
         let horizontal = basis.horizontal;
         let sizes = self.sizes_of(id);
+        let own = basis
+            .own
+            .or_else(|| self.quirks_height_basis(style, horizontal));
         let extent = |sizes: Sizes, indefinite: Extent| {
             let outer = || self.outer(id, sizes, horizontal, basis.own, edges);
             match sizes.0.along(horizontal) {
@@ -458,7 +463,7 @@ impl AlgorithmRun<'_> {
                 BlockSizeValue::FitContent => Extent::FitContent,
                 BlockSizeValue::FitContentWithin(limit) => limit
                     .definite_px()
-                    .or_else(|| basis.own.map(|own| limit.resolve(own)))
+                    .or_else(|| own.map(|own| limit.resolve(own)))
                     .map_or(indefinite, Extent::FitContentWithin),
                 BlockSizeValue::Stretch => outer().map_or(indefinite, Extent::Stretch),
                 BlockSizeValue::Length(_) => outer().map_or(indefinite, Extent::Outer),

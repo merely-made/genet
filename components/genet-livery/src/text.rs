@@ -47,6 +47,7 @@ pub(crate) use metrics::FontState;
 pub(crate) use outlines::Letters;
 pub(crate) use painting::{OwnText, TextPainting, TextScope};
 use paragraph::{Paragraph, ParagraphFacts};
+pub(crate) use selection::GeometryRange;
 pub(crate) use shadows::{Blur, REACH};
 use white_space::{Before, append_inline_text, content_before, is_css_whitespace, transform_text};
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]

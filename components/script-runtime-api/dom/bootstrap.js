@@ -5156,9 +5156,9 @@
   Range.prototype.getBoundingClientRect = function() {
     var rects = rangeRectList(this);
     if (!rects.length) return new DOMRect(0, 0, 0, 0);
-    var left = rects[0].x, top = rects[0].y;
-    var right = left + rects[0].width, bottom = top + rects[0].height;
-    for (var i = 1; i < rects.length; i++) {
+    if (!rects.some(function(r) { return r.width !== 0 && r.height !== 0; })) return rects[0];
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (var i = 0; i < rects.length; i++) {
       var r = rects[i];
       if (r.width === 0 && r.height === 0) continue;
       if (r.x < left) left = r.x;

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, hash::Hash};
+use std::{collections::HashMap, hash::Hash, ops::Range};
 
 use document_session_api::authoring_reads::{AuthoringQuad, BoxQuads};
 use layout_dom_api::{LayoutDom, flat_parent};
@@ -143,6 +143,51 @@ where
         self.project(&plane, rect)
     }
 
+    pub fn range_text_rects(
+        &self,
+        ranges: &HashMap<D::NodeId, Range<usize>>,
+    ) -> HashMap<D::NodeId, Vec<[f32; 4]>> {
+        let Some(frame) = self.layout.text_frame() else {
+            return HashMap::new();
+        };
+        let selected = ranges
+            .iter()
+            .filter_map(|(&node, bytes)| {
+                let bytes = self
+                    .display_offsets(node, frame)?
+                    .selected_range(bytes.clone())?;
+                Some((
+                    node,
+                    crate::text::GeometryRange {
+                        bytes,
+                        vertical: self.vertical_text(node),
+                    },
+                ))
+            })
+            .collect();
+        frame
+            .range_geometry(selected)
+            .into_iter()
+            .filter_map(|(node, rects)| {
+                let plane = self.placement(node)?.children.plane();
+                let rects = rects
+                    .into_iter()
+                    .filter_map(|rect| {
+                        let quad = self.project(
+                            &plane,
+                            [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
+                        )?;
+                        let left = quad.iter().map(|p| p[0]).min_by(f32::total_cmp)?;
+                        let right = quad.iter().map(|p| p[0]).max_by(f32::total_cmp)?;
+                        let top = quad.iter().map(|p| p[1]).min_by(f32::total_cmp)?;
+                        let bottom = quad.iter().map(|p| p[1]).max_by(f32::total_cmp)?;
+                        Some([left, top, right - left, bottom - top])
+                    })
+                    .collect();
+                Some((node, rects))
+            })
+            .collect()
+    }
     fn display_offsets(
         &self,
         node: D::NodeId,

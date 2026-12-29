@@ -75,6 +75,20 @@ impl DisplayOffsets {
         }
         self.units.last().map(|(range, _)| range.end)
     }
+
+    pub(crate) fn selected_range(&self, bytes: Range<usize>) -> Option<Range<usize>> {
+        if bytes.is_empty() {
+            let at = self.display_offset(bytes.start)?;
+            return Some(at..at);
+        }
+        let mut selected = self
+            .units
+            .iter()
+            .filter(|(_, source)| bytes.start < source.end && source.start < bytes.end);
+        let first = &selected.next()?.0;
+        let end = selected.last().map_or(first.end, |(last, _)| last.end);
+        Some(first.start..end)
+    }
 }
 
 fn case_count(character: char, case: TextTransformCase, at_word_start: &mut bool) -> usize {

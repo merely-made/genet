@@ -1,5 +1,46 @@
 use super::*;
 
+pub(crate) struct GeometryRange {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) vertical: bool,
+}
+
+struct ShownRange {
+    points: Vec<usize>,
+    bytes: Range<usize>,
+    vertical: bool,
+}
+
+impl ShownRange {
+    fn on_cluster(
+        &self,
+        cluster: &RetainedTextCluster<impl Copy>,
+        bytes: Range<usize>,
+    ) -> TextRect {
+        let span = &cluster.range;
+        let start = self.points.partition_point(|&at| at < span.start);
+        let end = self.points.partition_point(|&at| at < span.end);
+        let divisions = end.saturating_sub(start).max(1) as f32;
+        let from = self.points.partition_point(|&at| at < bytes.start);
+        let to = self.points.partition_point(|&at| at < bytes.end);
+        let share = |part: usize| (part.saturating_sub(start) as f32 / divisions).min(1.0);
+        let (from, to) = if cluster.rtl {
+            (1.0 - share(to), 1.0 - share(from))
+        } else {
+            (share(from), share(to))
+        };
+        let mut rect: TextRect = cluster.area.into();
+        if self.vertical {
+            rect.y += rect.height * from;
+            rect.height *= to - from;
+        } else {
+            rect.x += rect.width * from;
+            rect.width *= to - from;
+        }
+        rect
+    }
+}
+
 struct Selected<Id> {
     range: TextRange<Id>,
     parts: Vec<(Id, Range<usize>)>,
@@ -42,6 +83,89 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
             .filter_map(|(source, _)| rects.remove(source))
             .flat_map(merged_along_lines)
             .collect()
+    }
+
+    pub(crate) fn range_geometry(
+        &self,
+        selected: HashMap<Id, GeometryRange>,
+    ) -> HashMap<Id, Vec<TextRect>> {
+        let segmenter = icu_segmenter::GraphemeClusterSegmenter::new();
+        let ranges: HashMap<_, _> = selected
+            .into_iter()
+            .filter_map(|(node, range)| {
+                let shown = self.text_values.get(&node)?;
+                let points: Vec<_> = segmenter.segment_str(shown).collect();
+                let bytes = if range.bytes.is_empty() {
+                    range.bytes
+                } else {
+                    let first = points
+                        .partition_point(|&at| at <= range.bytes.start)
+                        .saturating_sub(1);
+                    let last = points.partition_point(|&at| at < range.bytes.end);
+                    *points.get(first)?..*points.get(last)?
+                };
+                Some((
+                    node,
+                    ShownRange {
+                        points,
+                        bytes,
+                        vertical: range.vertical,
+                    },
+                ))
+            })
+            .collect();
+        let mut carets = HashMap::<Id, (usize, TextRect)>::new();
+        let mut rects = HashMap::<Id, Vec<TextRect>>::new();
+        for cluster in &self.text_clusters {
+            let Some(range) = ranges.get(&cluster.source) else {
+                continue;
+            };
+            if range.bytes.is_empty() {
+                let byte = range.bytes.start;
+                let at = byte.clamp(cluster.range.start, cluster.range.end);
+                let distance = at.abs_diff(byte);
+                let caret = carets
+                    .entry(cluster.source)
+                    .or_insert_with(|| (distance, range.on_cluster(cluster, at..at)));
+                if distance < caret.0 {
+                    *caret = (distance, range.on_cluster(cluster, at..at));
+                }
+                continue;
+            }
+            let from = range.bytes.start.max(cluster.range.start);
+            let to = range.bytes.end.min(cluster.range.end);
+            if from < to {
+                rects
+                    .entry(cluster.source)
+                    .or_default()
+                    .push(range.on_cluster(cluster, from..to));
+            }
+        }
+        for (node, rects) in &mut rects {
+            let vertical = ranges[node].vertical;
+            let along_x = |rect: TextRect| {
+                if vertical {
+                    TextRect {
+                        x: rect.y,
+                        y: rect.x,
+                        width: rect.height,
+                        height: rect.width,
+                    }
+                } else {
+                    rect
+                }
+            };
+            *rects = merged_along_lines(std::mem::take(rects).into_iter().map(along_x).collect())
+                .into_iter()
+                .map(along_x)
+                .collect();
+        }
+        rects.extend(
+            carets
+                .into_iter()
+                .map(|(node, (_, caret))| (node, vec![caret])),
+        );
+        rects
     }
 
     fn selected(&self, range: TextRange<Id>) -> Option<Selected<Id>> {

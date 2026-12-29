@@ -150,6 +150,7 @@ impl LiveryState {
 mod author_sheets;
 mod embedded;
 mod authoring_geometry;
+mod range_geometry;
 mod style_sheets;
 use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
 use style_sheets::LiveryStyleSheets;
@@ -1217,21 +1218,21 @@ impl SelectionHandler for LiverySelection {
         end: u64,
         end_offset: u32,
     ) -> Vec<[f32; 4]> {
-        let Some(range) = self.to_text_range(start, start_offset, end, end_offset) else {
-            return Vec::new();
-        };
         let geometry = LiveryGeometry {
             host: self.host.clone(),
             state: self.state.clone(),
         };
-        let rects = geometry.with_layout(|_, state| {
-            let (left, top) = state.scroll;
-            let frame = state.frame.as_ref()?;
-            let rects = frame.fragments.text_rects(range).into_iter();
-            let shown = rects.map(|rect| [rect.x - left, rect.y - top, rect.width, rect.height]);
-            Some(shown.collect())
-        });
-        rects.flatten().unwrap_or_default()
+        geometry
+            .with_layout(|host, state| {
+                range_geometry::rects(
+                    host,
+                    state,
+                    (NodeId::from_raw(start), start_offset as usize),
+                    (NodeId::from_raw(end), end_offset as usize),
+                )
+            })
+            .flatten()
+            .unwrap_or_default()
     }
 
     fn set_visual_selection(&self, range: Option<(u64, u32, u64, u32)>) {
@@ -2101,54 +2102,16 @@ impl GeometryHandler for LiveryGeometry {
     fn client_rects(&self, node: u64) -> Vec<[f32; 4]> {
         let node = NodeId::from_raw(node);
         self.with_layout(|host, state| {
-            let dom = &host.dom;
-            if !dom.is_live(node) || dom.kind(node) != NodeKind::Element {
-                return Vec::new();
-            }
             let Some(frame) = state.frame.as_ref() else {
                 return Vec::new();
             };
-            let (x, y) = state.scrolled(&frame.fragments, node);
-            if let Some(boxes) = inline_boxes(dom, &frame.styles, &frame.fragments, node) {
-                return boxes
-                    .iter()
-                    .map(|b| [b[0] - x, b[1] - y, b[2], b[3]])
-                    .collect();
-            }
-            let boxes = frame.fragments.boxes();
-            let parts: Vec<_> = frame
-                .fragments
-                .fragments_for_node(node)
-                .filter(|part| {
-                    !matches!(boxes[part.box_id()].origin, genet_livery::BoxOrigin::Pseudo { .. })
-                })
-                .collect();
-            if parts.len() > 1 {
-                return parts
-                    .iter()
-                    .map(|part| [part.x - x, part.y - y, part.width, part.height])
-                    .collect();
-            }
-            if let Some(bounds) = genet_livery::element_geometry(
-                dom,
-                &frame.styles,
+            range_geometry::element_client_rects(
+                &host.dom,
+                state,
+                frame,
                 &frame.fragments,
-                &state.element_scroll,
                 node,
             )
-            .and_then(|geometry| geometry.border_bounds())
-            {
-                return vec![[
-                    bounds[0] - state.scroll.0,
-                    bounds[1] - state.scroll.1,
-                    bounds[2],
-                    bounds[3],
-                ]];
-            }
-            parts
-                .iter()
-                .map(|part| [part.x - x, part.y - y, part.width, part.height])
-                .collect()
         })
         .unwrap_or_default()
     }

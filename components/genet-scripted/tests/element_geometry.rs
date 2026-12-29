@@ -292,6 +292,52 @@ fn a_range_answers_from_the_page_as_it_is_now<E: ScriptEngine>() {
 
 both_engines!(a_range_answers_from_the_page_as_it_is_now);
 
+fn a_range_selects_outer_element_boxes_and_whole_text_units<E: ScriptEngine>() {
+    let mut runtime = Runtime::<E>::new().expect("runtime");
+    runtime.load_dom(&StaticDocument::parse(
+        "<!DOCTYPE html><div id=group><div style='display:contents'>\
+         <div id=box style='width:20px;height:30px'></div></div></div>\
+         <div id=text>🌠a🌠</div><div id=changed>A    ß Z</div>",
+    ));
+    let _cssom = LiveryCssom::install(
+        &mut runtime,
+        &["body { margin:0 } #changed { text-transform:uppercase; transform: translateX(45px) }"],
+        Device::screen(300.0, 300.0),
+    );
+    let out = run(
+        &mut runtime,
+        r#"
+        const range = document.createRange();
+        const group = document.getElementById('group');
+        range.selectNodeContents(group);
+        const box = range.getBoundingClientRect();
+        console.log([box.width, box.height].join());
+        const text = document.getElementById('text').firstChild;
+        range.setStart(text, 0); range.setEnd(text, 5);
+        const all = range.getClientRects()[0];
+        range.setStart(text, 1); range.setEnd(text, 4);
+        const pairs = range.getClientRects()[0];
+        console.log([pairs.x === all.x, pairs.width === all.width].join());
+        range.setStart(text, 2); range.setEnd(text, 2);
+        const caret = range.getClientRects()[0];
+        console.log([caret.width, caret.height > 0].join());
+        const changed = document.getElementById('changed').firstChild;
+        range.setStart(changed, 5); range.setEnd(changed, 6);
+        const expansion = range.getBoundingClientRect();
+        range.setStart(changed, 6); range.setEnd(changed, 6);
+        console.log([expansion.x >= 45, expansion.width > 0,
+            Math.abs(range.getBoundingClientRect().left - expansion.right) < 0.01].join());
+        const detached = document.createElement('div');
+        detached.textContent = 'outside';
+        range.selectNodeContents(detached);
+        console.log(range.getClientRects().length);
+    "#,
+    );
+    assert_eq!(out, ["20,30", "true,true", "0,true", "true,true,true", "0"]);
+}
+
+both_engines!(a_range_selects_outer_element_boxes_and_whole_text_units);
+
 fn an_image_keeps_its_place_when_its_container_is_moved<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime.load_dom(&StaticDocument::parse(

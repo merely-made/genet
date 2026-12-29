@@ -12,7 +12,7 @@ use super::ComputedValues;
 use super::alignment::{subject_side_on_axis, suppresses_stretch};
 
 #[derive(Clone, Copy)]
-pub(in crate::layout) struct FlexAxes {
+pub(crate) struct FlexAxes {
     flow: FlowAxes,
     direction: CssFlexDirection,
     wrap: CssFlexWrap,
@@ -95,16 +95,30 @@ impl FlexAxes {
 
     pub fn direction(self) -> FlexDirection {
         let main = self.main();
-        let reversed = matches!(
-            self.direction,
-            CssFlexDirection::RowReverse | CssFlexDirection::ColumnReverse
-        );
-        match (main.is_horizontal(), reversed != main.is_turned()) {
+        match (
+            main.is_horizontal(),
+            self.reverses_main() != main.is_turned(),
+        ) {
             (true, false) => FlexDirection::Row,
             (true, true) => FlexDirection::RowReverse,
             (false, false) => FlexDirection::Column,
             (false, true) => FlexDirection::ColumnReverse,
         }
+    }
+
+    fn reverses_main(self) -> bool {
+        matches!(
+            self.direction,
+            CssFlexDirection::RowReverse | CssFlexDirection::ColumnReverse
+        )
+    }
+
+    pub(crate) fn scroll_starts(self) -> [PhysicalSide; 2] {
+        let start = |axis: Axis, reverse| if reverse { axis.end } else { axis.start };
+        [
+            start(self.main(), self.reverses_main()),
+            start(self.cross(), self.wrap == CssFlexWrap::WrapReverse),
+        ]
     }
 
     pub fn horizontal_direction(self) -> TaffyDirection {

@@ -81,6 +81,7 @@ where
             self.prepared_sources.remove(source);
             self.prepared_controls.remove(source);
             self.line_bounds.remove(source);
+            self.overflow_lines.remove(source);
             self.inline_fragments.remove(source);
             self.inline_line_keys.remove(source);
             self.cluster_sources.remove(source);
@@ -120,6 +121,7 @@ where
             .map(|(source, _)| source)
             .chain(self.text_values.keys())
             .chain(self.line_bounds.keys())
+            .chain(self.overflow_lines.keys())
             .chain(self.inline_fragments.keys())
             .chain(self.inline_line_keys.keys())
             .chain(&self.cluster_sources)
@@ -135,10 +137,9 @@ where
         fresh: &Self,
     ) -> bool {
         let entering = fresh.sources().collect::<HashSet<_>>();
-        let same_sources = replaced
-            .iter()
-            .all(|source| self.text_values.contains_key(source) == fresh.text_values.contains_key(source))
-            && entering.iter().all(|source| replaced.contains(source));
+        let same_sources = replaced.iter().all(|source| {
+            self.text_values.contains_key(source) == fresh.text_values.contains_key(source)
+        }) && entering.iter().all(|source| replaced.contains(source));
         self.remove_sources(replaced);
         self.drop_unused_groups();
         self.shift(moved);
@@ -171,6 +172,7 @@ where
                 || self.inline_fragments.contains_key(node)
                 || self.inline_line_keys.contains_key(node)
                 || self.line_bounds.contains_key(node)
+                || self.overflow_lines.contains_key(node)
         };
         if !moved.keys().any(owns_text) {
             return;
@@ -179,10 +181,17 @@ where
             if let Some(offset) = moved.get(&prepared.source) {
                 prepared.translate(*offset);
             }
+            if let Some(overflow) = &mut prepared.overflow {
+                overflow.line.shift(moved);
+            }
         }
         for (source, offset) in moved {
             if let Some(bounds) = self.line_bounds.get_mut(source) {
                 translate_fragment(bounds, *offset);
+            }
+            for line in self.overflow_lines.get_mut(source).into_iter().flatten() {
+                line.origin.0 += offset.0;
+                line.origin.1 += offset.1;
             }
             for fragment in self.inline_fragments.get_mut(source).into_iter().flatten() {
                 translate_fragment(fragment, *offset);
@@ -225,6 +234,13 @@ where
             }
         }
         let fresh_only = |source: &Id| replaced.contains(source);
+        self.overflow_lines.extend(
+            fresh
+                .overflow_lines
+                .iter()
+                .filter(|(source, _)| fresh_only(source))
+                .map(|(source, lines)| (*source, lines.clone())),
+        );
         self.prepared_sources
             .extend(fresh.prepared_sources.iter().copied().filter(fresh_only));
         self.prepared_controls

@@ -534,3 +534,57 @@ fn rule_mutation_errors_surface_and_leave_the_document_intact() {
         Some("rgb(17, 17, 17)")
     );
 }
+
+#[test]
+fn text_overflow_elides_atomic_paint_without_moving_layout_or_hit_targets() {
+    use paint_list_api::{ColorF, PaintCmd, PaintList};
+
+    let dom = StaticDocument::parse(
+        "<!doctype html><div class=clipped contenteditable>x<span class=atom></span></div>",
+    );
+    let [clipped, atom] =
+        ["clipped", "atom"].map(|class| dom.first_with_class(dom.document(), class).unwrap());
+    let css = ".clipped { overflow: hidden; white-space: nowrap; width: 60px; font: 16px monospace } \
+        .atom { display: inline-block; width: 85px; height: 14px; background: red }";
+    let mut page = LiveryDocument::new(dom, StyleSet::page(&[css]), Device::screen(180.0, 90.0));
+    let before = page.frame(180, 90).unwrap();
+    let fills_red = |commands: &[PaintCmd]| {
+        commands.iter().any(|command| {
+            matches!(command, PaintCmd::DrawRect(rect) if rect.color == ColorF::new(1.0, 0.0, 0.0, 1.0))
+        })
+    };
+    assert!(fills_red(before.commands()));
+    let bounds = page.fragment_rect(atom).unwrap();
+    let hit = (bounds[0] + 1.0, bounds[1] + 1.0);
+    assert_eq!(page.hit_test(hit.0, hit.1), Some(atom));
+
+    page.insert_author_rule(0, ".clipped { text-overflow: ellipsis }", 2)
+        .unwrap();
+    let after = page.frame(180, 90).unwrap();
+    assert!(!fills_red(after.commands()));
+    assert!(
+        after
+            .commands()
+            .iter()
+            .filter(|command| matches!(command, PaintCmd::DrawText(..)))
+            .count()
+            > 1
+    );
+    assert_eq!(page.fragment_rect(atom), Some(bounds));
+    assert_eq!(page.hit_test(hit.0, hit.1), Some(atom));
+    assert_eq!(
+        page.computed_style(clipped, "text-overflow").as_deref(),
+        Some("ellipsis")
+    );
+
+    assert!(page.set_focus(Some(clipped), false));
+    let focused = page.frame(180, 90).unwrap();
+    assert!(fills_red(focused.commands()));
+    assert_eq!(page.fragment_rect(atom), Some(bounds));
+    assert_eq!(
+        page.computed_style(clipped, "text-overflow").as_deref(),
+        Some("ellipsis")
+    );
+    assert!(page.set_focus(None, false));
+    assert!(!fills_red(page.frame(180, 90).unwrap().commands()));
+}

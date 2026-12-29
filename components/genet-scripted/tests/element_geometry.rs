@@ -338,6 +338,37 @@ fn a_range_selects_outer_element_boxes_and_whole_text_units<E: ScriptEngine>() {
 
 both_engines!(a_range_selects_outer_element_boxes_and_whole_text_units);
 
+fn rtl_scroll_left_reports_the_reachable_negative_extent<E: ScriptEngine>() {
+    let mut runtime = Runtime::<E>::new().expect("runtime");
+    runtime.load_dom(&StaticDocument::parse(
+        "<!DOCTYPE html><div id=scroll><div id=child></div></div>",
+    ));
+    let _cssom = LiveryCssom::install(
+        &mut runtime,
+        &[
+            "body { margin:0 } #scroll { direction:rtl;overflow:hidden;width:100px;height:40px }
+           #child { width:300px;height:20px }",
+        ],
+        Device::screen(300.0, 300.0),
+    );
+    let out = run(
+        &mut runtime,
+        r#"
+        const box = document.getElementById('scroll');
+        const child = document.getElementById('child');
+        const before = child.getBoundingClientRect().left;
+        console.log([box.clientWidth, box.scrollWidth, box.scrollLeft].join());
+        box.scrollLeft = -1000;
+        console.log([box.scrollLeft, child.getBoundingClientRect().left - before].join());
+        box.scrollLeft = 1000;
+        console.log(box.scrollLeft);
+    "#,
+    );
+    assert_eq!(out, ["100,300,0", "-200,200", "0"]);
+}
+
+both_engines!(rtl_scroll_left_reports_the_reachable_negative_extent);
+
 fn an_image_keeps_its_place_when_its_container_is_moved<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime.load_dom(&StaticDocument::parse(

@@ -183,10 +183,15 @@ where
                 self.nested_scroll.remove(&node);
                 continue;
             }
-            let (max_x, max_y) = self.scroll_extent(layout, node);
+            let range = self.scroll_extent(layout, node);
             if let Some(offset) = self.nested_scroll.get_mut(&node) {
-                offset.0 = offset.0.clamp(0.0, max_x);
-                offset.1 = offset.1.clamp(0.0, max_y);
+                *offset = crate::clamp_element_scroll_offset(
+                    style,
+                    &layout.fragments,
+                    node,
+                    *offset,
+                    range,
+                );
             }
         }
     }
@@ -202,19 +207,17 @@ where
         if !self.is_scroll_container(style) {
             return None;
         }
-        let (max_x, max_y) = self.scroll_extent(layout, node);
+        let range = self.scroll_extent(layout, node);
         let current = self.nested_scroll.get(&node).copied().unwrap_or((0.0, 0.0));
-        let next = (
-            if self.scrolls_x(style) {
-                (current.0 + dx).clamp(0.0, max_x)
-            } else {
-                current.0
-            },
-            if self.scrolls_y(style) {
-                (current.1 + dy).clamp(0.0, max_y)
-            } else {
-                current.1
-            },
+        let next = crate::clamp_element_scroll_offset(
+            style,
+            &layout.fragments,
+            node,
+            (
+                current.0 + if self.scrolls_x(style) { dx } else { 0.0 },
+                current.1 + if self.scrolls_y(style) { dy } else { 0.0 },
+            ),
+            range,
         );
         if next == current { None } else { Some(next) }
     }

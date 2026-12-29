@@ -88,13 +88,13 @@ pub use property::{
     ShapeOutside, Size, Spacing, StepPosition, TabSize, TableBorderSpacing, TableLayout, TablePart,
     TextAlign, TextAlignLast, TextCombineUpright, TextDecorationColor, TextDecorationInset,
     TextDecorationLine, TextDecorationSkipInk, TextDecorationStyle, TextDecorationThickness,
-    TextIndent, TextJustify, TextOrientation, TextShadow, TextTransform, TextTransformCase,
-    TextUnderlineOffset, TextUnderlinePosition, TextWrapMode, TimingFunction, TouchAction,
-    TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox, TransformFunction,
-    TransformMix, TransformOrigin, TransformStyle, TransitionBehavior, TransitionParts,
-    TransitionProperty, TransitionTarget, Translate, UnderlineHeight, UnderlineSide, VerticalAlign,
-    Visibility, WhiteSpaceCollapse, WhiteSpaceParts, Widows, WordBreak, WritingMode, ZIndex,
-    computed_grid_shorthand, parse_placement, serialize_placement,
+    TextIndent, TextJustify, TextOrientation, TextOverflow, TextOverflowMark, TextShadow,
+    TextTransform, TextTransformCase, TextUnderlineOffset, TextUnderlinePosition, TextWrapMode,
+    TimingFunction, TouchAction, TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox,
+    TransformFunction, TransformMix, TransformOrigin, TransformStyle, TransitionBehavior,
+    TransitionParts, TransitionProperty, TransitionTarget, Translate, UnderlineHeight,
+    UnderlineSide, VerticalAlign, Visibility, WhiteSpaceCollapse, WhiteSpaceParts, Widows,
+    WordBreak, WritingMode, ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,
 };
 pub use property::{AutoColor, OutlineOffset, OutlineStyle};
 pub(crate) use property::{serialized_family_name, single_family_name, specified_shadows};

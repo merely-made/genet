@@ -370,6 +370,7 @@ where
             .iter()
             .any(|owner| !restyled.contains(owner));
         self.plane.give_overflow_to_viewport(dom);
+        self.plane.follow_editing_focus(dom, states);
         let gives_overflow = self.plane.overflow_giver();
         if gives_overflow != gave_overflow {
             restyled.extend(gave_overflow.into_iter().chain(gives_overflow));

@@ -148,6 +148,28 @@ impl TextSystem {
                 let first = placed.baselines.map_or(baseline, |(first, _)| first);
                 placed.baselines = Some((first, baseline));
                 placed.lines.push((line.top, bottom));
+                if request.intrinsic.is_none() && overflow::has_inline_clip(style) {
+                    let float_insets = if request.constraints.is_some() && request.width.is_finite()
+                    {
+                        [
+                            line.band.inline_start,
+                            (request.width - line.band.inline_start - line.band.inline_size)
+                                .max(0.0),
+                        ]
+                    } else {
+                        [0.0; 2]
+                    };
+                    placed.overflow_lines.push(PaintLine {
+                        bounds: Fragment {
+                            x: line.band.inline_start,
+                            y: line.top,
+                            width: line.band.inline_size,
+                            height: line.line_box.height,
+                        },
+                        baseline,
+                        float_insets,
+                    });
+                }
             }
             let available = line.band.inline_size - indent;
             let shift = alignment.place(tape, &mut line.content, available);
@@ -262,6 +284,7 @@ impl TextSystem {
                 ..self.run_lines(tape, boxes, line, piece, source_span, baseline)
             },
             glyphs: Vec::with_capacity(clusters.len()),
+            overflow_ink: Vec::new(),
             clusters: Vec::new(),
             upright: run.upright,
         };
@@ -277,6 +300,10 @@ impl TextSystem {
             text.clusters.reserve_exact(clusters.len());
         }
         let rtl = piece.level % 2 == 1;
+        let record_ink = placed
+            .overflow_lines
+            .last()
+            .is_some_and(|paint| paint.bounds.y == line.top);
         let mut x = piece.x;
         let mut place = |index: usize| {
             let cluster = &tape.shaped.clusters[index];
@@ -288,7 +315,9 @@ impl TextSystem {
                 let (from, _) = text.lines.said.unwrap_or((x, 0.0));
                 text.lines.said = Some((from, x + advance.max(0.0)));
             }
-            if !tape.is_tab(index) && !line.content.is_dropped(tape, index) {
+            let dropped = line.content.is_dropped(tape, index);
+            let first_glyph = text.glyphs.len();
+            if !tape.is_tab(index) && !dropped {
                 let mut pen = x + line.content.lead(index);
                 for glyph in tape.shaped.glyphs_of(cluster) {
                     let y = baseline + run.baseline_shift + glyph.y;
@@ -298,6 +327,15 @@ impl TextSystem {
                     });
                     pen += glyph.advance;
                 }
+            }
+            if record_ink && !dropped && (advance > 0.0 || first_glyph != text.glyphs.len()) {
+                text.overflow_ink.push(ClusterInk {
+                    span: overflow::InkSpan {
+                        start: x,
+                        end: x + advance.max(0.0),
+                    },
+                    glyphs: first_glyph..text.glyphs.len(),
+                });
             }
             if let Some((source, source_start, range)) = &own {
                 let start = covered.start.max(range.start);

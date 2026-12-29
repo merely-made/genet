@@ -1775,9 +1775,13 @@ fn clamp_element_scroll(
         let Some(metrics) = scroll_metrics(dom, styles, fragments, node) else {
             return false;
         };
-        let max = metrics.max_offset();
-        offset.0 = offset.0.clamp(0.0, max.0);
-        offset.1 = offset.1.clamp(0.0, max.1);
+        *offset = genet_livery::clamp_element_scroll_offset(
+            style,
+            fragments,
+            node,
+            *offset,
+            metrics.max_offset(),
+        );
         true
     });
 }
@@ -2166,11 +2170,13 @@ impl GeometryHandler for LiveryGeometry {
             let Some(metrics) = scroll_metrics(dom, &frame.styles, &frame.fragments, node) else {
                 return;
             };
-            let max = metrics.max_offset();
             let current = state.element_scroll.get(&node).copied().unwrap_or_default();
-            let next = (
-                left.unwrap_or(current.0).clamp(0.0, max.0),
-                top.unwrap_or(current.1).clamp(0.0, max.1),
+            let next = genet_livery::clamp_element_scroll_offset(
+                style,
+                &frame.fragments,
+                node,
+                (left.unwrap_or(current.0), top.unwrap_or(current.1)),
+                metrics.max_offset(),
             );
             if next == current {
                 return;

@@ -43,6 +43,7 @@ pub(crate) struct StylePatch<Id> {
     entries: Vec<(Id, Option<Entry>)>,
     generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,
     viewport_overflow: Option<Option<ViewportOverflow<Id>>>,
+    focused_editors: Option<HashSet<Id>>,
     pub(crate) moved: Option<Id>,
 }
 
@@ -52,6 +53,7 @@ impl<Id> Default for StylePatch<Id> {
             entries: Vec::new(),
             generated: Vec::new(),
             viewport_overflow: None,
+            focused_editors: None,
             moved: None,
         }
     }
@@ -60,7 +62,10 @@ impl<Id> Default for StylePatch<Id> {
 impl<Id> StylePatch<Id> {
     /// How many styles the patch changes.
     pub(crate) fn len(&self) -> usize {
-        self.entries.len() + self.generated.len() + usize::from(self.viewport_overflow.is_some())
+        self.entries.len()
+            + self.generated.len()
+            + usize::from(self.viewport_overflow.is_some())
+            + usize::from(self.focused_editors.is_some())
     }
 }
 
@@ -148,6 +153,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             entries,
             generated,
             viewport_overflow: self.viewport_overflow_after(cascade),
+            focused_editors: self.editing_focus_after(cascade),
             moved,
         })
     }
@@ -232,6 +238,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             entries,
             generated,
             viewport_overflow: self.viewport_overflow_after(cascade),
+            focused_editors: self.editing_focus_after(cascade),
             moved: None,
         };
         Some((patch, reached))
@@ -241,6 +248,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         self.invalidate_used_colors();
         if let Some(record) = &mut patch.viewport_overflow {
             std::mem::swap(record, &mut self.viewport_overflow);
+        }
+        if let Some(record) = &mut patch.focused_editors {
+            std::mem::swap(record, &mut self.focused_editors);
         }
         for (id, entry) in &mut patch.entries {
             let previous = self.take_entry(*id);

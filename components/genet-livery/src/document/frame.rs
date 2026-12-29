@@ -194,7 +194,9 @@ where
         layout_span: Option<crate::phase::Span>,
     ) -> Result<(), LayoutError> {
         let layout = self.layout.as_ref().expect("a kept layout");
-        let extent = reshaped.then(|| crate::page_extent(&styles, &layout.fragments));
+        let projected = !styles.keeps_scroll_overflow_projection(&layout.styles);
+        let extent =
+            (reshaped || projected).then(|| crate::page_extent(&styles, &layout.fragments));
         let layout = self.layout.as_mut().expect("a kept layout");
         layout.styles = styles;
         layout.sampled = true;
@@ -207,6 +209,8 @@ where
         self.layout_dirty = false;
         if reshaped {
             self.layout_generation = self.layout_generation.saturating_add(1);
+        }
+        if reshaped || projected {
             self.clamp_scroll();
             self.clamp_nested_scroll();
         }

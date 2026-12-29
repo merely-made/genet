@@ -68,6 +68,7 @@ impl TextSystem {
             width: width.max(0.0),
             first_line_width: placed.first_line_extent.map(|extent| extent.max(0.0)),
             lines: placed.lines,
+            overflow_lines: placed.overflow_lines,
             baselines: placed.baselines,
             items: placed.items,
             text: Arc::clone(prepared.text()),

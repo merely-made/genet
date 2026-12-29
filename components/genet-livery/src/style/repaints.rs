@@ -17,6 +17,7 @@ pub(super) fn repainted(
     style.accent_color = current.accent_color.clone();
     style.box_shadow = current.box_shadow.clone();
     style.text_shadow = current.text_shadow.clone();
+    style.text_overflow = current.text_overflow.clone();
     style.outline_color = current.outline_color.clone();
     style.outline_style = current.outline_style;
     style.outline_width = current.outline_width;

@@ -58,7 +58,7 @@ mod build_inline;
 mod containers;
 mod containment;
 mod controls;
-mod flex_axes;
+pub(crate) mod flex_axes;
 mod generated_image;
 mod grid_geometry;
 mod grid_input;

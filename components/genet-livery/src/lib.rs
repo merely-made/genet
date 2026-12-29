@@ -91,7 +91,8 @@ pub use presentational_hints::{
 };
 pub use scroll_geometry::{
     Carrier, PageView, Reveal, ScrollMetrics, ancestor_scroll, bring_into_view, carrier, carriers,
-    inline_boxes, is_scroll_container, page_extent, reveal, scroll_metrics,
+    clamp_element_scroll_offset, inline_boxes, is_scroll_container, page_extent, reveal,
+    scroll_metrics,
 };
 pub use style::{
     ActiveFontFaces, AuthorStylesheet, DraftRefusal, PageColors, PageDefaults, StylePlane,

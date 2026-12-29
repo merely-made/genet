@@ -44,7 +44,9 @@ pub(super) fn record<D: LayoutDom>(
     if clips == 1
         && !holds_window_boxes
         && styles.get(node).is_some_and(|style| {
-            style.overflow_x == CssOverflow::Auto && style.overflow_y == CssOverflow::Auto
+            style.overflow_x == CssOverflow::Auto
+                && style.overflow_y == CssOverflow::Auto
+                && style.text_overflow.is_clip()
         })
     {
         list.nested_scroll_slot = Some(NestedScrollSlot {

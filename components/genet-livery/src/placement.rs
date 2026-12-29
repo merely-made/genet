@@ -416,7 +416,7 @@ impl PlacementState {
     }
 }
 
-fn spec_matrix(spec: &TransformSpec) -> Matrix3D {
+pub(crate) fn spec_matrix(spec: &TransformSpec) -> Matrix3D {
     let matrix = &spec.transform;
     Matrix3D([
         matrix.m11, matrix.m12, matrix.m13, matrix.m14,

@@ -69,6 +69,9 @@ fn a_box_that_does_not_scroll_counts_its_padding_but_no_margins() {
     compare(UNSCROLLED);
 }
 
+#[path = "scroll_sizes/reachability.rs"]
+mod reachability;
+
 type Case = (
     &'static str,
     &'static str,

@@ -16,7 +16,17 @@ where
             .unwrap_or_default();
         let before = self.interactions.generation();
         let changed = self.interactions.set_focus(&focus);
-        self.follow_states(before);
+        let asked = self.follow_states(before);
+        if changed
+            && !asked
+            && self.layout.as_ref().is_some_and(|layout| {
+                layout
+                    .styles
+                    .editing_focus_changes_paint(&self.dom, &self.interactions)
+            })
+        {
+            self.record_state_damage();
+        }
         changed
     }
 

@@ -21,6 +21,8 @@ mod lines;
 mod metrics;
 mod opportunities;
 mod outlines;
+mod overflow;
+mod overflow_paint;
 mod painting;
 mod paragraph;
 mod placement;
@@ -45,6 +47,7 @@ use lines::LineRequest;
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
 pub(crate) use outlines::Letters;
+use overflow::{ClusterInk, LineKey, OverflowLine, OverflowText, PaintLine};
 pub(crate) use painting::{OwnText, TextPainting, TextScope};
 use paragraph::{Paragraph, ParagraphFacts};
 pub(crate) use selection::GeometryRange;
@@ -520,6 +523,16 @@ impl TextSystem {
             });
             origin.1 += line.map_or(0.0, |line| (height - line) / 2.0);
         }
+        overflow::record_ink(
+            frame,
+            Some(node),
+            &shaped.overflow_lines,
+            &shaped.items,
+            None,
+            |_| origin,
+            |_| true,
+            Some,
+        );
         for item in shaped.items {
             let ShapedItem::Text(mut run) = item else {
                 continue;
@@ -556,6 +569,10 @@ impl TextSystem {
                 font_instance: run.font_instance,
                 font_size: run.font_size,
                 color: run.color,
+                overflow: (!run.overflow_ink.is_empty()).then(|| OverflowText {
+                    line: LineKey::new(node, origin, run.line_y),
+                    clusters: run.overflow_ink,
+                }),
                 glyphs: run.glyphs,
             });
         }
@@ -1122,6 +1139,16 @@ impl TextSystem {
             &inline_boxes,
             LineRequest::within(available_width),
         );
+        overflow::record_ink(
+            frame,
+            Some(owner),
+            &shaped.overflow_lines,
+            &shaped.items,
+            None,
+            |_| origin,
+            |_| true,
+            Some,
+        );
         for &(top, bottom) in &shaped.lines {
             frame.record_line_bounds(
                 owner,
@@ -1178,6 +1205,10 @@ impl TextSystem {
                         font_instance: run.font_instance,
                         font_size: run.font_size,
                         color: run.color,
+                        overflow: (!run.overflow_ink.is_empty()).then(|| OverflowText {
+                            line: LineKey::new(owner, origin, run.line_y),
+                            clusters: run.overflow_ink,
+                        }),
                         glyphs: run.glyphs,
                     });
                 },
@@ -1275,6 +1306,7 @@ pub(crate) struct InlineLayout<Source> {
     width: f32,
     first_line_width: Option<f32>,
     lines: Vec<(f32, f32)>,
+    overflow_lines: Vec<PaintLine>,
     baselines: Option<(f32, f32)>,
     items: Vec<ShapedItem<Source>>,
     text: Arc<str>,
@@ -1316,7 +1348,7 @@ impl InlineColumnPlacement<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct VerticalTextPlacement {
     pub(crate) width: f32,
     pub(crate) columns_start_on_right: bool,
@@ -1535,6 +1567,16 @@ where
         };
         let mut visual_commands = Vec::new();
         let mut prepared_sources = Vec::new();
+        overflow::record_ink(
+            frame,
+            owner,
+            &self.overflow_lines,
+            &self.items,
+            vertical,
+            offset,
+            within_slice,
+            &mut node_for,
+        );
         let mut placement = InlinePlacement::default();
         placement.positioned_anchors.extend(
             self.positioned_anchors
@@ -1630,6 +1672,12 @@ where
                         font_instance: run.font_instance,
                         font_size: run.font_size,
                         color: run.color,
+                        overflow: owner.filter(|_| !run.overflow_ink.is_empty()).map(|owner| {
+                            OverflowText {
+                                line: LineKey::new(owner, glyph_origin, run.line_y),
+                                clusters: run.overflow_ink.clone(),
+                            }
+                        }),
                         glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
                     });
                 },
@@ -1723,6 +1771,7 @@ pub(crate) struct TextFrame<Id> {
     inline_fragments: HashMap<Id, Vec<Fragment>>,
     inline_line_keys: HashMap<Id, Vec<f32>>,
     line_bounds: HashMap<Id, Fragment>,
+    overflow_lines: HashMap<Id, Vec<OverflowLine<Id>>>,
     used_fonts: HashSet<FontInstanceKey>,
     text_order: Vec<Id>,
     text_values: HashMap<Id, String>,
@@ -1761,6 +1810,7 @@ impl<Id> Default for TextFrame<Id> {
             inline_fragments: HashMap::new(),
             inline_line_keys: HashMap::new(),
             line_bounds: HashMap::new(),
+            overflow_lines: HashMap::new(),
             used_fonts: HashSet::new(),
             text_order: Vec::new(),
             text_values: HashMap::new(),
@@ -2009,6 +2059,7 @@ struct PreparedCommand<Id> {
     font_instance: FontInstanceKey,
     font_size: f32,
     color: ColorF,
+    overflow: Option<OverflowText<Id>>,
     glyphs: Vec<GlyphInstance>,
 }
 
@@ -2138,6 +2189,7 @@ struct TextSource<Id> {
 struct Shaped<Id> {
     items: Vec<ShapedItem<Id>>,
     lines: Vec<(f32, f32)>,
+    overflow_lines: Vec<PaintLine>,
     baselines: Option<(f32, f32)>,
     positioned_anchors: Vec<(Id, Fragment)>,
     right: f32,
@@ -2150,6 +2202,7 @@ impl<Id> Default for Shaped<Id> {
         Self {
             items: Vec::new(),
             lines: Vec::new(),
+            overflow_lines: Vec::new(),
             baselines: None,
             positioned_anchors: Vec::new(),
             right: 0.0,
@@ -2162,6 +2215,15 @@ impl<Id> Default for Shaped<Id> {
 enum ShapedItem<Id> {
     Text(ShapedRun<Id>),
     Box(ShapedBox<Id>),
+}
+
+impl<Id> ShapedItem<Id> {
+    fn line_top(&self) -> f32 {
+        match self {
+            Self::Text(run) => run.line_y,
+            Self::Box(shown) => shown.line_y,
+        }
+    }
 }
 
 struct ShapedBox<Id> {
@@ -2193,6 +2255,7 @@ struct ShapedRun<Id> {
     dress: Dress,
     lines: RunLines<Id>,
     glyphs: Vec<GlyphInstance>,
+    overflow_ink: Vec<ClusterInk>,
     clusters: Vec<ShapedCluster<Id>>,
     upright: bool,
 }

@@ -340,6 +340,7 @@ fn value_type_path(value_type: &str) -> &'static str {
         "text-decoration-thickness" => "crate::values::TextDecorationThickness",
         "text-indent" => "crate::values::TextIndent",
         "text-justify" => "crate::values::TextJustify",
+        "text-overflow" => "crate::values::TextOverflow",
         "text-transform" => "crate::values::TextTransform",
         "text-underline-offset" => "crate::values::TextUnderlineOffset",
         "text-underline-position" => "crate::values::TextUnderlinePosition",
@@ -385,6 +386,7 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "position-y-list"
             | "box-shadow"
             | "text-shadow"
+            | "text-overflow"
             | "color-scheme"
             | "clip-path"
             | "color"
@@ -586,6 +588,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("text-decoration-thickness", "auto") => "crate::values::TextDecorationThickness::Auto",
         ("text-indent", "0") => "crate::values::TextIndent::ZERO",
         ("text-justify", "auto") => "crate::values::TextJustify::Auto",
+        ("text-overflow", "clip") => "crate::values::TextOverflow::CLIP",
         ("text-transform", "none") => "crate::values::TextTransform::NONE",
         ("text-underline-offset", "auto") => "crate::values::TextUnderlineOffset::Auto",
         ("text-underline-position", "auto") => "crate::values::TextUnderlinePosition::AUTO",

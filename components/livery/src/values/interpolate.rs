@@ -121,6 +121,7 @@ discrete_interpolation!(
     TextDecorationSkipInk,
     TextJustify,
     TextOrientation,
+    TextOverflow,
     TextTransform,
     TextUnderlinePosition,
     TextWrapMode,

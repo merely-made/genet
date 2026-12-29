@@ -64,6 +64,9 @@ url = "https://www.w3.org/TR/css-inline-3/#propdef-line-height"
 [sources.css_overflow_3]
 url = "https://www.w3.org/TR/css-overflow-3/"
 
+[sources.css_overflow_4]
+url = "https://drafts.csswg.org/css-overflow-4/#propdef-text-overflow"
+
 [sources.css_text_decor_4]
 url = "https://www.w3.org/TR/css-text-decor-4/#text-decoration-line-property"
 
@@ -2537,6 +2540,16 @@ animation = "discrete"
 source = "css_text_4"
 
 [[property]]
+name = "text-overflow"
+value_type = "text-overflow"
+inherited = false
+initial = "clip"
+grammar = "[ clip | ellipsis | <string> ]{1,2}"
+seed_values = ["clip", "ellipsis"]
+animation = "discrete"
+source = "css_overflow_4"
+
+[[property]]
 name = "text-align-last"
 value_type = "text-align-last"
 inherited = true
@@ -3485,13 +3498,6 @@ group = "svg"
 inherited = false
 animation = "discrete"
 spec = "https://drafts.fxtf.org/css-masking-1/#propdef-mask-type"
-
-[[unimplemented]]
-name = "text-overflow"
-group = "text"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-ui/#propdef-text-overflow"
 
 [[unimplemented]]
 name = "unicode-bidi"

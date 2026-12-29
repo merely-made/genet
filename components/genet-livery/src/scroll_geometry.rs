@@ -3,11 +3,12 @@ use std::{collections::HashMap, hash::Hash};
 use layout_dom_api::{LayoutDom, ScrollPlace};
 use livery::values::{Direction, Display, WritingMode};
 
-use self::extent::{ScrollableContent, Scroller};
+use self::extent::{ScrollAxes, ScrollableContent, Scroller};
 use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
 
 mod carriers;
 mod extent;
+mod projection;
 
 pub use carriers::{Carrier, ancestor_scroll, carrier, carriers};
 
@@ -39,6 +40,20 @@ pub fn is_scroll_container(style: &livery::ComputedValues) -> bool {
     style.overflow_x.scrolls() || style.overflow_y.scrolls()
 }
 
+pub fn clamp_element_scroll_offset<Id: Copy + Eq + Hash>(
+    style: &livery::ComputedValues,
+    layout: &LiveryLayout<Id>,
+    node: Id,
+    offset: (f32, f32),
+    range: (f32, f32),
+) -> (f32, f32) {
+    let boxes = layout.boxes();
+    let flow = boxes
+        .principal_box(node)
+        .map_or(buckram::FlowAxes::HORIZONTAL_LTR, |id| boxes[id].flow);
+    ScrollAxes::of(style, flow).clamp(offset, range)
+}
+
 pub fn page_extent<Id: Copy + Eq + Hash>(
     styles: &StylePlane<Id>,
     fragments: &LiveryLayout<Id>,
@@ -48,7 +63,9 @@ pub fn page_extent<Id: Copy + Eq + Hash>(
         fragments,
         scroller: None,
     };
-    page.end((0.0, 0.0))
+    let axes = ScrollAxes::new(fragments.boxes().initial_flow());
+    let origin = axes.origin((0.0, 0.0), fragments.viewport);
+    axes.distance(origin, page.end(origin, axes))
 }
 
 /// How far everything around a node has to scroll to show it.
@@ -129,10 +146,11 @@ where
     while let Carrier::Node(id) = current {
         current = carrier(fragments, id);
         // The root's own overflow is the page's.
-        let scrolls = dom.parent(id) != Some(dom.document())
-            && styles.get(id).is_some_and(is_scroll_container);
+        let Some(style) = styles.get(id) else {
+            continue;
+        };
         let (true, Some(area), Some(metrics)) = (
-            scrolls,
+            dom.parent(id) != Some(dom.document()) && is_scroll_container(style),
             fragments.get(id),
             scroll_metrics(dom, styles, fragments, id),
         ) else {
@@ -143,10 +161,8 @@ where
         let max = metrics.max_offset();
         let by_x = across.shift(x - now.0 - left, target.width, metrics.client.0);
         let by_y = down.shift(y - now.1 - top, target.height, metrics.client.1);
-        let next = (
-            (now.0 + by_x).clamp(0.0, max.0),
-            (now.1 + by_y).clamp(0.0, max.1),
-        );
+        let next =
+            clamp_element_scroll_offset(style, fragments, id, (now.0 + by_x, now.1 + by_y), max);
         if next != now {
             nested.push((id, next));
         }
@@ -212,22 +228,22 @@ where
         (fragment.width - edges.border[1] - edges.border[3]).max(0.0),
         (fragment.height - edges.border[0] - edges.border[2]).max(0.0),
     );
-    let origin = (fragment.x + edges.border[3], fragment.y + edges.border[0]);
+    let start = (fragment.x + edges.border[3], fragment.y + edges.border[0]);
+    let box_id = fragments.boxes().principal_box(node)?;
+    let directions = ScrollAxes::of(style, fragments.boxes()[box_id].flow);
+    let origin = directions.origin(start, client);
     let axes = (style.overflow_x.scrolls(), style.overflow_y.scrolls());
     let content = ScrollableContent {
         styles,
         fragments,
         scroller: Some(Scroller {
-            box_id: fragments.boxes().principal_box(node)?,
-            end_padding: (edges.padding[1], edges.padding[2]),
+            box_id,
+            end_padding: directions.ends(edges.padding),
             scrolls: axes,
         }),
     };
-    let end = content.end(origin);
-    let mut scroll = (
-        (end.0 - origin.0).max(client.0),
-        (end.1 - origin.1).max(client.1),
-    );
+    let distance = directions.distance(origin, content.end(origin, directions));
+    let mut scroll = (distance.0.max(client.0), distance.1.max(client.1));
     let name = dom.element_name(node);
     if name.is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("input")) {
         scroll.1 = client.1;

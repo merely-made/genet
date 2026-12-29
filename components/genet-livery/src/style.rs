@@ -17,6 +17,7 @@ mod lengths;
 pub(crate) use lengths::whole_line_width;
 mod named_rules;
 mod own_display;
+mod paint_interaction;
 mod repaints;
 mod resolved_grid;
 mod resolved_values;
@@ -326,6 +327,7 @@ pub struct StylePlane<Id> {
     pub(crate) html_quirks_layout: bool,
     root_element: Option<Id>,
     top_layer: Vec<Id>,
+    focused_editors: HashSet<Id>,
     viewport_overflow: Option<ViewportOverflow<Id>>,
     needed_lengths: HashMap<Id, MissingLengths>,
     ancestor_lengths: HashMap<StyleTarget<Id>, Vec<(PropertyId, Id)>>,
@@ -354,6 +356,7 @@ where
             && self.page == other.page
             && self.html_quirks_layout == other.html_quirks_layout
             && self.top_layer == other.top_layer
+            && self.focused_editors == other.focused_editors
             && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
             && self.dots_per_pixel == other.dots_per_pixel
@@ -379,6 +382,7 @@ impl<Id> Default for StylePlane<Id> {
             html_quirks_layout: false,
             root_element: None,
             top_layer: Vec::new(),
+            focused_editors: HashSet::new(),
             viewport_overflow: None,
             needed_lengths: HashMap::new(),
             ancestor_lengths: HashMap::new(),
@@ -534,6 +538,47 @@ where
                 normalized.transform = current.transform.clone();
                 normalized.z_index = current.z_index;
                 normalized == *current
+            })
+    }
+
+    pub(crate) fn has_projected_scroll_overflow(&self) -> bool {
+        self.values
+            .values()
+            .chain(self.generated.values().map(|(style, _)| style))
+            .any(|style| {
+                use livery::values::{Perspective, Rotate, Scale, Translate};
+                !style.transform.is_none()
+                    || style.rotate != Rotate::None
+                    || style.scale != Scale::None
+                    || style.translate != Translate::None
+                    || style.perspective != Perspective::None
+            })
+    }
+
+    pub(crate) fn keeps_scroll_overflow_projection(&self, previous: &Self) -> bool {
+        let unchanged = |a: &ComputedValues, b: &ComputedValues| {
+            a.transform == b.transform
+                && a.transform_origin == b.transform_origin
+                && a.transform_style == b.transform_style
+                && a.perspective == b.perspective
+                && a.perspective_origin == b.perspective_origin
+                && a.rotate == b.rotate
+                && a.scale == b.scale
+                && a.translate == b.translate
+        };
+        self.values.len() == previous.values.len()
+            && self.generated.len() == previous.generated.len()
+            && self.values.iter().all(|(id, style)| {
+                previous
+                    .values
+                    .get(id)
+                    .is_some_and(|old| unchanged(style, old))
+            })
+            && self.generated.iter().all(|(source, (style, _))| {
+                previous
+                    .generated
+                    .get(source)
+                    .is_some_and(|(old, _)| unchanged(style, old))
             })
     }
 

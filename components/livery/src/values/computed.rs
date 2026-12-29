@@ -113,6 +113,7 @@ unchanged_viewport_resolution!(
     TextAlignLast,
     TextDecorationLine,
     TextJustify,
+    TextOverflow,
     TextTransform,
     TextWrapMode,
     TouchAction,

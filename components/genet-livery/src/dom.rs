@@ -106,6 +106,12 @@ where
             .is_some_and(|states| states.contains(&state))
     }
 
+    pub(crate) fn focused_nodes(&self) -> impl Iterator<Item = Id> + '_ {
+        self.states
+            .iter()
+            .filter_map(|(&id, states)| states.contains(&StatePseudoClass::Focus).then_some(id))
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -159,6 +165,10 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
             states,
             places: RefCell::default(),
         }
+    }
+
+    pub(crate) fn interaction_states(&self) -> &'a InteractionStates<D::NodeId> {
+        self.states
     }
 
     /// The first question about a sibling list places all of its elements.

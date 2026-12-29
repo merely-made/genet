@@ -1,5 +1,6 @@
 use std::ops::Deref;
 
+use super::overflow_paint::OverflowPaint;
 use super::*;
 
 pub(crate) struct TextPainting<'a, Id: Clone> {
@@ -8,6 +9,7 @@ pub(crate) struct TextPainting<'a, Id: Clone> {
     groups: HashMap<usize, PaintedGroup<Id>>,
     decorated: HashSet<Id>,
     waiting: Vec<WaitingBoxes<Id>>,
+    overflow: OverflowPaint<Id>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,14 +59,32 @@ impl<Id: Copy + Eq + Hash> Deref for TextPainting<'_, Id> {
 }
 
 impl<'a, Id: Copy + Eq + Hash> TextPainting<'a, Id> {
-    pub(crate) fn new(frame: Cow<'a, TextFrame<Id>>) -> Self {
+    pub(crate) fn new(
+        frame: Cow<'a, TextFrame<Id>>,
+        styles: &StylePlane<Id>,
+        layout: &LiveryLayout<Id>,
+        scroll_offsets: &HashMap<Id, (f32, f32)>,
+        text: &mut TextSystem,
+    ) -> Self {
+        let overflow = OverflowPaint::new(&frame, styles, layout, scroll_offsets, text);
+        let mut fonts = frame.used_fonts.clone();
+        fonts.extend(overflow.fonts().copied());
         Self {
-            fonts: frame.used_fonts.clone(),
+            fonts,
             frame,
             groups: HashMap::new(),
             decorated: HashSet::new(),
             waiting: Vec::new(),
+            overflow,
         }
+    }
+
+    pub(crate) fn elides_atom(&self, node: Id) -> bool {
+        self.overflow.hides(node)
+    }
+
+    pub(crate) fn take_overflow_marks(&mut self, owner: Id) -> Option<Vec<PaintCmd>> {
+        self.overflow.take_marks(owner)
     }
 
     pub(crate) fn fonts(&self) -> impl Iterator<Item = &FontInstanceKey> {
@@ -126,7 +146,7 @@ impl<'a, Id: Copy + Eq + Hash> TextPainting<'a, Id> {
                 continue;
             }
             painted.is_painted[index] = true;
-            command.clone().emit(decorators, commands);
+            emit_command(&self.overflow, command, decorators, commands);
         }
     }
 
@@ -212,11 +232,29 @@ impl<'a, Id: Copy + Eq + Hash> TextPainting<'a, Id> {
             }
             if !painted.is_painted[index] && scope.holds(&command.owners) {
                 painted.is_painted[index] = true;
-                command.clone().emit(decorators, commands);
+                emit_command(&self.overflow, command, decorators, commands);
             }
         }
         painted.passed.insert(scope.inline_owner, passed);
     }
+}
+
+fn emit_command<Id: Copy + Eq + Hash>(
+    overflow: &OverflowPaint<Id>,
+    command: &PreparedCommand<Id>,
+    decorators: &Decorators<'_, Id>,
+    commands: &mut Vec<PaintCmd>,
+) {
+    let mut shown = command.clone();
+    if let Some(keep) = command
+        .overflow
+        .as_ref()
+        .and_then(|ink| overflow.cut(ink.line))
+        && !shown.keep_overflow_ink(keep)
+    {
+        return;
+    }
+    shown.emit(decorators, commands);
 }
 
 impl<Id: Copy + Eq + Hash> TextFrame<Id> {

@@ -875,10 +875,11 @@ where
         dom,
         layout: fragments,
     };
+    let frame = TextPainting::new(frame, styles, fragments, scroll_offsets, text);
     let mut text_state = PaintText {
         lines: Decorators::new(styles, &around, text.letters()),
         system: text,
-        frame: TextPainting::new(frame),
+        frame,
     };
     let canvas_background_source = emit_canvas_background(dom, &styles, fragments, &mut list);
     emit_node(
@@ -926,6 +927,20 @@ impl<Id: Copy + Eq + Hash> PaintText<'_, Id> {
         self.frame
             .paint_own_text(element, place, scope, &self.lines, list.commands.edit());
     }
+
+    fn paint_overflow(
+        &mut self,
+        owner: Id,
+        style: Option<&ComputedValues>,
+        list: &mut PaintBuilder<'_>,
+    ) {
+        if let Some(mut marks) = self.frame.take_overflow_marks(owner) {
+            if let Some(style) = style {
+                self.lines.cast(style, &mut marks, 0);
+            }
+            list.commands.edit().append(&mut marks);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -944,7 +959,7 @@ fn emit_node<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    if culled_by_backface(dom, styles, fragments, id) {
+    if text.frame.elides_atom(id) || culled_by_backface(dom, styles, fragments, id) {
         return;
     }
     let transform = styles
@@ -2740,6 +2755,7 @@ fn emit_children_in_stacking_order<D>(
         parent,
         list.viewport,
         scroll_offsets,
+        &text.frame,
         &mut Scopes::new(list.standing),
         &mut items,
         None,
@@ -2790,6 +2806,7 @@ fn emit_children_in_stacking_order<D>(
         deferred_collapsed,
     );
 
+    text.paint_overflow(parent, styles.get(parent), list);
     record_text_paint_slot(dom, parent, TextPaintPhase::AfterContent, list);
     list.draw_outlines(outlines);
 
@@ -2814,6 +2831,7 @@ fn collect_stacking_items<D>(
     parent: D::NodeId,
     viewport: DeviceIntSize,
     scroll_offsets: &HashMap<D::NodeId, (f32, f32)>,
+    text: &TextPainting<'_, D::NodeId>,
     scopes: &mut Scopes,
     items: &mut Vec<StackingItem<D::NodeId>>,
     positioned_ancestor: Option<usize>,
@@ -2843,6 +2861,9 @@ fn collect_stacking_items<D>(
     };
     add_pseudo(items, buckram::PseudoElement::Before, scopes);
     for child in order_modified_children(dom, styles, parent) {
+        if text.elides_atom(child) {
+            continue;
+        }
         let mut positioned_parent = positioned_ancestor;
         let css_box = fragments.outer_box(child);
         let mut own = css_box.and_then(|css_box| scopes.narrowed(css_box));
@@ -2905,6 +2926,7 @@ fn collect_stacking_items<D>(
             child,
             viewport,
             scroll_offsets,
+            text,
             scopes,
             items,
             positioned_parent,
@@ -3113,7 +3135,7 @@ fn emit_normal_node<'a, D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    if culled_by_backface(dom, styles, fragments, id) {
+    if text.frame.elides_atom(id) || culled_by_backface(dom, styles, fragments, id) {
         return;
     }
     let scope = match dom.kind(id) {
@@ -3174,6 +3196,7 @@ fn emit_normal_node<'a, D>(
             deferred_collapsed,
         );
     }
+    text.paint_overflow(id, styles.get(id), list);
     record_text_paint_slot(dom, id, TextPaintPhase::AfterContent, list);
     if scroll_transform.is_some() || clips_descendants > 0 {
         list.draw_outlines(outlines);
@@ -3754,14 +3777,14 @@ fn collect_deferred_inline_decorations<D>(
     id: D::NodeId,
     stacking_roots: Option<&HashSet<D::NodeId>>,
     first_line: f32,
-    frame: &TextFrame<D::NodeId>,
+    frame: &TextPainting<'_, D::NodeId>,
     elements: &mut Vec<(D::NodeId, f32)>,
     sources: &mut Vec<D::NodeId>,
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    if stacking_roots.is_some_and(|roots| roots.contains(&id)) {
+    if frame.elides_atom(id) || stacking_roots.is_some_and(|roots| roots.contains(&id)) {
         return;
     }
     match dom.kind(id) {
@@ -3884,6 +3907,9 @@ fn emit_inline_element_decoration<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    if text.frame.elides_atom(id) {
+        return;
+    }
     let pixels = list.pixels();
     let paintable = text
         .frame

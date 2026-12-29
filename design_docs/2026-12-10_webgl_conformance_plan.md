@@ -100,6 +100,11 @@ how it clips and blends, and which generation is presented. Genet owns what
   historical audit inputs while the briefs route misclassified cases to their
   code owners.
 
+Added 2026-12-28: WebGL 1 and 2 later run in the page GPU helper beside WebGPU
+([page processes](2026-12-28_page_processes_plan.md) D4, P4). W1 to W14 stand, and
+the conformance work here carries over. Keep new commands plain data (W2), and
+keep `webgl-wgpu` free of assumptions that its device is the host's.
+
 ## What existed at the first census
 
 | Piece | Where | State |

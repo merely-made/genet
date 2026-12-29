@@ -73,8 +73,9 @@ contains all three. It is a condition for the default, not an improvement for la
 | WebIDL parser | reads interfaces and attributes for the DOM table | `support/idl-interface-table` |
 | The CTS | in paredros, `wpt/webgpu`, from 2025-10-08, `run_by = []` | paredros `suites.toml` |
 
-WebGL stays as it is: on the host's device, translated and validated by our own code. This plan does
-not move it.
+WebGL runs on the host's device today, translated and validated by our own code. It moves into the same helper by
+[page processes](2026-12-28_page_processes_plan.md) D4 and P4, as a second client with a device of its own. Its
+translation and validation stay ours. This plan doesn't do that move.
 
 ## 3. Decisions
 
@@ -590,3 +591,4 @@ None open. The three asked on 2026-12-28 are D2 to D4.
 - 2026-12-28: plan.
 - 2026-12-28: P1 and D3 use upstream's written port of Vello. Section 10 has a WebAssembly note.
 - 2026-12-28: D2 to D4 recorded, and the plan placed in Genet.
+- 2026-12-28: WebGL will join the helper (page processes D4).

@@ -18,7 +18,7 @@ dedicated workers can have a process, and it has no OS sandbox (`script-runtime-
 | Browser | one | windows, input, files, keys, network, cookies, storage, which site each page is | page code; in the end, a wgpu device |
 | Page | one per profile, window group and site | script engine, DOM, style, layout, its dedicated workers | device handles, files, sockets, another site's data |
 | Drawing | one | the shared wgpu device, Netrender, page fonts and images, the finished window | cookies, keys, page script |
-| Page GPU (`genet-gpu-process`) | one, started on first use | WebGPU devices that pages ask for | the device that draws the interface |
+| Page GPU (`genet-gpu-process`) | one, started on first use | everything that runs a page's shaders: WebGL 1, WebGL 2 and WebGPU, each on devices of its own | the device that draws the interface |
 
 A page sends its `Scene` straight to the drawing process over a channel the browser made for it. The browser
 sends its own scene the same way, with a place for each page. The browser never reads a page's scene, so page
@@ -50,8 +50,7 @@ would remove the drawing device too. These parts of it change once P6 here lands
   of lost devices from the helper.
 - Replies arrive over the page's channel instead of the host's wake.
 - Thread mode is for tests and for hosts that run everything in one process. It never runs inside the drawing process.
-- "WebGL stays on the host's device" becomes "on the drawing process's device". WebGL shaders come from pages too, so
-  the same Windows risk applies to them (section 6).
+- WebGL 1 and 2 join WebGPU in the helper (D4, P4).
 
 ## 2. Decisions
 
@@ -76,6 +75,12 @@ proposals.
   has figures to meet before it becomes the default. Outcome: new.
 
   Links: area painting · draws on page-processes D1 · plans page-processes P6 · summary The shared wgpu device moves to a drawing process, once its measured cost is acceptable.
+
+- **D4. WebGL joins WebGPU in the helper process (Mark, 2026-12-28).** "Yeah, WebGL can join WebGPU in a helper process."
+  Its shaders come from pages as WebGPU's do, and on Windows only another process keeps them from the device that draws
+  the interface. Outcome: new.
+
+  Links: area web platform · draws on page-processes D1 · draws on page-processes D3 · plans page-processes P4 · summary WebGL 1 and 2 run in the page GPU helper beside WebGPU, away from the device that draws the interface.
 
 ## 3. What the drawing process costs
 
@@ -183,10 +188,30 @@ plan (`mere/design_docs/archive_docs/2026-10-28/2026-10-21_custody_isolation_and
 
 **Done when** a test child on Windows, macOS and Linux fails to open a file, open a socket or start a program.
 
-### P4. WebGL and canvas in batches
+### P4. WebGL in the helper, canvas in batches
 
-**Done when** WebGL conformance results match the in-process route, and the frame times of a
-named set of animated pages stay within 10% of it.
+**WebGL moves, it isn't rewritten.** WebGL 1 and 2 are one implementation with two profiles, `webgl-wgpu`, on wgpu and without
+OpenGL (WebGL plan W1, W3). It takes a device from whoever runs it, and its commands carry no graphics types (W2), so
+the code moves to the helper as it is. Four things are new:
+
+- Commands go in batches. Only calls that return something wait, such as `getError`, `readPixels` and `getUniformLocation`.
+- The finished picture crosses as a shared texture, by the route the WebGPU plan builds for its canvas. WebGL already
+  copies its drawing buffer once to present, so that copy should become the shared one (**inferred**).
+- WebGL gets a wgpu device of its own in the helper. On Windows it still shares the D3D12 device with page WebGPU, so a bad
+  page can cost other pages their contexts. The interface keeps drawing, and those pages get `webglcontextlost`.
+- Texture sources that live elsewhere, such as a GPU 2D canvas in the drawing process, cross as a shared texture or as bytes.
+
+2D canvas stays with the drawing process. Pages give it no shaders.
+
+WebGL can be the helper's first client. It has a command seam today and page WebGPU has none, so the process, its restart
+and the frame route could be proven on WebGL before WebGPU exists. That order is a proposal.
+
+The OpenGL route through Graft is something else: it brings the finished frames of the embedded Servo engine onto our device.
+Genet's own WebGL never uses it, and P6 owns its move with the other frame importers.
+
+**Done when** the WebGL 1 and 2 conformance results match the in-process route on DX12, Metal and Vulkan; killing the helper
+costs pages their contexts and the interface nothing, and a page that restores its context draws again; and the frame times
+of a named set of animated pages stay within 10% of the in-process route.
 
 ### P5. Sites kept apart
 
@@ -219,6 +244,7 @@ stated. Mark sees those figures before it becomes the default.
 
 ### Gates (proposed)
 
+- **WebGL on by default for the open web:** after P4, by the same reasoning as the WebGPU plan's D2.
 - **Scripts on by default for the open web in Turnstone:** after P1, P2, P3 and P6. Without P6, page fonts, images and
   shaders still reach native code beside your files and keys. Until P5, a hostile frame can still read what is typed into
   the page around it.
@@ -227,9 +253,6 @@ stated. Mark sees those figures before it becomes the default.
 
 ## 6. Open
 
-- **WebGL in the page GPU helper?** That would keep every page shader away from the device that draws the interface, and
-  on Windows it is the only thing that does. Recommended, before P6 becomes the default. It changes a line of the
-  WebGPU plan, so it is Mark's call. It doesn't block P1 to P5.
 - **WebAssembly.** wasmi stays the default for pages until P3. Wasmtime's compiler needs executable memory, which
   the sandbox would then have to allow.
 - **System fonts.** Layout needs them, so the sandbox allows the files or the browser hands them over.
@@ -248,3 +271,4 @@ Settings: `page_processes` (per site, per tab, off for local documents), a proce
 ## Progress
 
 - 2026-12-28: plan.
+- 2026-12-28: WebGL goes to the helper (D4), and P4 says how.

@@ -21,7 +21,7 @@ impl<Id: Eq + Hash> StylePlane<Id> {
     pub(super) fn as_computed(&self, id: Id) -> Option<Cow<'_, ComputedValues>> {
         let mut values = Cow::Borrowed(self.values.get(&id)?);
         if let Some(own) = self.own_display.get(&id) {
-            values.to_mut().display = *own;
+            values.to_mut().display = own.computed;
         }
         if let Some((_, own)) = self
             .viewport_overflow
@@ -34,7 +34,14 @@ impl<Id: Eq + Hash> StylePlane<Id> {
         Some(values)
     }
 
-    pub(super) fn keep_own_display(&mut self, id: Id, own: Option<Display>) {
+    pub(crate) fn original_display(&self, id: Id) -> Option<Display> {
+        self.own_display
+            .get(&id)
+            .map(|d| d.original)
+            .or_else(|| self.values.get(&id).map(|v| v.display))
+    }
+
+    pub(super) fn keep_own_display(&mut self, id: Id, own: Option<own_display::Adjustment>) {
         match own {
             Some(own) => self.own_display.insert(id, own),
             None => self.own_display.remove(&id),
@@ -100,13 +107,13 @@ where
     if propagates(root_style) {
         return Some(root);
     }
-    if root_style.contain.is_active() {
+    let uncontained = |style| !crate::box_tree::used_containment(style, false).is_active();
+    if !uncontained(root_style) {
         return None;
     }
     let body = html_body(dom, root)?;
     let style = styles.get(body)?;
-    (style.display != Display::None && !style.contain.is_active() && propagates(style))
-        .then_some(body)
+    (style.display != Display::None && uncontained(style) && propagates(style)).then_some(body)
 }
 
 #[cfg(test)]
@@ -131,7 +138,10 @@ mod tests {
         let first = html_body(&dom, document_element(&dom).unwrap());
         assert_eq!(styles("").overflow_giver(), first);
         assert_eq!(styles(".first { display: none }").overflow_giver(), None);
-        assert_eq!(styles(".first { overflow: visible }").overflow_giver(), None);
+        assert_eq!(
+            styles(".first { overflow: visible }").overflow_giver(),
+            None
+        );
     }
 
     fn page(css: &str) -> (StaticDocument, StylePlane<genet_static_dom::StaticNodeId>) {

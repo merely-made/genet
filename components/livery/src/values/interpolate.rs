@@ -55,6 +55,7 @@ discrete_interpolation!(
     BackgroundBox,
     BackgroundClip,
     BackgroundRepeat,
+    BaselineSource,
     BorderCollapse,
     BorderStyle,
     BoxDecorationBreak,
@@ -71,6 +72,7 @@ discrete_interpolation!(
     ContainerName,
     ContainerType,
     Content,
+    ContentVisibility,
     CounterIncrement,
     CounterReset,
     Quotes,
@@ -260,6 +262,13 @@ impl Interpolate for TableBorderSpacing {
             horizontal: axis(self.horizontal, to.horizontal)?,
             vertical: axis(self.vertical, to.vertical)?,
         })
+    }
+}
+
+impl Interpolate for ContainIntrinsicLength {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (from, to) = self.length().zip(to.length())?;
+        Some(Self::Length(from.between(&to, progress)?.not_negative()))
     }
 }
 

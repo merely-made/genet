@@ -142,32 +142,6 @@ impl TablePaintPlane {
     }
 }
 
-pub(in crate::layout) fn relative_table_part_offset(
-    computed: &ComputedValues,
-    font_size: f32,
-    inline_basis: f32,
-    block_basis: Option<f32>,
-) -> (f32, f32) {
-    if computed.position != CssPosition::Relative {
-        return (0.0, 0.0);
-    }
-    let inline_inset = |value: Inset| match value {
-        Inset::Auto => None,
-        Inset::Value(value) => Some(signed_length_percentage_px(value, font_size, inline_basis)),
-    };
-    let block_inset = |value: Inset| match value {
-        Inset::Auto => None,
-        Inset::Value(value) => {
-            FlowLengthAuto::Value(flow_length(value, font_size)).resolve_block(block_basis)
-        },
-    };
-    let inline =
-        inline_inset(computed.left).or_else(|| inline_inset(computed.right).map(|value| -value));
-    let block =
-        block_inset(computed.top).or_else(|| block_inset(computed.bottom).map(|value| -value));
-    (inline.unwrap_or(0.0), block.unwrap_or(0.0))
-}
-
 pub(in crate::layout) fn specified_table_block_basis<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -186,7 +160,7 @@ where
     let css_box = &boxes[owner];
     let computed = styles.of_box(css_box)?;
     let font_size = font_size_px(&computed.font_size, table_font_size);
-    let block_axis = if css_box.flow.is_horizontal() {
+    let block_axis = if boxes[table].flow.is_horizontal() {
         computed.height
     } else {
         computed.width
@@ -197,63 +171,48 @@ where
     }
 }
 
-pub(in crate::layout) fn apply_relative_table_part_offsets<Id>(
-    block: &mut buckram::TableBlockLayout,
-    grid: &TableGrid,
-    table: BoxId,
-    boxes: &GeneratedBoxTree<Id>,
-    styles: &StylePlane<Id>,
-    table_font_size: f32,
-    inline_basis: f32,
-) where
-    Id: Copy + Eq + Hash,
-{
-    let offsets = block.fragments.apply_relative_offsets(|box_id| {
-        table_part_relative_offset(box_id, table, boxes, styles, table_font_size, inline_basis)
-    });
-
-    let offsets = offsets.into_iter().collect::<HashMap<_, _>>();
-    for (placement, cell) in block.cells.iter_mut().zip(&grid.cells) {
-        let (inline, block) = offsets.get(&cell.source).copied().unwrap_or_default();
-        placement.rect.inline_start += inline;
-        placement.rect.block_start += block;
-    }
-}
-
-pub(in crate::layout) fn table_part_relative_offset<Id>(
+pub(in crate::layout) fn table_part_relative_style<Id>(
     box_id: BoxId,
     table: BoxId,
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
     table_font_size: f32,
-    inline_basis: f32,
-) -> (f32, f32)
+) -> Option<buckram::TableRelativeOffset>
 where
     Id: Copy + Eq + Hash,
 {
     if box_id == table {
-        return (0.0, 0.0);
+        return None;
     }
     let BoxOrigin::Element(node) = boxes[box_id].origin else {
-        return (0.0, 0.0);
+        return None;
     };
-    let Some(computed) = styles.get(node) else {
-        return (0.0, 0.0);
-    };
+    let computed = styles
+        .get(node)
+        .filter(|style| style.position == CssPosition::Relative)?;
     let font_size = font_size_px(&computed.font_size, table_font_size);
-    let block_basis = specified_table_block_basis(boxes, styles, box_id, table, table_font_size);
-    relative_table_part_offset(computed, font_size, inline_basis, block_basis)
+    let insets = boxes[table].flow.logical_sides(PhysicalSides {
+        left: block_inset(computed.left, font_size),
+        right: block_inset(computed.right, font_size),
+        top: block_inset(computed.top, font_size),
+        bottom: block_inset(computed.bottom, font_size),
+    });
+    Some(buckram::TableRelativeOffset {
+        insets,
+        definite_block: specified_table_block_basis(boxes, styles, box_id, table, table_font_size),
+    })
 }
 
-pub(in crate::layout) fn table_paint_plane<Id>(
-    pending_tables: &[PendingTable<Id>],
+pub(in crate::layout) fn table_paint_plane<Context, Source>(
+    tree: &AlgorithmTree<Context, Source>,
+    pending_tables: &[PendingTable],
 ) -> TablePaintPlane {
     if !crate::TABLE_LAYOUT {
         return TablePaintPlane::default();
     }
     let mut tables = HashMap::new();
     for pending in pending_tables {
-        let (Some(columns), Some(block)) = (&pending.columns, &pending.block) else {
+        let Some((columns, block)) = tree.table_layout(pending.table_node) else {
             continue;
         };
         let clipped_cells = pending
@@ -284,7 +243,7 @@ pub(in crate::layout) fn table_paint_plane<Id>(
 
 pub(in crate::layout) fn commit_table_structure(
     emitted: &TableFragments,
-    grid_origin: Point<f32>,
+    flow: FlowAxes,
     grid_fragment: FragmentId,
     output: &mut FragmentOutput<'_>,
 ) {
@@ -295,13 +254,10 @@ pub(in crate::layout) fn commit_table_structure(
         .fragments
         .get(grid_fragment)
         .expect("committed table grid");
-    let grid_origin = if output.column.is_some() {
-        Point {
-            x: grid.physical_rect().x,
-            y: grid.physical_rect().y,
-        }
-    } else {
-        grid_origin
+    let rect = grid.physical_rect();
+    let size = PhysicalSize {
+        width: rect.width,
+        height: rect.height,
     };
     let piece = output.column.map(|_| {
         let mut offset = 0.0;
@@ -311,14 +267,20 @@ pub(in crate::layout) fn commit_table_structure(
             .fragments_for_box(grid.box_id())
             .take_while(|item| item.id() != grid_fragment)
         {
-            offset += previous.physical_rect().height;
+            let prior = previous.physical_rect();
+            offset += flow
+                .logical_size(PhysicalSize {
+                    width: prior.width,
+                    height: prior.height,
+                })
+                .block;
             count += 1;
         }
         buckram::TableSlice::from_grid(
             emitted.fragments(),
             offset,
             count,
-            grid.physical_rect().height,
+            flow.logical_size(size).block,
         )
     });
     let mut ids: Vec<Option<FragmentId>> = vec![None; emitted.fragments().len()];
@@ -336,13 +298,10 @@ pub(in crate::layout) fn commit_table_structure(
         else {
             continue;
         };
-        let rect = Fragment {
-            x: grid_origin.x + local.inline_start,
-            y: grid_origin.y + local.block_start,
-            width: local.inline_size,
-            height: local.block_size,
-        };
-        let fragment = TreeFragment::from_horizontal_physical(box_id, rect);
+        let mut physical = flow.physical_rect(local, size);
+        physical.x += rect.x;
+        physical.y += rect.y;
+        let fragment = TreeFragment::from_physical(box_id, physical, flow);
         ids[index] = Some(if let Some(column) = output.column {
             output.fragments.push_in_fragmentainer(
                 fragment,

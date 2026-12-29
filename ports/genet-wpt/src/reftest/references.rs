@@ -170,7 +170,6 @@ pub(super) fn compare_test(
     renderer: &render::Renderer,
     tests_root: &Path,
     viewport: render::RenderViewport,
-    ledger: &mut Option<TableLedgerSummary>,
 ) -> Result<Vec<Edge>, RefIssue> {
     let refs = &test.refs;
     if refs.is_empty() {
@@ -180,7 +179,7 @@ pub(super) fn compare_test(
         if needs_script(source, is_xml_path(path)) {
             return Err(RefIssue::Skip("needs-script"));
         }
-        let rendered = panic::catch_unwind(AssertUnwindSafe(|| {
+        panic::catch_unwind(AssertUnwindSafe(|| {
             renderer.render_html(
                 source,
                 path.parent().unwrap_or(tests_root),
@@ -190,11 +189,7 @@ pub(super) fn compare_test(
             )
         }))
         .map_err(|_| RefIssue::Render("crash".into()))?
-        .map_err(RefIssue::Render)?;
-        if let Some(summary) = ledger.as_mut() {
-            summary.record(&rendered.table_ledger);
-        }
-        Ok(rendered.image)
+        .map_err(RefIssue::Render)
     };
     let image = render(html, &test.path)?;
     let render_reference =

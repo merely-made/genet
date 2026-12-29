@@ -216,7 +216,9 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
         }
         let doc_url = test.disk_doc_url();
         let files = || -> Option<Box<dyn script_runtime_api::FetchHandler>> {
-            Some(Box::new(crate::disk_fetch::DiskFetch { tests_root: tests_root.into() }))
+            Some(Box::new(crate::disk_fetch::DiskFetch {
+                tests_root: tests_root.into(),
+            }))
         };
         if let Some(template) = ctx.nova_template.as_mut() {
             return template.run_document(
@@ -711,7 +713,6 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             expectations: None,
             write_expectations: None,
             expectation_policy: ExpectationPolicy::Exact,
-            write_table_ledger: None,
             reference_verification: None,
             reftest_results: vec![],
             testharness_results: vec![],

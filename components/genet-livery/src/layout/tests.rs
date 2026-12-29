@@ -396,7 +396,7 @@ fn flex_child_align_self_projects_parent_cross_axis_and_subject_flow() {
 #[test]
 fn auto_align_self_resolves_parent_self_edges_against_the_subject_flow() {
     let mut parent = ComputedValues::default();
-    parent.display = CssDisplay::Flex;
+    parent.display = CssDisplay::FLEX;
     parent.writing_mode = CssWritingMode::VerticalRl;
     parent.flex_direction = CssFlexDirection::Row;
     let horizontal = ComputedValues::default();
@@ -534,23 +534,7 @@ fn tables_dispatch_through_buckram_without_a_grid_bridge() {
     );
 
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(
-        ledger.assigned, 1,
-        "Buckram must assign the table: {ledger:?}"
-    );
-    assert_eq!(
-        ledger.honored, 1,
-        "the committed table must honor Buckram columns: {ledger:?}"
-    );
-    assert_eq!(
-        ledger.block.laid_out, 1,
-        "Buckram must commit the table block axis: {ledger:?}"
-    );
-    assert!(
-        ledger.skipped.is_empty(),
-        "the basic table may not fall back to a backend route: {ledger:?}"
-    );
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2405,11 +2389,7 @@ fn absolute_table_root_uses_shared_k5d_wrapper_geometry() {
         .next()
         .expect("positioned wrapper fragment");
     assert_eq!((wrapper_fragment.x, wrapper_fragment.y), (31.0, 14.0));
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(
-        ledger.block.laid_out, 1,
-        "the table stays on Buckram: {ledger:?}"
-    );
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2482,7 +2462,7 @@ fn absolute_table_caption_uses_shared_k5d_wrapper_geometry() {
             .first()
             .copied(),
     );
-    assert_eq!(layout.table_shadow_ledger().block.laid_out, 1);
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2540,7 +2520,7 @@ fn fixed_table_caption_uses_shared_k5d_initial_geometry() {
     assert_eq!(grid_fragment.width, 82.0);
     assert_eq!(caption_static.containing_block, ContainingBlock::Initial);
     assert_eq!(caption_fragment.containing_fragment(), None);
-    assert_eq!(layout.table_shadow_ledger().block.laid_out, 1);
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2614,13 +2594,7 @@ fn a_collapsed_table_reaches_to_the_outer_edge_of_its_borders() {
     );
 
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(ledger.collapsed_metrics, 1, "{ledger:?}");
-    assert!(ledger.skipped.is_empty(), "{ledger:?}");
-    assert_eq!(ledger.assigned, 1, "{ledger:?}");
-    assert_eq!(ledger.honored, 1, "{ledger:?}");
-    assert_eq!(ledger.block.laid_out, 1, "{ledger:?}");
-    assert_eq!(ledger.block.agreed, 1, "{ledger:?}");
+    assert_table_geometry(&layout);
     let table = node_by_id(&dom, dom.document(), "table").expect("table node");
     let fragment = layout.principal_fragment(table).expect("table fragment");
     assert_eq!(fragment.overflow, fragment.logical_rect);
@@ -2664,14 +2638,10 @@ fn ph3_rules_attribute_reaches_k4g_collapsed_border_resolution() {
     );
 
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(ledger.collapsed_metrics, 1, "{ledger:?}");
-    assert_eq!(ledger.assigned, 1, "{ledger:?}");
-    assert_eq!(ledger.honored, 1, "{ledger:?}");
-    assert!(ledger.skipped.is_empty(), "{ledger:?}");
+    assert_table_geometry(&layout);
 }
 
-fn fixed_table_ledger(spacing: &str) -> crate::table_shadow::TableShadowLedger {
+fn fixed_table_layout(spacing: &str) -> LiveryLayout<<StaticDocument as LayoutDom>::NodeId> {
     let dom = StaticDocument::parse(
         "<table><tbody><tr><td id=first>one</td><td>two</td><td>three</td></tr></tbody></table>",
     );
@@ -2684,36 +2654,58 @@ fn fixed_table_ledger(spacing: &str) -> crate::table_shadow::TableShadowLedger {
         &Device::screen(320.0, 240.0),
         &InteractionStates::default(),
     );
-    layout(&dom, &styles, 320.0, 240.0)
-        .expect("layout")
-        .table_shadow_ledger()
-        .clone()
+    layout(&dom, &styles, 320.0, 240.0).expect("layout")
 }
 
-fn assert_assigned_and_honored(ledger: &crate::table_shadow::TableShadowLedger) {
-    assert_eq!(
-        ledger.assigned, 1,
-        "Buckram did not size the table: {ledger:?}"
-    );
-    assert_eq!(
-        ledger.verified, 1,
-        "the assignment was not verified: {ledger:?}"
-    );
-    assert!(
-        ledger.is_silent(),
-        "the bridge did not honor Buckram's tracks: {ledger:?}"
-    );
-    assert_eq!(ledger.honored, 1, "{ledger:?}");
+fn assert_table_geometry<Id: Copy + Eq + Hash>(layout: &LiveryLayout<Id>) {
+    assert!(!layout.table_paint.tables.is_empty());
+    for (&id, table) in &layout.table_paint.tables {
+        let grid = layout
+            .fragments()
+            .fragments_for_box(id)
+            .next()
+            .expect("table grid");
+        let grid = grid.physical_rect();
+        let flow = layout.boxes()[id].flow;
+        let extent = PhysicalSize {
+            width: grid.width,
+            height: grid.height,
+        };
+        for cell in table
+            .fragments()
+            .iter()
+            .filter(|part| part.role == TableFragmentRole::Cell)
+        {
+            let expected = flow.physical_rect(cell.rect, extent);
+            let actual = layout
+                .fragments()
+                .fragments_for_box(cell.box_id)
+                .next()
+                .expect("table cell")
+                .physical_rect();
+            for (expected, actual) in [
+                (grid.x + expected.x, actual.x),
+                (grid.y + expected.y, actual.y),
+                (expected.width, actual.width),
+                (expected.height, actual.height),
+            ] {
+                assert!(
+                    (expected - actual).abs() <= 1.0,
+                    "cell {cell:?}: {expected} != {actual}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
 fn k4c5b_fixed_table_columns_are_buckram_owned() {
-    assert_assigned_and_honored(&fixed_table_ledger("0"));
+    assert_table_geometry(&fixed_table_layout("0"));
 }
 
 #[test]
 fn k4c5b_fixed_border_spacing_distribution_is_painted() {
-    assert_assigned_and_honored(&fixed_table_ledger("2px"));
+    assert_table_geometry(&fixed_table_layout("2px"));
 }
 
 #[test]
@@ -2740,7 +2732,7 @@ fn k4c5b_text_path_fixed_tables_are_buckram_owned() {
         &HashMap::new(),
     )
     .expect("layout");
-    assert_assigned_and_honored(layout.table_shadow_ledger());
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2767,12 +2759,7 @@ fn k4c5b_tables_inside_atomic_inline_subtrees_are_buckram_owned() {
         &HashMap::new(),
     )
     .expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert!(
-        ledger.assigned >= 1,
-        "the atomic subtree's table was not sized by Buckram: {ledger:?}"
-    );
-    assert!(ledger.is_silent(), "{ledger:?}");
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -2799,17 +2786,7 @@ fn k4d6b_row_heights_reach_the_painted_rows() {
         &HashMap::new(),
     )
     .expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(
-        ledger.block.laid_out, 1,
-        "Buckram did not lay out the table's block axis: {:?}",
-        ledger.block
-    );
-    assert_eq!(
-        ledger.block.agreed, 1,
-        "the painted cells must now be the ones Buckram wrote: {:?}",
-        ledger.block.divergences
-    );
+    assert_table_geometry(&layout);
 
     fn cell_rect(
         dom: &StaticDocument,
@@ -2884,9 +2861,7 @@ fn b3_row_group_height_reaches_the_buckram_table_route() {
         &HashMap::new(),
     )
     .expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(ledger.block.laid_out, 1, "block ledger: {:?}", ledger.block);
-    assert_eq!(ledger.block.agreed, 1, "block ledger: {:?}", ledger.block);
+    assert_table_geometry(&layout);
 
     let rows = layout
         .boxes()
@@ -3106,8 +3081,7 @@ fn k4e3_a_captioned_table_no_longer_defers() {
     )
     .expect("layout");
 
-    let ledger = layout.table_shadow_ledger();
-    assert_assigned_and_honored(ledger);
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -3594,20 +3568,10 @@ fn k4d4c_cell_min_and_max_height_are_ignored() {
         &HashMap::new(),
     )
     .expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert_eq!(
-        ledger.block.laid_out, 1,
-        "a cell max-height must not defer the table: {:?}",
-        ledger.block
-    );
-    assert_eq!(
-        ledger.block.agreed, 1,
-        "the painted cell must be the one Buckram wrote: {:?}",
-        ledger.block.divergences
-    );
+    assert_table_geometry(&layout);
 }
 
-fn automatic_table_ledger(table_css: &str) -> crate::table_shadow::TableShadowLedger {
+fn automatic_table_layout(table_css: &str) -> LiveryLayout<<StaticDocument as LayoutDom>::NodeId> {
     let dom = StaticDocument::parse(
         "<table><tbody><tr><td>one</td><td>one</td><td>one</td></tr></tbody></table>",
     );
@@ -3620,20 +3584,17 @@ fn automatic_table_ledger(table_css: &str) -> crate::table_shadow::TableShadowLe
         &Device::screen(320.0, 240.0),
         &InteractionStates::default(),
     );
-    layout(&dom, &styles, 320.0, 240.0)
-        .expect("layout")
-        .table_shadow_ledger()
-        .clone()
+    layout(&dom, &styles, 320.0, 240.0).expect("layout")
 }
 
 #[test]
 fn k4c5b_automatic_shrink_to_fit_is_buckram_owned() {
-    assert_assigned_and_honored(&automatic_table_ledger(""));
+    assert_table_geometry(&automatic_table_layout(""));
 }
 
 #[test]
 fn k4c5b_automatic_explicit_width_is_distributed_and_painted() {
-    assert_assigned_and_honored(&automatic_table_ledger("width: 300px;"));
+    assert_table_geometry(&automatic_table_layout("width: 300px;"));
 }
 
 #[test]
@@ -3660,12 +3621,7 @@ fn k4c5b_text_path_automatic_tables_are_buckram_owned() {
         &HashMap::new(),
     )
     .expect("layout");
-    let ledger = layout.table_shadow_ledger();
-    assert!(
-        ledger.assigned >= 1,
-        "the text path's automatic table was not sized by Buckram: {ledger:?}"
-    );
-    assert!(ledger.is_silent(), "{ledger:?}");
+    assert_table_geometry(&layout);
 }
 
 #[test]
@@ -5800,8 +5756,8 @@ fn live_bfc_fragments_expose_text_flex_grid_and_atomic_baselines() {
 
 #[test]
 fn flex_axis_projects_logical_direction_matrix_to_taffy() {
-    use FlexDirection::{Column, ColumnReverse, Row, RowReverse};
     use buckram::{Direction::*, WritingMode::*};
+    use taffy::FlexDirection::{Column, ColumnReverse, Row, RowReverse};
 
     let reverse = |direction| match direction {
         Row => RowReverse,
@@ -6013,7 +5969,7 @@ fn vertical_flex_transposes_logical_gap_components() {
     use buckram::{Direction, WritingMode};
 
     let mut computed = ComputedValues::default();
-    computed.display = CssDisplay::Flex;
+    computed.display = CssDisplay::FLEX;
     computed.row_gap = "7px".parse().expect("row gap");
     computed.column_gap = "11px".parse().expect("column gap");
 
@@ -6066,7 +6022,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
         ),
     ];
     let mut computed = ComputedValues::default();
-    computed.display = CssDisplay::Flex;
+    computed.display = CssDisplay::FLEX;
 
     for (writing_mode, direction, expected_direction) in cases {
         computed.writing_mode = writing_mode;
@@ -6160,7 +6116,7 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
         taffy::style::AlignContent::STRETCH
     );
 
-    computed.display = CssDisplay::Block;
+    computed.display = CssDisplay::BLOCK;
     computed.writing_mode = CssWritingMode::VerticalRl;
     computed.direction = CssDirection::Ltr;
     let block = own_taffy_style(&computed);
@@ -7263,7 +7219,7 @@ fn a_group_names_a_box_that_has_no_size_yet() {
         roots,
         styles.get(node).unwrap(),
     );
-    let mut atomics = AtomicBoxes::new(&dom, &boxes, prepared.atomics());
+    let mut atomics = AtomicBoxes::new(&dom, &boxes, boxes[root].flow, prepared.atomics());
     let missing = |atomics: &AtomicBoxes| {
         prepared.missing_atom::<<StaticDocument as LayoutDom>::NodeId, _>(atomics)
     };

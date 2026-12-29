@@ -2,8 +2,8 @@ use buckram::{
     CollapsedBorderMetricError, CollapsedBorderMetrics, FlowAxes, PhysicalSide,
     ResolvedTableBorderGrid, TableBorderError, TableBorderOrderKey, TableBorderOrigin,
     TableBorderResolutionError, TableBorderSides, TableBorderSource, TableBorderSources,
-    TableBorderStyle, TableCellAlignment, TableGrid, collect_table_border_candidates,
-    project_collapsed_border_metrics,
+    TableBorderStyle, TableCellAlignment, TableGrid, project_collapsed_border_metrics,
+    resolve_table_borders,
 };
 use livery::{
     ComputedValues,
@@ -42,7 +42,7 @@ where
         source(
             id.unwrap_or(grid.grid),
             origin,
-            table_border_order(grid, axes, row, column),
+            table_border_order(grid, row, column),
             computed.unwrap_or(&default),
         )
     };
@@ -89,7 +89,7 @@ where
             )
         })
         .collect();
-    let candidates = collect_table_border_candidates(
+    let winners = resolve_table_borders(
         grid,
         TableBorderSources {
             table: source(
@@ -105,7 +105,6 @@ where
             cells,
         },
     )?;
-    let winners = candidates.resolve()?;
     let metrics = project_collapsed_border_metrics(grid, &winners)?;
     Ok(CollapsedTableBorders { winners, metrics })
 }
@@ -119,7 +118,10 @@ pub enum CollapsedBorderLoweringError {
 
 impl From<TableBorderError> for CollapsedBorderLoweringError {
     fn from(error: TableBorderError) -> Self {
-        Self::Candidates(error)
+        match error {
+            TableBorderError::Resolution(error) => Self::Resolution(error),
+            error => Self::Candidates(error),
+        }
     }
 }
 
@@ -197,18 +199,9 @@ fn table_border_style(style: BorderStyle) -> TableBorderStyle {
     }
 }
 
-fn table_border_order(
-    grid: &TableGrid,
-    axes: FlowAxes,
-    row: usize,
-    column: usize,
-) -> TableBorderOrderKey {
+fn table_border_order(grid: &TableGrid, row: usize, column: usize) -> TableBorderOrderKey {
     let columns = grid.columns.len().max(1);
-    let inline = match axes.direction {
-        buckram::Direction::Ltr => column,
-        buckram::Direction::Rtl => columns.saturating_sub(1).saturating_sub(column),
-    };
-    let order = row.saturating_mul(columns).saturating_add(inline);
+    let order = row.saturating_mul(columns).saturating_add(column);
     TableBorderOrderKey(u32::try_from(order).unwrap_or(u32::MAX))
 }
 
@@ -340,11 +333,7 @@ mod tests {
         assert_eq!(vertical.block_start.0, TableBorderStyle::Dashed);
 
         let grid = k4b_grid();
-        let order = |axes, column| table_border_order(&grid, axes, 0, column);
-        let ltr = FlowAxes::HORIZONTAL_LTR;
-        let rtl = FlowAxes::new(WritingMode::HorizontalTb, Direction::Rtl);
-        assert!(order(ltr, 0) < order(ltr, 1));
-        assert!(order(rtl, 1) < order(rtl, 0));
+        assert!(table_border_order(&grid, 0, 0) < table_border_order(&grid, 0, 1));
     }
 
     #[test]

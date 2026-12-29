@@ -191,10 +191,25 @@ impl AlgorithmRun<'_> {
         layout.border = to_taffy_rect(edges.border);
         layout.margin = to_taffy_rect(edges.margins());
         self.set_unrounded_layout(id.into_taffy(), &layout);
+        let own_flow = self.tree.nodes[id.index()].block_style.flow;
+        let baselines = if own_flow.is_horizontal() == space.flow.is_horizontal() {
+            let baselines = self.line_box_baselines(id);
+            if own_flow.block_start() == space.flow.block_start() {
+                baselines
+            } else {
+                let block = space.flow.logical_size(border_box_size(&output)).block;
+                Baselines {
+                    first: baselines.first.map(|baseline| block - baseline),
+                    last: baselines.last.map(|baseline| block - baseline),
+                }
+            }
+        } else {
+            Baselines::default()
+        };
         LineBox {
             size: AlgorithmSize::new(output.size.width, output.size.height),
             contribution: None,
-            baselines: self.line_box_baselines(id),
+            baselines,
         }
     }
 
@@ -204,14 +219,12 @@ impl AlgorithmRun<'_> {
             .iter()
             .find(|child| self.tree.nodes[child.index()].kind == AlgorithmKind::Table);
         if let Some(table) = table {
+            let parent = &self.tree.nodes[id.index()];
             let table = &self.tree.nodes[table.index()];
-            let top = table.unrounded_layout.location.y;
-            return Baselines {
-                first: table.baselines.first.map(|baseline| top + baseline),
-                last: table.baselines.last.map(|baseline| top + baseline),
-            };
+            return baseline_placement(parent, table, false)
+                .map_or_else(Baselines::default, |where_| where_.apply(table.baselines));
         }
-        self.tree.line_baselines_below(id)
+        self.tree.line_baselines_below(id, false)
     }
 }
 
@@ -239,36 +252,55 @@ impl AlgorithmCore {
         self.own_line_baselines(id).unwrap_or_else(|| {
             let first = self
                 .children_in_flow(id)
-                .find_map(|(child, top)| below(child).first.map(|baseline| top + baseline));
-            let last = self.children_in_flow(id).rev().find_map(|(child, top)| {
-                let last = self.scrolled_baseline(child).or_else(|| below(child).last);
-                last.map(|baseline| top + baseline)
-            });
+                .find_map(|(child, placement)| placement.apply(below(child)).first);
+            let last = self
+                .children_in_flow(id)
+                .rev()
+                .find_map(|(child, placement)| {
+                    let last = self.scrolled_baseline(child).or_else(|| below(child).last);
+                    last.map(|baseline| placement.at(baseline))
+                });
             Baselines { first, last }
         })
     }
 
-    fn line_baselines_below(&self, root: AlgorithmNodeId) -> Baselines {
+    pub(super) fn line_baselines_below(
+        &self,
+        root: AlgorithmNodeId,
+        includes_tables: bool,
+    ) -> Baselines {
         let find = |last: bool| {
-            let mut pending = vec![(root, 0.0)];
-            while let Some((id, top)) = pending.pop() {
+            let mut pending = vec![(root, BaselinePlacement::IDENTITY)];
+            while let Some((id, placement)) = pending.pop() {
                 if last
                     && id != root
                     && let Some(edge) = self.scrolled_baseline(id)
                 {
-                    return Some(top + edge);
+                    return Some(placement.at(edge));
                 }
-                if let Some(own) = self.own_line_baselines(id) {
+                let node = &self.nodes[id.index()];
+                let owns_table = includes_tables && self.holds_table(id);
+                let own = if includes_tables && node.kind == AlgorithmKind::Table {
+                    Some(node.baselines)
+                } else if owns_table {
+                    None
+                } else {
+                    self.own_line_baselines(id)
+                };
+                if let Some(own) = own {
                     let baseline = if last { own.last } else { own.first };
                     if let Some(baseline) = baseline {
-                        return Some(top + baseline);
+                        return Some(placement.at(baseline));
                     }
                     continue;
                 }
                 let from = pending.len();
                 pending.extend(
                     self.children_in_flow(id)
-                        .map(|(child, offset)| (child, top + offset)),
+                        .filter(|(child, _)| {
+                            !owns_table || self.nodes[child.index()].kind == AlgorithmKind::Table
+                        })
+                        .map(|(child, offset)| (child, placement.composed(offset))),
                 );
                 if !last {
                     pending[from..].reverse();
@@ -290,8 +322,24 @@ impl AlgorithmCore {
             && !node.block_style.replaced
             && !self.holds_table(id);
         let layout = &node.unrounded_layout;
-        (is_block_container && node.style.overflow.y.is_scroll_container())
-            .then_some(layout.size.height + layout.margin.bottom)
+        let flow = node.block_style.flow;
+        let block_axis_scrolls = if flow.is_horizontal() {
+            node.style.overflow.y
+        } else {
+            node.style.overflow.x
+        }
+        .is_scroll_container();
+        let size = flow.logical_size(PhysicalSize {
+            width: layout.size.width,
+            height: layout.size.height,
+        });
+        let edges = flow.logical_sides(PhysicalSides {
+            top: layout.margin.top,
+            right: layout.margin.right,
+            bottom: layout.margin.bottom,
+            left: layout.margin.left,
+        });
+        (is_block_container && block_axis_scrolls).then_some(size.block + edges.block_end)
     }
 
     fn holds_table(&self, id: AlgorithmNodeId) -> bool {
@@ -312,7 +360,7 @@ impl AlgorithmCore {
         if node.has_context {
             return Some(node.line_baselines);
         }
-        if self.holds_table(id) || !node.block_style.flow.is_horizontal() {
+        if self.holds_table(id) {
             return Some(Baselines::default());
         }
         matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
@@ -322,12 +370,91 @@ impl AlgorithmCore {
     fn children_in_flow(
         &self,
         id: AlgorithmNodeId,
-    ) -> impl DoubleEndedIterator<Item = (AlgorithmNodeId, f32)> + '_ {
-        self.nodes[id.index()].children.iter().filter_map(|child| {
+    ) -> impl DoubleEndedIterator<Item = (AlgorithmNodeId, BaselinePlacement)> + '_ {
+        let parent = &self.nodes[id.index()];
+        parent.children.iter().filter_map(|child| {
             let node = &self.nodes[child.index()];
             let in_flow =
                 node.block_style.float == FloatSide::None && !node.block_style.is_out_of_flow();
-            in_flow.then_some((*child, node.unrounded_layout.location.y))
+            in_flow
+                .then(|| Some((*child, baseline_placement(parent, node, false)?)))
+                .flatten()
         })
     }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::taffy_adapter) struct BaselinePlacement {
+    shift: f32,
+    sign: f32,
+}
+
+impl BaselinePlacement {
+    const IDENTITY: Self = Self {
+        shift: 0.0,
+        sign: 1.0,
+    };
+
+    fn at(self, value: f32) -> f32 {
+        self.shift + self.sign * value
+    }
+
+    fn composed(self, nested: Self) -> Self {
+        Self {
+            shift: self.at(nested.shift),
+            sign: self.sign * nested.sign,
+        }
+    }
+
+    pub(in crate::taffy_adapter) fn apply(self, values: Baselines) -> Baselines {
+        Baselines {
+            first: values.first.map(|value| self.at(value)),
+            last: values.last.map(|value| self.at(value)),
+        }
+    }
+}
+
+pub(in crate::taffy_adapter) fn baseline_placement(
+    parent: &AlgorithmNode,
+    child: &AlgorithmNode,
+    snapped: bool,
+) -> Option<BaselinePlacement> {
+    let flow = parent.block_style.flow;
+    let child_flow = child.block_style.flow;
+    if flow.is_horizontal() != child_flow.is_horizontal() {
+        return None;
+    }
+    let placement = if snapped {
+        child.final_layout
+    } else {
+        child.unrounded_layout
+    };
+    let parent_size = if snapped {
+        parent.final_layout.size
+    } else {
+        parent.unrounded_layout.size
+    };
+    let rect = flow.logical_rect(
+        PhysicalRect {
+            x: placement.location.x,
+            y: placement.location.y,
+            width: placement.size.width,
+            height: placement.size.height,
+        },
+        PhysicalSize {
+            width: parent_size.width,
+            height: parent_size.height,
+        },
+    );
+    Some(if flow.block_start() == child_flow.block_start() {
+        BaselinePlacement {
+            shift: rect.block_start,
+            sign: 1.0,
+        }
+    } else {
+        BaselinePlacement {
+            shift: rect.block_start + rect.block_size,
+            sign: -1.0,
+        }
+    })
 }

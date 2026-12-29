@@ -1,12 +1,12 @@
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 use livery::{
     ComputedValues,
-    values::{Display, Float, Hyphens, Position, Visibility, WhiteSpaceCollapse},
+    values::{Display, Hyphens, Visibility, WhiteSpaceCollapse},
 };
 use std::hash::Hash;
 
 use super::{is_css_whitespace, transform_text};
-use crate::{shown_children::shown_children, style::StylePlane};
+use crate::{box_tree::skips_contents, shown_children::shown_children, style::StylePlane};
 
 const XHTML: &str = "http://www.w3.org/1999/xhtml";
 const SVG: &str = "http://www.w3.org/2000/svg";
@@ -150,53 +150,32 @@ impl Shape {
         let Some(style) = styles.get(node) else {
             return Self::Hidden;
         };
-        let shape = match style.display {
-            Display::None | Display::TableColumn | Display::TableColumnGroup => {
+        match style.display {
+            Display::None
+            | Display::Part(livery::values::TablePart::Column)
+            | Display::Part(livery::values::TablePart::ColumnGroup) => {
                 return Self::Hidden;
             },
             Display::Contents => return Self::Contents,
             _ if is_one_of(dom, node, XHTML, &["option", "optgroup"]) => Self::Block,
-            Display::Inline
+            Display::INLINE
                 if is_one_of(dom, node, XHTML, &REPLACED)
                     || is_one_of(dom, node, XHTML, &["select"])
                     || is_one_of(dom, node, SVG, &["svg"]) =>
             {
                 Self::Atom
             },
-            Display::Inline => Self::Inline,
-            Display::InlineBlock | Display::InlineGrid | Display::InlineTable => Self::Atom,
-            Display::TableRowGroup | Display::TableHeaderGroup | Display::TableFooterGroup => {
-                Self::Rows
-            },
-            Display::TableRow => Self::Row,
-            Display::TableCell => Self::Cell,
-            Display::Table => Self::Table,
+            value if value.is_inline_flow() => Self::Inline,
+            value if value.is_atomic_inline() => Self::Atom,
+            Display::Part(livery::values::TablePart::RowGroup)
+            | Display::Part(livery::values::TablePart::HeaderGroup)
+            | Display::Part(livery::values::TablePart::FooterGroup) => Self::Rows,
+            Display::Part(livery::values::TablePart::Row) => Self::Row,
+            Display::Part(livery::values::TablePart::Cell) => Self::Cell,
+            Display::TABLE => Self::Table,
             _ => Self::Block,
-        };
-        let is_taken_out = style.float != Float::None
-            || matches!(style.position, Position::Absolute | Position::Fixed);
-        let is_item = || {
-            std::iter::successors(flat_parent(dom, node), |&id| flat_parent(dom, id))
-                .map_while(|id| styles.get(id))
-                .find(|style| style.display != Display::Contents)
-                .is_some_and(arranges_items)
-        };
-        if shape == Self::Block || shape == Self::Table || !(is_taken_out || is_item()) {
-            return shape;
-        }
-        if style.display == Display::InlineTable {
-            Self::Table
-        } else {
-            Self::Block
         }
     }
-}
-
-fn arranges_items(style: &ComputedValues) -> bool {
-    matches!(
-        style.display,
-        Display::Flex | Display::Grid | Display::InlineGrid
-    )
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -314,12 +293,12 @@ where
 
     fn inside(&mut self, node: D::NodeId, style: &ComputedValues) {
         let holds = match style.display {
-            Display::Table
-            | Display::InlineTable
-            | Display::TableRowGroup
-            | Display::TableHeaderGroup
-            | Display::TableFooterGroup => Holds::Rows,
-            Display::TableRow => Holds::Cells,
+            Display::TABLE
+            | Display::INLINE_TABLE
+            | Display::Part(livery::values::TablePart::RowGroup)
+            | Display::Part(livery::values::TablePart::HeaderGroup)
+            | Display::Part(livery::values::TablePart::FooterGroup) => Holds::Rows,
+            Display::Part(livery::values::TablePart::Row) => Holds::Cells,
             _ => Holds::Anything,
         };
         self.around.push(Around {
@@ -337,6 +316,12 @@ where
             self.progress = Progress::Within;
         }
         let dom = self.dom;
+        if skips_contents(style, is_one_of(dom, node, XHTML, &REPLACED)) {
+            if is_wanted {
+                self.progress = Progress::After;
+            }
+            return;
+        }
         if is_one_of(dom, node, XHTML, &["select"]) {
             self.choices(node, true);
         } else if is_one_of(dom, node, XHTML, &["optgroup"]) {
@@ -428,7 +413,7 @@ where
                 }
             },
             Shape::Inline => {},
-            _ if style.display == Display::TableCaption => {},
+            _ if style.display == Display::Part(livery::values::TablePart::Caption) => {},
             _ => self.begin_other(),
         }
         if shape == Shape::Atom {
@@ -476,7 +461,7 @@ where
             return;
         };
         if source.chars().all(is_css_whitespace) {
-            if self.holds() != Holds::Anything || arranges_items(block) {
+            if self.holds() != Holds::Anything || block.display.holds_items() {
                 return;
             }
         } else {

@@ -274,12 +274,10 @@ css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
 <canvas class="x" style="position: absolute"></canvas>
 == canvas, contain-intrinsic-size
 .css .x { border: 3px solid orange; contain: size; float: left; clear: both; margin-bottom: 5px }
-.differs contain-intrinsic-size counts for positioned boxes only
 .box x 0 0 36 46
 <canvas class="x" style="contain-intrinsic-size: 30px 40px"></canvas>
 == canvas, contain-intrinsic-size and keywords
 .css .x { border: 3px solid orange; contain: size; float: left; clear: both; margin-bottom: 5px }
-.differs contain-intrinsic-size counts for positioned boxes only
 .box x 0 0 36 46
 <canvas class="x" style="contain-intrinsic-size: 30px 40px; width: min-content; height: min-content"></canvas>
 == a frame, keywords

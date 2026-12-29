@@ -43,7 +43,6 @@ css: html, body { margin: 0; } body { font: 10px/1 a; writing-mode: vertical-lr;
 .text 62 0 20 10
 <div class=x style="writing-mode:horizontal-tb;display:grid;padding-left:10%"><i class=y style="padding-left:10%">xx</i></div>
 == table with percentage padding in a vertical flow
-.differs tables are sized before their container
 .box x 0 0 70 20
 .text 60 0 10 10 | 60 10 10 10
 <div class=x style="display:table;padding-left:10%">xx</div>

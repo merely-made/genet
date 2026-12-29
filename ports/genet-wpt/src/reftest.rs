@@ -428,82 +428,6 @@ pub(crate) fn resolve_ref(test_path: &Path, href: &str, tests_root: &Path) -> Op
     })
 }
 
-#[derive(Default)]
-pub(crate) struct TableLedgerSummary {
-    pub(crate) documents: usize,
-    pub(crate) inline_assigned: usize,
-    pub(crate) inline_verified: usize,
-    pub(crate) inline_honored: usize,
-    pub(crate) collapsed_metrics: usize,
-    pub(crate) inline_divergences: usize,
-    pub(crate) inline_skips: BTreeMap<String, usize>,
-    pub(crate) block_laid_out: usize,
-    pub(crate) block_relaid_out: usize,
-    pub(crate) block_verified: usize,
-    pub(crate) block_agreed: usize,
-    pub(crate) block_divergences: usize,
-}
-
-impl TableLedgerSummary {
-    pub(crate) fn record(&mut self, ledger: &TableShadowLedger) {
-        self.documents += 1;
-        self.inline_assigned += ledger.assigned;
-        self.inline_verified += ledger.verified;
-        self.inline_honored += ledger.honored;
-        self.collapsed_metrics += ledger.collapsed_metrics;
-        self.inline_divergences += ledger.divergences.len();
-        for (_, error) in &ledger.skipped {
-            let label = format!("CollapsedBorder::{}", variant_label(error));
-            *self.inline_skips.entry(label).or_default() += 1;
-        }
-
-        let block = &ledger.block;
-        self.block_laid_out += block.laid_out;
-        self.block_relaid_out += block.relaid_out;
-        self.block_verified += block.verified;
-        self.block_agreed += block.agreed;
-        self.block_divergences += block.divergences.len();
-    }
-}
-
-pub(crate) fn variant_label(value: &impl std::fmt::Debug) -> String {
-    let debug = format!("{value:?}");
-    debug
-        .split(['(', '{'])
-        .next()
-        .unwrap_or(&debug)
-        .trim_end()
-        .to_owned()
-}
-
-pub(crate) fn write_table_ledger(
-    path: &Path,
-    summary: &TableLedgerSummary,
-) -> Result<(), std::io::Error> {
-    let mut out = String::from("# genet-wpt Livery table dispatch census\n");
-    out.push_str(&format!("rendered-documents: {}\n\n", summary.documents));
-    out.push_str("## inline\n");
-    out.push_str(&format!("assigned: {}\n", summary.inline_assigned));
-    out.push_str(&format!("verified: {}\n", summary.inline_verified));
-    out.push_str(&format!("honored: {}\n", summary.inline_honored));
-    out.push_str(&format!(
-        "collapsed-metrics: {}\n",
-        summary.collapsed_metrics
-    ));
-    out.push_str(&format!("divergences: {}\n", summary.inline_divergences));
-    out.push_str("skips:\n");
-    for (label, count) in &summary.inline_skips {
-        out.push_str(&format!("  {label}: {count}\n"));
-    }
-    out.push_str("\n## block\n");
-    out.push_str(&format!("laid-out: {}\n", summary.block_laid_out));
-    out.push_str(&format!("relaid-out: {}\n", summary.block_relaid_out));
-    out.push_str(&format!("verified: {}\n", summary.block_verified));
-    out.push_str(&format!("agreed: {}\n", summary.block_agreed));
-    out.push_str(&format!("divergences: {}\n", summary.block_divergences));
-    fs::write(path, out)
-}
-
 pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     let reference_verification = match ReferenceVerification::load(
         args.reference_verification.as_deref(),
@@ -532,10 +456,6 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     let (mut passed, mut reference_unverified, mut failed, mut skipped, mut errored) =
         (0, 0, 0, 0, 0);
     let mut buckets: HashMap<&'static str, u64> = HashMap::new();
-    let mut table_ledger = args
-        .write_table_ledger
-        .as_ref()
-        .map(|_| TableLedgerSummary::default());
     let mut actuals: Vec<ActualRecord> = Vec::new();
     let mut gpu_disagreements = 0;
     let mut executor_disagreements = 0;
@@ -551,26 +471,20 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
             continue;
         };
         let test_html = String::from_utf8_lossy(&bytes).into_owned();
-        let (outcome, diagnostics) = match compare_test(
-            test,
-            &test_html,
-            &renderer,
-            tests_root,
-            viewport,
-            &mut table_ledger,
-        ) {
-            Ok(edges) => {
-                let gpu_tolerance_pass = verdict(&edges, Some(viewport)).pass();
-                let diagnostics = conformance::ReftestDiagnostics {
-                    references: edges.len(),
-                    compared: edges.iter().filter(|e| e.pixels.is_ok()).count(),
-                    gpu_tolerance_pass,
-                    wptrunner_projection_pass: executor_pass(&edges),
-                };
-                (verdict(&edges, None), Some(diagnostics))
-            },
-            Err(issue) => (Verdict::Incomplete(issue), None),
-        };
+        let (outcome, diagnostics) =
+            match compare_test(test, &test_html, &renderer, tests_root, viewport) {
+                Ok(edges) => {
+                    let gpu_tolerance_pass = verdict(&edges, Some(viewport)).pass();
+                    let diagnostics = conformance::ReftestDiagnostics {
+                        references: edges.len(),
+                        compared: edges.iter().filter(|e| e.pixels.is_ok()).count(),
+                        gpu_tolerance_pass,
+                        wptrunner_projection_pass: executor_pass(&edges),
+                    };
+                    (verdict(&edges, None), Some(diagnostics))
+                },
+                Err(issue) => (Verdict::Incomplete(issue), None),
+            };
         let canonical_pass = outcome.pass();
         match outcome {
             Verdict::Pass => {
@@ -689,12 +603,6 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
                 .join("  ")
         );
         println!("  ({legend})");
-    }
-    if let (Some(path), Some(summary)) = (&args.write_table_ledger, &table_ledger)
-        && let Err(error) = write_table_ledger(path, summary)
-    {
-        eprintln!("cannot write table ledger {}: {error}", path.display());
-        std::process::exit(1);
     }
     finish_expectations(args, "reftest", &actuals);
     if args.expectations.is_none() && (failed > 0 || errored > 0) {

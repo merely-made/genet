@@ -1,10 +1,14 @@
 use super::*;
 
 pub(super) fn contained_axes(computed: &ComputedValues) -> BlockDimensions<bool> {
-    let both = computed.contain.has_size() || computed.container_type == ContainerType::Size;
-    let inline = both
-        || computed.contain.has_inline_size()
-        || computed.container_type == ContainerType::InlineSize;
+    axes_for_containment(computed, false)
+}
+
+fn axes_for_containment(computed: &ComputedValues, replaced: bool) -> BlockDimensions<bool> {
+    let contain = crate::box_tree::used_containment(computed, replaced);
+    let both = contain.has_size() || computed.container_type == ContainerType::Size;
+    let inline =
+        both || contain.has_inline_size() || computed.container_type == ContainerType::InlineSize;
     if computed.writing_mode.is_vertical() {
         BlockDimensions::new(both, inline)
     } else {
@@ -17,7 +21,7 @@ pub(super) fn size_containment<Id>(
     css_box: &buckram::CssBox<Id>,
 ) -> BlockDimensions<bool> {
     if takes_size_containment(css_box) {
-        contained_axes(computed)
+        axes_for_containment(computed, css_box.replaced)
     } else {
         BlockDimensions::new(false, false)
     }
@@ -27,7 +31,7 @@ pub(super) fn hides_baselines<Id>(
     computed: &ComputedValues,
     css_box: &buckram::CssBox<Id>,
 ) -> bool {
-    computed.contain.has_layout()
+    crate::box_tree::used_containment(computed, css_box.replaced).has_layout()
         && is_block_or_atomic(css_box)
         && matches!(
             css_box.display.internal_table,
@@ -60,7 +64,27 @@ fn is_block_or_atomic<Id>(css_box: &buckram::CssBox<Id>) -> bool {
 pub(super) fn natural_size_of(style: &BlockStyle, (width, height): (f32, f32)) -> (f32, f32) {
     let contained = style.size_containment;
     (
-        if contained.width { 0.0 } else { width },
-        if contained.height { 0.0 } else { height },
+        if contained.width {
+            style.contained_intrinsic_size.width
+        } else {
+            width
+        },
+        if contained.height {
+            style.contained_intrinsic_size.height
+        } else {
+            height
+        },
+    )
+}
+
+pub(super) fn intrinsic_size(computed: &ComputedValues, em: f32) -> BlockDimensions<f32> {
+    let px = |length: livery::values::ContainIntrinsicLength| {
+        length.length().map_or(0.0, |length| {
+            absolute_length(length, em, LIVE_ROOT_FONT_SIZE)
+        })
+    };
+    BlockDimensions::new(
+        px(computed.contain_intrinsic_width),
+        px(computed.contain_intrinsic_height),
     )
 }

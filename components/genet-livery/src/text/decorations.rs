@@ -342,10 +342,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
     fn starts_anew(&self, style: &ComputedValues, is_item: impl FnOnce() -> bool) -> bool {
         style.float != Float::None
             || matches!(style.position, Position::Absolute | Position::Fixed)
-            || matches!(
-                style.display,
-                Display::InlineBlock | Display::InlineTable | Display::InlineGrid
-            ) && !is_item()
+            || style.display.is_atomic_inline() && !is_item()
     }
 
     /// The boxes whose lines go over text directly inside `id`, from the outside in.

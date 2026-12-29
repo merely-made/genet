@@ -9,13 +9,14 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BaselineRule {
     First { scrolls: bool },
-    Last,
+    Last { scrolls: bool },
     ControlLine,
     BottomEdge,
 }
 
 #[derive(Default)]
 pub(in crate::layout) struct AtomicBoxes {
+    flow: FlowAxes,
     rules: Vec<(BoxId, BaselineRule)>,
     laid_out: Vec<LineBox>,
     baselines: Vec<Option<f32>>,
@@ -25,6 +26,7 @@ impl AtomicBoxes {
     pub(in crate::layout) fn new<'a, D>(
         dom: &D,
         boxes: &GeneratedBoxTree<D::NodeId>,
+        flow: FlowAxes,
         atomics: impl Iterator<Item = (BoxId, &'a ComputedValues)>,
     ) -> Self
     where
@@ -32,6 +34,7 @@ impl AtomicBoxes {
         D::NodeId: Copy + Eq + Hash,
     {
         Self {
+            flow,
             rules: atomics
                 .map(|(source, style)| (source, baseline_rule(dom, boxes, source, style)))
                 .collect(),
@@ -58,13 +61,31 @@ impl AtomicBoxes {
                     .iter()
                     .zip(&self.laid_out)
                     .map(|((source, rule), line_box)| {
-                        let height = line_box.size.height;
+                        let size = line_box.size;
+                        let block = self
+                            .flow
+                            .logical_size(PhysicalSize {
+                                width: size.width,
+                                height: size.height,
+                            })
+                            .block;
+                        let exported = |baseline: Option<f32>, scrolls| {
+                            baseline.map(|value| {
+                                if scrolls {
+                                    value.clamp(0.0, block.max(0.0))
+                                } else {
+                                    value
+                                }
+                            })
+                        };
                         match rule {
-                            BaselineRule::First { scrolls: false } => line_box.baselines.first,
-                            BaselineRule::First { scrolls: true } => (line_box.baselines.first)
-                                .map(|baseline| baseline.clamp(0.0, height.max(0.0))),
-                            BaselineRule::Last => line_box.baselines.last,
-                            BaselineRule::ControlLine => control_line(*source, height),
+                            BaselineRule::First { scrolls } => {
+                                exported(line_box.baselines.first, *scrolls)
+                            },
+                            BaselineRule::Last { scrolls } => {
+                                exported(line_box.baselines.last, *scrolls)
+                            },
+                            BaselineRule::ControlLine => control_line(*source, size.height),
                             BaselineRule::BottomEdge => None,
                         }
                         .filter(|baseline| baseline.is_finite())
@@ -108,8 +129,12 @@ where
     if css_box.replaced || containment::hides_baselines(style, css_box) {
         return BaselineRule::BottomEdge;
     }
-    let visible = |overflow| matches!(overflow, CssOverflow::Visible | CssOverflow::Clip);
-    let scrolls = !(visible(style.overflow_x) && visible(style.overflow_y));
+    let block_overflow = if css_box.flow.is_horizontal() {
+        style.overflow_y
+    } else {
+        style.overflow_x
+    };
+    let scrolls = !matches!(block_overflow, CssOverflow::Visible | CssOverflow::Clip);
     if css_box.display.internal_table == Some(InternalTableRole::Wrapper) {
         return BaselineRule::First { scrolls: false };
     }
@@ -122,10 +147,15 @@ where
         Some(ControlContent::Widget) => return BaselineRule::BottomEdge,
         Some(ControlContent::Children) | None => {},
     }
+    match style.baseline_source {
+        livery::values::BaselineSource::First => return BaselineRule::First { scrolls },
+        livery::values::BaselineSource::Last => return BaselineRule::Last { scrolls },
+        livery::values::BaselineSource::Auto => {},
+    }
     match css_box.display.inside {
         Some(DisplayInside::Flex | DisplayInside::Grid) => BaselineRule::First { scrolls },
         _ if scrolls && control.is_none() => BaselineRule::BottomEdge,
-        _ => BaselineRule::Last,
+        _ => BaselineRule::Last { scrolls },
     }
 }
 

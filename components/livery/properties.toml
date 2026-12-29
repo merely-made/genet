@@ -31,6 +31,9 @@ url = "https://www.w3.org/TR/css-sizing-3/"
 [sources.css_sizing_4]
 url = "https://www.w3.org/TR/css-sizing-4/"
 
+[sources.css_containment_2]
+url = "https://www.w3.org/TR/css-contain-2/"
+
 [sources.css_logical_properties_1]
 url = "https://www.w3.org/TR/css-logical-1/"
 
@@ -502,6 +505,13 @@ form = "container"
 grammar = "<'container-name'> [ / <'container-type'> ]?"
 seed_values = ["none", "sidebar", "sidebar / inline-size"]
 source = "css_conditional_5"
+
+[shorthands.contain_intrinsic_size]
+longhands = ["contain-intrinsic-width", "contain-intrinsic-height"]
+form = "sides"
+grammar = "[ none | <length [0,∞]> ]{1,2}"
+seed_values = ["none", "300px", "300px 150px", "none 150px"]
+source = "css_sizing_4"
 
 [shorthands.gap]
 aliases = ["grid-gap"]
@@ -1464,15 +1474,37 @@ source = "css_conditional_5"
 partial = "computed containment flags and the HTML body canvas-background propagation rule; containment effects on layout, sizing, style scoping, and paint clipping remain deferred"
 
 [[property]]
-name = "contain-intrinsic-size"
-value_type = "contain-intrinsic-size"
+name = "contain-intrinsic-width"
+value_type = "contain-intrinsic-length"
 inherited = false
 initial = "none"
-grammar = "none | <length>{1,2}"
-seed_values = ["none", "300px", "300px 150px"]
+grammar = "none | <length [0,∞]>"
+seed_values = ["none", "300px"]
 animation = "by-computed-value"
 source = "css_sizing_4"
-partial = "bounded physical substitute-size pair for positioned size containment; auto and general normal-flow substitution remain deferred"
+partial = "substitute size for the physical width; remembering a size with auto remains deferred"
+
+[[property]]
+name = "contain-intrinsic-height"
+value_type = "contain-intrinsic-length"
+inherited = false
+initial = "none"
+grammar = "none | <length [0,∞]>"
+seed_values = ["none", "150px"]
+animation = "by-computed-value"
+source = "css_sizing_4"
+partial = "substitute size for the physical height; remembering a size with auto remains deferred"
+
+[[property]]
+name = "content-visibility"
+value_type = "content-visibility"
+inherited = false
+initial = "visible"
+grammar = "visible | hidden"
+seed_values = ["visible", "hidden"]
+animation = "none"
+source = "css_containment_2"
+partial = "skips hidden contents; automatic offscreen skipping remains deferred"
 
 [[property]]
 name = "container-name"
@@ -2989,12 +3021,15 @@ inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-inline-3/#baseline-shift"
 
-[[unimplemented]]
+[[property]]
 name = "baseline-source"
-group = "box"
+value_type = "baseline-source"
 inherited = false
+initial = "auto"
+grammar = "auto | first | last"
+seed_values = ["auto", "first", "last"]
 animation = "discrete"
-spec = "https://drafts.csswg.org/css-inline-3/#baseline-source"
+source = "css_inline_3"
 
 [[unimplemented]]
 name = "isolation"

@@ -31,6 +31,7 @@ impl AlgorithmRun<'_> {
         let flow = authored.flow;
         let horizontal = flow.is_horizontal();
         let parent_size = PhysicalOptionalSize::from_taffy(inputs.parent_size);
+        let table_inline = self.table_inline_size(id, parent_size).or(table_inline);
         let containing = logical_optional_size(authored.containing_flow, parent_size);
         let edges = self.used_edges(id, containing.inline.unwrap_or(0.0));
         let known = PhysicalOptionalSize::from_taffy(inputs.known_dimensions);
@@ -313,7 +314,7 @@ impl AlgorithmRun<'_> {
             style.size_containment.width
         };
         let content = if contained {
-            0.0
+            style.contained_intrinsic_size.along(!flow.is_horizontal())
         } else {
             column_layout
                 .as_ref()

@@ -198,9 +198,7 @@ fn longhand_needs_layout(style: &ComputedValues, property: PropertyId) -> bool {
         | PropertyId::Height
         | PropertyId::TransformOrigin
         | PropertyId::PerspectiveOrigin => true,
-        PropertyId::GridTemplateColumns | PropertyId::GridTemplateRows => {
-            matches!(style.display, Display::Grid | Display::InlineGrid)
-        },
+        PropertyId::GridTemplateColumns | PropertyId::GridTemplateRows => style.display.is_grid(),
         PropertyId::Transform => style.transform != Transform::None,
         PropertyId::MarginTop => margin(style.margin_top),
         PropertyId::MarginRight => margin(style.margin_right),

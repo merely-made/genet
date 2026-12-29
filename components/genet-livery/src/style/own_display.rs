@@ -20,29 +20,61 @@ pub(super) fn settle<D: LayoutDom>(
         return (Display::None, None);
     }
     let shown = match name {
-        "button" => whole(own, Display::FlowRoot),
+        "button" => whole(own, Display::FLOW_ROOT),
         "input" | "meter" | "progress" | "select" | "textarea" => match own {
-            Display::Flex | Display::Grid => Display::FlowRoot,
-            Display::InlineGrid => Display::InlineBlock,
-            _ => whole(own, Display::InlineBlock),
+            Display::FLEX | Display::GRID => Display::FLOW_ROOT,
+            Display::INLINE_FLEX | Display::INLINE_GRID => Display::INLINE_BLOCK,
+            _ => whole(own, Display::INLINE_BLOCK),
         },
         _ => own,
     };
     (shown, (shown != own).then_some(own))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Adjustment {
+    pub(super) computed: Display,
+    pub(super) original: Display,
+}
+
+pub(super) fn adjust<D: LayoutDom>(
+    dom: &D,
+    id: D::NodeId,
+    style: &mut ComputedValues,
+    root: bool,
+    item: bool,
+    page: bool,
+) -> Option<Adjustment> {
+    let original = style.display;
+    let positioned = matches!(style.position, Position::Absolute | Position::Fixed);
+    let blockify = root || item || positioned || style.float != livery::values::Float::None;
+    let computed = if root && original == Display::Contents {
+        Display::BLOCK
+    } else if blockify {
+        original.blockified()
+    } else {
+        original
+    };
+    if positioned {
+        style.float = livery::values::Float::None;
+    }
+    let (shown, own) = if page {
+        settle(dom, id, computed)
+    } else {
+        (computed, None)
+    };
+    style.display = shown;
+    (shown != original || own.is_some()).then_some(Adjustment {
+        computed: own.unwrap_or(shown),
+        original,
+    })
+}
+
 fn whole(own: Display, table_part: Display) -> Display {
     match own {
-        Display::Inline | Display::InlineTable => Display::InlineBlock,
-        Display::Table => Display::FlowRoot,
-        Display::TableRowGroup
-        | Display::TableHeaderGroup
-        | Display::TableFooterGroup
-        | Display::TableRow
-        | Display::TableCell
-        | Display::TableColumnGroup
-        | Display::TableColumn
-        | Display::TableCaption => table_part,
+        Display::INLINE | Display::INLINE_TABLE => Display::INLINE_BLOCK,
+        Display::TABLE => Display::FLOW_ROOT,
+        Display::Part(_) => table_part,
         other => other,
     }
 }

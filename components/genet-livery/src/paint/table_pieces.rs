@@ -128,7 +128,7 @@ pub(super) fn emit_collapsed_table_borders<Id>(
         offset += grid_fragment.physical_rect().height;
         let table_fragment = grid_fragment.id();
         let grid_rect = grid_fragment.physical_rect();
-        let flow = grid_fragment.flow();
+        let flow = fragments.boxes()[table_box].flow;
         let grid_size = PhysicalSize {
             width: grid_rect.width,
             height: grid_rect.height,
@@ -164,7 +164,14 @@ pub(super) fn emit_collapsed_table_borders<Id>(
                 winner: segment.winner,
                 table_fragment,
                 rect,
-                orientation: segment.edge.orientation,
+                orientation: if flow.is_horizontal() {
+                    segment.edge.orientation
+                } else {
+                    match segment.edge.orientation {
+                        GridEdgeOrientation::InlineRunning => GridEdgeOrientation::BlockRunning,
+                        GridEdgeOrientation::BlockRunning => GridEdgeOrientation::InlineRunning,
+                    }
+                },
                 style: segment.style,
                 color,
             };

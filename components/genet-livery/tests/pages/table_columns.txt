@@ -2661,7 +2661,6 @@ css: html, body { margin: 0 } table { border-spacing: 0; box-sizing: content-box
 <div style="width: max-content"><table class=t><tr><td class="c " style="width: 50%">1</td><td class=d>2</td></tr></table></div>
 == a min-content block, 100%
 .css table { border-spacing: 2px } td { padding: 1px; vertical-align: middle }
-.differs a table is sized before the box around it
 .box t 0 0 30 16
 .box c 2 2 12 12
 .box d 16 2 12 12
@@ -2774,7 +2773,6 @@ css: html, body { margin: 0 } table { border-spacing: 0; box-sizing: content-box
 <div style="width: 200px"><table class=t style="float: left"><tr><td class="c " style="width: 50%">1</td><td class=d>2</td></tr></table></div>
 == a block, 100%, position: absolute
 .css table { border-spacing: 2px } td { padding: 1px; vertical-align: middle }
-.differs a table is sized before the box around it
 .box t 0 0 800 16
 .box c 2 2 782 12
 .box d 786 2 12 12

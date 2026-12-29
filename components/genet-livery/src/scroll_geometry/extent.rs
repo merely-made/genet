@@ -158,7 +158,8 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
         let Some(style) = self.styles.of_box(css_box) else {
             return Reach::FULL;
         };
-        let contained = (style.contain.has_layout() || style.contain.has_paint())
+        let contain = crate::box_tree::used_containment(style, css_box.replaced);
+        let contained = (contain.has_layout() || contain.has_paint())
             && takes_layout_containment(&css_box.display);
         Reach {
             x: !contained && style.overflow_x == Overflow::Visible,

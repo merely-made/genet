@@ -204,8 +204,8 @@ where
         SelfPosition::Normal | SelfPosition::Stretch
     );
     match container.display {
-        CssDisplay::Grid | CssDisplay::InlineGrid => stretches,
-        CssDisplay::Flex => {
+        CssDisplay::GRID | CssDisplay::INLINE_GRID => stretches,
+        CssDisplay::FLEX | CssDisplay::INLINE_FLEX => {
             let cross_axis_is_block = matches!(
                 container.flex_direction,
                 CssFlexDirection::Row | CssFlexDirection::RowReverse
@@ -555,8 +555,7 @@ where
             height: containing_rect.height,
         },
     );
-    let contained_intrinsic_inline =
-        positioned_contain_intrinsic_inline(&computed, &style, font_size);
+    let contained_intrinsic_inline = positioned_contain_intrinsic_inline(&style);
     let measured_size = containing_flow.logical_size(PhysicalSize {
         width: current.width,
         height: current.height,
@@ -600,25 +599,18 @@ where
     })
 }
 
-pub(in crate::layout) fn positioned_contain_intrinsic_inline(
-    computed: &ComputedValues,
-    style: &BlockStyle,
-    font_size: f32,
-) -> Option<IntrinsicSizes> {
-    let (width, height) = computed.contain_intrinsic_size.physical_lengths()?;
-    let inline_is_contained = if style.containing_flow.is_horizontal() {
-        style.size_containment.width
+fn positioned_contain_intrinsic_inline(style: &BlockStyle) -> Option<IntrinsicSizes> {
+    let inline = if style.containing_flow.is_horizontal() {
+        style
+            .size_containment
+            .width
+            .then_some(style.contained_intrinsic_size.width)
     } else {
-        style.size_containment.height
-    };
-    if !inline_is_contained {
-        return None;
-    }
-    let physical = PhysicalSize {
-        width: absolute_length(width, font_size, LIVE_ROOT_FONT_SIZE),
-        height: absolute_length(height, font_size, LIVE_ROOT_FONT_SIZE),
-    };
-    let inline = style.containing_flow.logical_size(physical).inline;
+        style
+            .size_containment
+            .height
+            .then_some(style.contained_intrinsic_size.height)
+    }?;
     IntrinsicSizes::new(inline, inline)
 }
 

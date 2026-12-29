@@ -2,7 +2,7 @@ use super::*;
 
 const TRACKS: &str = "display: grid; grid-template-columns: [a] 60px [b] 1fr [c]; gap: 2px 5px";
 
-fn page(rows: usize, row_html: impl Fn(usize) -> String) -> Page {
+pub(super) fn page(rows: usize, row_html: impl Fn(usize) -> String) -> Page {
     let rows = (0..rows).map(row_html).collect::<String>();
     Page::new(&format!(
         "<html><body><div id=head>title</div><div id=body><div id=rows>{rows}</div></div><div id=foot>foot</div></body></html>"

@@ -36,17 +36,34 @@ fn border_rectangles(list: &genet_livery::LiveryPaintList, color: ColorF) -> Vec
         .collect()
 }
 
-fn collapsed_metrics(document: &LiveryDocument<ScriptedDom>) -> usize {
-    document
-        .table_shadow_ledger()
-        .expect("completed frame has a table ledger")
-        .collapsed_metrics
-}
-
 fn assert_fresh_collapsed_frame(document: &mut LiveryDocument<ScriptedDom>, label: &str) {
     let frame = document.frame(220, 100).expect(label);
     assert_eq!(frame.generation_id(), document.generation(), "{label}");
-    assert!(collapsed_metrics(document) > 0, "{label}");
+    let dom = document.dom();
+    let html = dom.outer_html(dom.document());
+    let mut fresh = LiveryDocument::new(
+        ScriptedDom::from_serialized_document(&html),
+        document.style_set().clone(),
+        Device::screen(220.0, 100.0),
+    );
+    let reference = fresh.frame(220, 100).expect(label);
+    let geometry = |list: &genet_livery::LiveryPaintList| {
+        list.commands()
+            .iter()
+            .filter(|command| {
+                matches!(
+                    command,
+                    PaintCmd::DrawRect(_)
+                        | PaintCmd::DrawStroke(_)
+                        | PaintCmd::DrawLine(_)
+                        | PaintCmd::DrawBorder(_)
+                        | PaintCmd::DrawPath(_)
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(geometry(&frame), geometry(&reference), "{label}");
 }
 
 fn collapsed_document() -> LiveryDocument<ScriptedDom> {
@@ -78,7 +95,6 @@ fn retained_document_rebuilds_collapsed_geometry_and_paint_from_one_mutation_bat
         "initial table has collapsed border paint"
     );
     assert_eq!(initial.generation_id(), document.generation());
-    assert!(collapsed_metrics(&document) > 0);
 
     let (_, color_stats) = document.mutate_dom(|dom| {
         let table = by_id(dom, "table");
@@ -89,7 +105,6 @@ fn retained_document_rebuilds_collapsed_geometry_and_paint_from_one_mutation_bat
     let red = border_rectangles(&recolored, ColorF::new(1.0, 0.0, 0.0, 1.0));
     assert_eq!(red, black, "color-only mutation preserves border geometry");
     assert_eq!(recolored.generation_id(), document.generation());
-    assert!(collapsed_metrics(&document) > 0);
 
     let (_, width_stats) = document.mutate_dom(|dom| {
         let left = by_id(dom, "left");
@@ -100,9 +115,9 @@ fn retained_document_rebuilds_collapsed_geometry_and_paint_from_one_mutation_bat
         .frame(220, 100)
         .expect("border-width mutation frame");
     let wider_red = border_rectangles(&wider, ColorF::new(1.0, 0.0, 0.0, 1.0));
+    assert!(!wider_red.is_empty());
     assert_ne!(wider_red, red, "winning-width mutation rebuilds geometry");
     assert_eq!(wider.generation_id(), document.generation());
-    assert!(collapsed_metrics(&document) > 0);
 
     document.mutate_dom(|dom| {
         let right = by_id(dom, "right");
@@ -218,11 +233,11 @@ fn a_winning_border_without_width_paints_nothing() {
     );
     let mut document = LiveryDocument::new(
         dom,
-        StyleSet::cambium(&[
-            "body { margin: 0; } table { border-collapse: collapse; } \
+        StyleSet::cambium(
+            &["body { margin: 0; } table { border-collapse: collapse; } \
              td { width: 40px; height: 30px; padding: 0; } \
-             #middle { border-left: 0px solid red; border-right: 8px solid red; }",
-        ]),
+             #middle { border-left: 0px solid red; border-right: 8px solid red; }"],
+        ),
         Device::screen(220.0, 100.0),
     );
     let frame = document.frame(220, 100).expect("frame");

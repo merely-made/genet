@@ -16,7 +16,13 @@ where
     Id: Copy + Eq + Hash,
 {
     let boxes = fragments.boxes();
-    let Some(css_box) = fragments.outer_box(node) else {
+    let Some(css_box) = fragments.outer_box(node).or_else(|| {
+        boxes
+            .boxes_for_node(node)
+            .iter()
+            .map(|id| &boxes[*id])
+            .find(|part| matches!(part.origin, buckram::BoxOrigin::Text(_)))
+    }) else {
         return Carrier::Page;
     };
     let holder = match (css_box.positioning, css_box.containing_block) {

@@ -127,8 +127,15 @@ impl AlgorithmRun<'_> {
             style.size_containment.height
         };
         if contained {
-            return ContentSizes::NOTHING;
+            let size = style
+                .contained_intrinsic_size
+                .along(style.flow.is_horizontal());
+            return ContentSizes::of(size, size);
         }
+        if let Some(sizes) = self.table_intrinsics(id) {
+            return ContentSizes::of(sizes.min_content, sizes.max_content);
+        }
+        let node = &self.tree.nodes[id.index()];
         match node.kind {
             AlgorithmKind::Hidden => ContentSizes::NOTHING,
             AlgorithmKind::Leaf if node.has_context => self.leaf_content_sizes(id, block),
@@ -340,6 +347,11 @@ impl AlgorithmRun<'_> {
     ) -> IntrinsicSizes {
         let node = &self.tree.nodes[id.index()];
         if node.block_style.flow.is_horizontal() == flow.is_horizontal() {
+            if node.table_grid.is_some() || node.table_input.is_some() {
+                return self
+                    .table_intrinsics(id)
+                    .expect("registered table formatting context");
+            }
             if let Some(sizes) = node.table_wrapper_intrinsic_sizes {
                 return sizes;
             }

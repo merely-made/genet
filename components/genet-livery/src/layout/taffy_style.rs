@@ -8,13 +8,12 @@ pub(in crate::layout) fn to_taffy_style(
 ) -> Style {
     let display = match computed.display {
         CssDisplay::None => Display::None,
-        CssDisplay::Flex => Display::Flex,
-        CssDisplay::Grid | CssDisplay::InlineGrid => Display::FlowRoot,
-        CssDisplay::Table | CssDisplay::InlineTable | CssDisplay::TableRow => Display::Block,
+        CssDisplay::FLEX | CssDisplay::INLINE_FLEX => Display::Flex,
+        CssDisplay::GRID | CssDisplay::INLINE_GRID => Display::FlowRoot,
         _ => Display::Block,
     };
     let flex = FlexAxes::of(computed, flow);
-    let is_flex = computed.display == CssDisplay::Flex;
+    let is_flex = computed.display.is_flex();
     let direction = if is_flex {
         flex.horizontal_direction()
     } else {
@@ -107,7 +106,7 @@ pub(in crate::layout) fn physical_flex_gap(
 ) -> Size<LengthPercentage> {
     let row_gap = gap(computed.row_gap, font_size);
     let column_gap = gap(computed.column_gap, font_size);
-    if computed.display == CssDisplay::Flex && !flow.is_horizontal() {
+    if computed.display.is_flex() && !flow.is_horizontal() {
         Size {
             width: row_gap,
             height: column_gap,
@@ -328,7 +327,7 @@ pub(in crate::layout) fn resolved_child_containing_size(
     em: f32,
     containing_size: (Option<f32>, Option<f32>),
 ) -> (Option<f32>, Option<f32>) {
-    let fits_available_width = !matches!(computed.display, CssDisplay::None | CssDisplay::Inline);
+    let fits_available_width = !matches!(computed.display, CssDisplay::None | CssDisplay::INLINE);
     (
         resolved_explicit_size(computed.width, em, containing_size.0).or(if fits_available_width {
             containing_size.0

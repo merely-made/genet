@@ -19,8 +19,9 @@ impl TransformContextFacts {
             || style.float != Float::None;
         let transformable = match style.display {
             Display::None | Display::Contents => false,
-            Display::Inline => replaced || blockified,
-            Display::TableColumn | Display::TableColumnGroup => replaced,
+            Display::INLINE => replaced || blockified,
+            Display::Part(livery::values::TablePart::Column)
+            | Display::Part(livery::values::TablePart::ColumnGroup) => replaced,
             _ => true,
         };
         Self {

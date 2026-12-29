@@ -852,7 +852,6 @@ css: body { margin: 0; font: 10px/10px a } .x { background: lime } .w { width: 2
 .text 5 5 20 10
 <div class="p r w h"><div class="x g" style="min-height: stretch; margin: 5px"><div class=y>aa</div></div></div>
 == an inline flex box, both ways
-.differs display: inline-flex is missing
 .box p 0 0 200 100
 .box x 5 15 190 90
 .box y 5 15 20 90

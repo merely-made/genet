@@ -35,6 +35,10 @@ pub struct ItemOutput {
 }
 
 pub trait ItemMeasure {
+    fn inline_depends_on_block(&self, _item: usize) -> bool {
+        true
+    }
+
     fn measure(&mut self, item: usize, axis: LogicalAxis, query: SizeQuery) -> f32;
 
     fn layout(&mut self, item: usize, query: SizeQuery) -> ItemOutput;

@@ -65,8 +65,7 @@ pub(in crate::layout) struct BuildState<'a, D: LayoutDom> {
     pub(in crate::layout) boxes: &'a GeneratedBoxTree<D::NodeId>,
     pub(in crate::layout) tree: AlgorithmTree<TextMeasure, Option<BoxId>>,
     pub(in crate::layout) image_sources: &'a dyn crate::ImageSourceLookup,
-    pub(in crate::layout) table_shadow: TableShadowLedger,
-    pub(in crate::layout) pending_tables: Vec<PendingTable<D::NodeId>>,
+    pub(in crate::layout) pending_tables: Vec<PendingTable>,
 }
 
 impl<'a, D> BuildState<'a, D>
@@ -88,7 +87,6 @@ where
             boxes,
             tree,
             image_sources,
-            table_shadow: TableShadowLedger::default(),
             pending_tables: Vec::new(),
         }
     }
@@ -107,35 +105,6 @@ where
             ancestor = self.boxes[box_id].parent();
         }
         false
-    }
-
-    pub(in crate::layout) fn measure_cell_intrinsics(
-        &mut self,
-        cell_node: AlgorithmNodeId,
-    ) -> IntrinsicSizes {
-        let flow = self.tree.block_style(cell_node).containing_flow;
-        self.tree
-            .content_inline_sizes(cell_node, flow, |known, available, _, context, _| {
-                measure_text_algorithm_node(known, available, context)
-            })
-    }
-
-    pub(in crate::layout) fn measure_caption_min(
-        &mut self,
-        captions: &[(AlgorithmNodeId, f32)],
-    ) -> Option<f32> {
-        captions
-            .iter()
-            .map(|(caption, margins)| {
-                let sizes =
-                    self.tree
-                        .inline_contribution(*caption, |known, available, _, context, _| {
-                            measure_text_algorithm_node(known, available, context)
-                        });
-                sizes.min_content + margins
-            })
-            .reduce(f32::max)
-            .filter(|minimum| minimum.is_finite() && *minimum >= 0.0)
     }
 
     pub(in crate::layout) fn build_anonymous_table_grid(
@@ -187,107 +156,29 @@ where
         );
         self.pending_tables.push(PendingTable {
             table: box_id,
-            node: None,
+            flow: self.boxes[box_id].flow,
             table_style,
             table_node: node,
             wrapper: None,
             captions: Vec::new(),
-            grid: table,
+            grid: table.into(),
             collapsed_borders: None,
             collapsed_border_metrics: None,
             cell_nodes,
             font_size,
-            containing_width: containing_size.0,
-            containing_height: containing_size.1,
             styles: Default::default(),
-            columns: None,
-            block: None,
         });
         Ok(Some(node))
     }
 
-    pub(in crate::layout) fn apply_buckram_table_layout(&mut self) {
-        if !crate::TABLE_LAYOUT {
-            return;
+    pub(in crate::layout) fn prepare_tables(&mut self) {
+        for table in &mut self.pending_tables {
+            prepare_table(&mut self.tree, self.boxes, self.styles, table);
         }
-        let mut pendings = std::mem::take(&mut self.pending_tables);
-        for pending in &mut pendings {
-            let mut ledger = TableShadowLedger::default();
-            let (boxes, styles) = (self.boxes, self.styles);
-            prepare_table(&mut self.tree, boxes, styles, pending, &mut ledger);
-            let contents = pending
-                .cell_nodes
-                .iter()
-                .map(|node| {
-                    node.map_or(IntrinsicSizes::ZERO, |node| {
-                        self.measure_cell_intrinsics(node)
-                    })
-                })
-                .collect::<Vec<_>>();
-            let caption_min = self.measure_caption_min(&pending.captions).unwrap_or(0.0);
-            size_columns(&mut self.tree, pending, &contents, caption_min, &mut ledger);
-            self.format_rows(pending, &mut ledger);
-            self.table_shadow.record_table(pending.table, ledger);
-        }
-        self.pending_tables = pendings;
-    }
-
-    fn format_rows(
-        &mut self,
-        pending: &mut PendingTable<D::NodeId>,
-        ledger: &mut TableShadowLedger,
-    ) {
-        lay_out_rows(
-            &mut self.tree,
-            self.boxes,
-            self.styles,
-            pending,
-            ledger,
-            |tree, node, request, edge| {
-                format_table_cell(
-                    tree,
-                    node,
-                    request,
-                    edge,
-                    |known, available, _, context, _| {
-                        measure_text_algorithm_node(known, available, context)
-                    },
-                    |_, _| Baselines::default(),
-                )
-            },
-        );
-    }
-
-    pub(in crate::layout) fn format_rows_around(&mut self, nodes: &[AlgorithmNodeId]) {
-        let tables = tables_around(&self.tree, nodes);
-        let mut pendings = std::mem::take(&mut self.pending_tables);
-        for pending in &mut pendings {
-            if tables.contains(&pending.table_node) {
-                let mut ledger = self.table_shadow.take_table(pending.table);
-                self.format_rows(pending, &mut ledger);
-                self.table_shadow.record_table(pending.table, ledger);
-            }
-        }
-        self.pending_tables = pendings;
     }
 
     pub(in crate::layout) fn table_paint_plane(&self) -> TablePaintPlane {
-        table_paint_plane(&self.pending_tables)
-    }
-
-    pub(in crate::layout) fn verify_table_layout(
-        &mut self,
-        live_rect_of: impl Fn(BoxId) -> Option<Fragment>,
-    ) {
-        if !crate::TABLE_LAYOUT {
-            return;
-        }
-        let pendings = std::mem::take(&mut self.pending_tables);
-        for pending in pendings {
-            let mut ledger = self.table_shadow.take_table(pending.table);
-            verify_one_table(&pending, &live_rect_of, &mut ledger);
-            self.table_shadow.record_table(pending.table, ledger);
-        }
+        table_paint_plane(&self.tree, &self.pending_tables)
     }
 
     pub(in crate::layout) fn build_box(
@@ -353,12 +244,8 @@ where
                 {
                     child_containing_size.1 = child_containing_size.1.or(containing_size.1);
                 }
-                let table = (crate::TABLE_LAYOUT
-                    && matches!(
-                        computed.display,
-                        CssDisplay::Table | CssDisplay::InlineTable
-                    ))
-                .then(|| build_table_grid(self.boxes, self.dom, box_id));
+                let table = (crate::TABLE_LAYOUT && computed.display.is_table())
+                    .then(|| build_table_grid(self.boxes, self.dom, box_id));
                 let mut table_cell_nodes = Vec::new();
                 let children = if is_text_area(self.dom, node) {
                     Vec::new()
@@ -428,7 +315,6 @@ where
                 taffy_style.item_is_replaced =
                     taffy_style.item_is_compressible_replaced && control_size.is_none();
                 let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
-                let dom_node = node;
                 let node =
                     if let Some((width, height)) = replaced_size.filter(|_| children.is_empty()) {
                         self.tree.new_leaf_with_context_and_block_style(
@@ -467,21 +353,17 @@ where
                 if let Some(grid) = table {
                     self.pending_tables.push(PendingTable {
                         table: box_id,
-                        node: Some(dom_node),
+                        flow: self.boxes[box_id].flow,
                         table_style: table_style.unwrap_or_default(),
                         table_node: node,
                         wrapper: None,
                         captions: Vec::new(),
-                        grid,
+                        grid: grid.into(),
                         collapsed_borders: None,
                         collapsed_border_metrics: None,
                         cell_nodes: std::mem::take(&mut table_cell_nodes),
                         font_size,
-                        containing_width: containing_size.0,
-                        containing_height: containing_size.1,
                         styles: Default::default(),
-                        columns: None,
-                        block: None,
                     });
                 }
                 Ok(Some(node))
@@ -592,49 +474,20 @@ where
                                     | PositioningScheme::Sticky
                             )
                         {
-                            let caption = self
-                                .boxes
-                                .origin_node(child)
-                                .and_then(|node| self.styles.get(node))
-                                .cloned()
-                                .unwrap_or_default();
-                            let em = font_size_px(&caption.font_size, font_size);
-                            caption_nodes.push((
-                                child_node,
-                                caption_horizontal_margins(&caption, em, containing_size.0),
-                            ));
+                            caption_nodes.push(child_node);
                         }
                         children.push(child_node);
                     }
-                    let mut taffy_style =
-                        to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
-                    let logical_wrapper =
-                        wrapper_uses_logical_block_axis(&mut taffy_style, self.boxes[box_id].flow);
-                    let wrapper_grid_width = wrapper_width_from_grid(&to_taffy_style(
-                        &grid_style(&table, containing_size),
-                        self.boxes[box_id].flow,
-                        font_size,
-                    ));
-                    if let Some(width) = wrapper_grid_width {
-                        taffy_style.size.width = width;
-                    }
+                    let taffy_style = to_taffy_style(&computed, self.boxes[box_id].flow, font_size);
                     let block_style =
                         to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
-                    let kind = if logical_wrapper {
-                        AlgorithmKind::Flex
-                    } else {
-                        algorithm_kind(&self.boxes[box_id], children.is_empty())
-                    };
                     let node = self.tree.new_with_children_and_block_style(
-                        kind,
+                        AlgorithmKind::Block,
                         block_style,
                         taffy_style,
                         &children,
                         Some(box_id),
                     );
-                    if let Some(width) = wrapper_grid_width.and_then(definite_px) {
-                        self.tree.set_table_wrapper_inline_size(node, width);
-                    }
                     enable_flex_grid_static_position_provider(
                         &mut self.tree,
                         self.styles,

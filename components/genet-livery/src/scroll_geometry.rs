@@ -175,7 +175,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let style = styles.get(node)?;
-    if style.display != Display::Inline || crate::box_tree::is_replaced_element(dom, node) {
+    if !style.display.is_inline_flow() || crate::box_tree::is_replaced_element(dom, node) {
         return None;
     }
     let boxes: Vec<[f32; 4]> = fragments
@@ -201,11 +201,11 @@ where
     if style.display == Display::None {
         return None;
     }
-    if style.display == Display::Inline && !crate::box_tree::is_replaced_element(dom, node) {
+    if style.display.is_inline_flow() && !crate::box_tree::is_replaced_element(dom, node) {
         return Some(ScrollMetrics::default());
     }
     let mut edges = fragment_edges(style, fragment);
-    if matches!(style.display, Display::Table | Display::InlineTable) {
+    if style.display.is_table() {
         edges.border = [0.0; 4];
     }
     let client = (

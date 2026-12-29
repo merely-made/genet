@@ -64,7 +64,7 @@ pub(crate) fn anonymous_table_style(
     initial: impl FnOnce() -> ComputedValues,
 ) -> ComputedValues {
     let mut style = inherited.map_or_else(initial, ComputedValues::for_child);
-    style.display = CssDisplay::Table;
+    style.display = CssDisplay::TABLE;
     style
 }
 
@@ -74,8 +74,8 @@ pub(crate) fn wrapper_style(table: &ComputedValues) -> ComputedValues {
         style.copy_property_from(*property, table);
     }
     style.display = match table.display {
-        CssDisplay::InlineTable => CssDisplay::InlineBlock,
-        _ => CssDisplay::Block,
+        CssDisplay::INLINE_TABLE => CssDisplay::INLINE_BLOCK,
+        _ => CssDisplay::BLOCK,
     };
     style
 }
@@ -115,7 +115,7 @@ mod tests {
 
     fn table() -> ComputedValues {
         ComputedValues {
-            display: CssDisplay::Table,
+            display: CssDisplay::TABLE,
             position: CssPosition::Absolute,
             float: CssFloat::Left,
             margin_top: Margin::Value(px(7.0)),
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(wrapper.float, CssFloat::Left);
         assert_eq!(wrapper.margin_top, Margin::Value(px(7.0)));
         assert_eq!(wrapper.left, Inset::Value(px(3.0)));
-        assert_eq!(wrapper.display, CssDisplay::Block);
+        assert_eq!(wrapper.display, CssDisplay::BLOCK);
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(grid.float, unset.float);
         assert_eq!(grid.margin_top, unset.margin_top);
         assert_eq!(grid.left, unset.left);
-        assert_eq!(grid.display, CssDisplay::Table);
+        assert_eq!(grid.display, CssDisplay::TABLE);
     }
 
     #[test]
@@ -209,13 +209,13 @@ mod tests {
     #[test]
     fn an_inline_table_wrapper_is_an_inline_block() {
         let source = ComputedValues {
-            display: CssDisplay::InlineTable,
+            display: CssDisplay::INLINE_TABLE,
             ..ComputedValues::default()
         };
-        assert_eq!(wrapper_style(&source).display, CssDisplay::InlineBlock);
+        assert_eq!(wrapper_style(&source).display, CssDisplay::INLINE_BLOCK);
         assert_eq!(
             grid_style(&source, (None, None)).display,
-            CssDisplay::InlineTable
+            CssDisplay::INLINE_TABLE
         );
     }
 }

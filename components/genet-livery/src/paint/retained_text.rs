@@ -199,7 +199,8 @@ impl RetainedTextPaint {
             && list.host_leaf_slots.is_empty()
             && list.transform_gaps.is_empty()
             && !list.commands.iter().any(|command| {
-                is_backdrop_blur(command) || matches!(command, PaintCmd::PushTransform(spec)
+                is_backdrop_blur(command)
+                    || matches!(command, PaintCmd::PushTransform(spec)
                     if spec.transform.m14 != 0.0 || spec.transform.m24 != 0.0
                         || spec.transform.m34 != 0.0 || spec.transform.m44 != 1.0)
             });
@@ -277,7 +278,7 @@ impl Seed {
         }
         let span = self.spans.get_mut(&proof.owner)?;
         let style = styles.get(owner)?;
-        if style.display != Display::Block
+        if style.display != Display::BLOCK
             || style
                 .background_clip
                 .items()

@@ -66,6 +66,7 @@ impl AnswerLog {
 pub struct NodeReplay {
     kind: AlgorithmKind,
     log: AnswerLog,
+    answers_before_positioning: Option<Box<AnswerLog>>,
     block_margins: Option<BlockMarginState>,
     baselines: Baselines,
     line_baselines: Baselines,
@@ -73,6 +74,7 @@ pub struct NodeReplay {
     pulls_up: bool,
     layout: Layout,
     parent: Option<AlgorithmKind>,
+    table_wrapper: Option<(f32, Option<IntrinsicSizes>)>,
 }
 
 /// Where a node sat on the page, and how close its subtree's edges came to
@@ -164,6 +166,12 @@ pub(super) struct StandIn {
     laid_out_as: Option<usize>,
 }
 
+impl StandIn {
+    pub(super) fn reset_layout(&mut self) {
+        self.laid_out_as = None;
+    }
+}
+
 impl AlgorithmCore {
     pub fn record_answers(&mut self) {
         self.recording = true;
@@ -176,6 +184,10 @@ impl AlgorithmCore {
         replay: Arc<NodeReplay>,
         rounding: NodeRounding,
     ) {
+        if let Some((size, intrinsic)) = replay.table_wrapper {
+            self.set_table_wrapper_inline_size(id, size);
+            self.nodes[id.index()].table_wrapper_intrinsic_sizes = intrinsic;
+        }
         let node = &mut self.nodes[id.index()];
         debug_assert!(node.children.is_empty() && !node.has_context);
         node.kind = replay.kind;
@@ -193,12 +205,24 @@ impl AlgorithmCore {
         self.nodes[id.index()].stand_in.is_some()
     }
 
+    pub fn needs_positioning_replay(&self) -> bool {
+        !self.positions_resolved
+            && self.nodes.iter().any(|node| {
+                node.stand_in
+                    .as_ref()
+                    .is_some_and(|stand_in| stand_in.replay.answers_before_positioning.is_some())
+            })
+    }
+
     /// The stand-ins that were asked something their subtree never answered.
-    pub fn unanswered_stand_ins(&self) -> Vec<AlgorithmNodeId> {
+    pub fn unanswered_stand_ins(&self, final_pass: bool) -> Vec<AlgorithmNodeId> {
         self.node_ids()
             .filter(|id| {
                 self.nodes[id.index()].stand_in.as_ref().is_some_and(|s| {
-                    self.unanswered.contains(id) || s.laid_out_as != s.replay.log.last_layout
+                    self.unanswered.contains(id)
+                        || (final_pass
+                            && s.laid_out_as
+                                != s.replay.answers(self.positions_resolved).last_layout)
                 })
             })
             .collect()
@@ -324,17 +348,26 @@ impl AlgorithmCore {
                 && node.kind != AlgorithmKind::Table
                 && node.kind != AlgorithmKind::Hidden
                 && !node.log.unusable
+                && node
+                    .answers_before_positioning
+                    .as_ref()
+                    .is_none_or(|log| !log.unusable)
                 && node.log.last_layout.is_some();
             replays.push(usable.then(|| {
                 Arc::new(NodeReplay {
                     kind: node.kind,
                     log: node.log.clone(),
+                    answers_before_positioning: node.answers_before_positioning.clone(),
                     block_margins: node.block_margins,
                     baselines: node.baselines,
                     line_baselines,
                     basis_use: node.basis_use,
                     pulls_up: node.pulls_up,
                     layout: node.unrounded_layout,
+                    table_wrapper: self.table_replay_width(node).or_else(|| {
+                        node.table_wrapper_inline_size
+                            .map(|size| (size, node.table_wrapper_intrinsic_sizes))
+                    }),
                     parent: node.parent.map(|parent| self.nodes[parent.index()].kind),
                 })
             }));
@@ -351,10 +384,21 @@ impl AlgorithmCore {
 }
 
 impl NodeReplay {
+    fn answers(&self, positions_resolved: bool) -> &AnswerLog {
+        if positions_resolved {
+            &self.log
+        } else {
+            self.answers_before_positioning
+                .as_deref()
+                .unwrap_or(&self.log)
+        }
+    }
+
     /// Whether whatever surrounds the node would be laid out the same around both.
     pub fn answers_like(&self, other: &Self) -> bool {
         self.kind == other.kind
             && self.log == other.log
+            && self.answers_before_positioning == other.answers_before_positioning
             && self.block_margins == other.block_margins
             && self.baselines == other.baselines
             && self.line_baselines == other.line_baselines
@@ -454,7 +498,7 @@ impl AlgorithmRun<'_> {
             .stand_in
             .as_mut()
             .expect("only a stand-in replays");
-        let log = &stand_in.replay.log;
+        let log = stand_in.replay.answers(self.tree.positions_resolved);
         if !unknown && let Some(index) = log.find(input) {
             if input.run_mode == RunMode::PerformLayout {
                 stand_in.laid_out_as = Some(index);
@@ -485,7 +529,11 @@ impl AlgorithmRun<'_> {
         node: AlgorithmNodeId,
         basis: ContentBasis,
     ) -> Option<ContentSizes> {
-        let known = self.tree.stand_in_replay(node)?.log.content_sizes(basis);
+        let known = self
+            .tree
+            .stand_in_replay(node)?
+            .answers(self.tree.positions_resolved)
+            .content_sizes(basis);
         Some(known.unwrap_or_else(|| {
             self.tree.unanswered.insert(node);
             ContentSizes::NOTHING

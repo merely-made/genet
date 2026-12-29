@@ -102,15 +102,41 @@ impl AlgorithmCore {
     }
 
     pub fn clear_layout_around(&mut self, changed: &[AlgorithmNodeId]) {
-        for &id in changed {
-            let mut next = Some(id);
-            while let Some(id) = next {
+        if changed.is_empty() && !self.needs_positioning_replay() {
+            return;
+        }
+        if !self.positions_resolved && self.recording {
+            let mut affected = std::collections::HashSet::new();
+            let mut pending = changed.to_vec();
+            while let Some(id) = pending.pop() {
+                if affected.insert(id) {
+                    pending.extend_from_slice(&self.nodes[id.index()].children);
+                }
+            }
+            for &id in changed {
+                let mut parent = self.nodes[id.index()].parent;
+                while let Some(id) = parent {
+                    if !affected.insert(id) {
+                        break;
+                    }
+                    parent = self.nodes[id.index()].parent;
+                }
+            }
+            for id in affected {
                 let node = &mut self.nodes[id.index()];
-                node.cache.clear();
-                node.content_sizes.clear();
-                node.contributions.clear();
-                node.log.clear();
-                next = node.parent;
+                node.answers_before_positioning = Some(Box::new(std::mem::take(&mut node.log)));
+            }
+        }
+        self.positions_resolved = true;
+        for node in &mut self.nodes {
+            node.cache.clear();
+            node.content_sizes.clear();
+            node.contributions.clear();
+            node.log.clear();
+            node.table_sizing = None;
+            node.table_contribution = None;
+            if let Some(stand_in) = &mut node.stand_in {
+                stand_in.reset_layout();
             }
         }
     }

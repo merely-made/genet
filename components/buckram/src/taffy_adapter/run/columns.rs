@@ -48,7 +48,7 @@ impl AlgorithmRun<'_> {
                 return false;
             }
             if child.kind == AlgorithmKind::Table
-                && child.table_rows.is_some()
+                && (child.table_input.is_some() || child.table_rows.is_some())
                 && flow.is_horizontal()
             {
                 continue;
@@ -66,7 +66,8 @@ impl AlgorithmRun<'_> {
     fn stays_whole(&self, id: AlgorithmNodeId) -> bool {
         let node = &self.tree.nodes[id.index()];
         let style = node.block_style;
-        node.table_wrapper_inline_size.is_none()
+        node.table_grid.is_none()
+            && node.table_wrapper_inline_size.is_none()
             && (style.monolithic
                 || (style.establishes_bfc
                     && (style.float != FloatSide::None || self.holds_floats(id))))

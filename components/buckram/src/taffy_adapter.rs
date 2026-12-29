@@ -24,11 +24,11 @@ mod clearance_tests;
 mod content;
 #[cfg(test)]
 mod content_basis_tests;
+#[cfg(test)]
+mod grid_block_tests;
 mod grid_geometry;
 mod grid_items;
 mod grid_run;
-#[cfg(test)]
-mod grid_block_tests;
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
@@ -41,20 +41,21 @@ mod promotion;
 #[cfg(test)]
 mod ratio_tests;
 mod replay;
-mod table_rows;
 mod retained_geometry;
 mod run;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]
 mod stretch_tests;
+mod table_rows;
 #[cfg(test)]
 mod tests;
 
-pub use content::{InlineContent, LineBox};
 use content::{Contents, LeafContent, LineHooks};
+pub use content::{InlineContent, LineBox};
 pub use replay::{NodeReplay, NodeRounding};
 use run::*;
+pub use run::{TableLayoutInput, TableRelativeOffset};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlgorithmKind {
@@ -148,6 +149,11 @@ struct AlgorithmNode {
     table_wrapper_inline_size: Option<f32>,
     table_wrapper_intrinsic_sizes: Option<IntrinsicSizes>,
     table_rows: Option<Box<crate::multicol::TableRows>>,
+    table_grid: Option<AlgorithmNodeId>,
+    positioned_table_containing: Option<PhysicalSize>,
+    table_input: Option<std::sync::Arc<TableLayoutInput>>,
+    table_sizing: Option<Box<run::TableSizing>>,
+    table_contribution: Option<IntrinsicSizes>,
     style: Style,
     has_context: bool,
     vertical_leaf_intrinsics: bool,
@@ -173,6 +179,7 @@ struct AlgorithmNode {
     column_layout: Option<Box<crate::BlockColumnLayout>>,
     column_lines: crate::ColumnLineMeasure,
     log: replay::AnswerLog,
+    answers_before_positioning: Option<Box<replay::AnswerLog>>,
     stand_in: Option<Box<replay::StandIn>>,
 }
 
@@ -208,6 +215,7 @@ pub struct AlgorithmCore {
     calc_resolver: Option<fn(CalcHandle, f32) -> f32>,
     initial_containing_block: Option<PhysicalSize>,
     recording: bool,
+    positions_resolved: bool,
     has_line_boxes: bool,
     unanswered: std::collections::HashSet<AlgorithmNodeId>,
 }
@@ -226,6 +234,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                 calc_resolver: None,
                 initial_containing_block: None,
                 recording: false,
+                positions_resolved: false,
                 has_line_boxes: false,
                 unanswered: std::collections::HashSet::new(),
             },
@@ -325,6 +334,11 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             table_wrapper_inline_size: None,
             table_wrapper_intrinsic_sizes: None,
             table_rows: None,
+            table_grid: None,
+            positioned_table_containing: None,
+            table_input: None,
+            table_sizing: None,
+            table_contribution: None,
             style,
             has_context: context.is_some(),
             vertical_leaf_intrinsics: false,
@@ -350,6 +364,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             column_layout: None,
             column_lines: crate::ColumnLineMeasure::default(),
             log: replay::AnswerLog::default(),
+            answers_before_positioning: None,
             stand_in: None,
         });
         self.contexts.push(context);
@@ -571,11 +586,15 @@ impl AlgorithmCore {
     }
 
     pub fn clear_layout_cache(&mut self) {
+        self.positions_resolved = false;
         for node in &mut self.nodes {
             node.cache.clear();
             node.content_sizes.clear();
             node.contributions.clear();
             node.log.clear();
+            node.answers_before_positioning = None;
+            node.table_sizing = None;
+            node.table_contribution = None;
         }
     }
 
@@ -644,8 +663,12 @@ impl AlgorithmCore {
         for id in &order {
             let node = &mut self.nodes[id.index()];
             if node.kind != AlgorithmKind::Table {
-                node.baselines =
-                    Baselines::synthesized_from_block_end(node.final_layout.size.height);
+                let size = node.final_layout.size;
+                let logical = node.block_style.flow.logical_size(PhysicalSize {
+                    width: size.width,
+                    height: size.height,
+                });
+                node.baselines = Baselines::synthesized_from_block_end(logical.block);
             }
         }
         self.select_baselines(order);
@@ -656,10 +679,7 @@ impl AlgorithmCore {
         for child in self.nodes.iter().flat_map(|node| &node.children) {
             is_child[child.index()] = true;
         }
-        let roots = self
-            .node_ids()
-            .filter(|id| !is_child[id.index()])
-            .collect();
+        let roots = self.node_ids().filter(|id| !is_child[id.index()]).collect();
         self.select_baselines(self.nodes_below(roots));
     }
 
@@ -694,31 +714,16 @@ impl AlgorithmCore {
             self.nodes[index].baselines = replay.baselines();
             return;
         }
-        let children = self.nodes[index].children.clone();
-        let first = children.iter().copied().find_map(|child| {
-            let child_node = &self.nodes[child.index()];
-            (child_node.block_style.float == FloatSide::None
-                && !child_node.block_style.is_out_of_flow())
-            .then(|| {
-                child_node
-                    .baselines
-                    .first
-                    .map(|baseline| child_node.final_layout.location.y + baseline)
-            })
-            .flatten()
+        let parent = &self.nodes[index];
+        let children = parent.children.iter().filter_map(|child| {
+            let child = &self.nodes[child.index()];
+            if child.block_style.float != FloatSide::None || child.block_style.is_out_of_flow() {
+                return None;
+            }
+            Some(run::baseline_placement(parent, child, true)?.apply(child.baselines))
         });
-        let last = children.iter().rev().copied().find_map(|child| {
-            let child_node = &self.nodes[child.index()];
-            (child_node.block_style.float == FloatSide::None
-                && !child_node.block_style.is_out_of_flow())
-            .then(|| {
-                child_node
-                    .baselines
-                    .last
-                    .map(|baseline| child_node.final_layout.location.y + baseline)
-            })
-            .flatten()
-        });
+        let first = children.clone().find_map(|values| values.first);
+        let last = children.rev().find_map(|values| values.last);
         if first.is_some() || last.is_some() {
             self.nodes[index].baselines = Baselines::new(first, last)
                 .expect("child baseline outputs remain finite logical offsets");

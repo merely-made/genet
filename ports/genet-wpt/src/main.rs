@@ -3,7 +3,6 @@ use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use genet_livery::table_shadow::TableShadowLedger;
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{DecodedHtmlDocument, decode_html_document};
 use genet_static_dom::StaticDocument;
@@ -516,13 +515,6 @@ fn real_main() {
 
     if args.expectation_policy != ExpectationPolicy::Exact && args.write_expectations.is_none() {
         eprintln!("--expectation-policy is used only with --write-expectations");
-        std::process::exit(2);
-    }
-
-    if args.write_table_ledger.is_some()
-        && !(args.command == "reftest" && args.renderer == ReftestRenderer::Livery)
-    {
-        eprintln!("--write-table-ledger requires `reftest --renderer livery`");
         std::process::exit(2);
     }
 
@@ -1044,9 +1036,7 @@ fn dump(tests: &[TestCase], args: &Args) {
         }
         let test_dir = test.path.parent().unwrap_or(tests_root);
         let render = |html: &str, dir: &Path, xml: bool| {
-            renderer
-                .render_html(html, dir, tests_root, viewport, xml)
-                .map(|rendered| rendered.image)
+            renderer.render_html(html, dir, tests_root, viewport, xml)
         };
         let t = match render(&test_html, test_dir, is_xml_path(&test.path)) {
             Ok(image) => image,

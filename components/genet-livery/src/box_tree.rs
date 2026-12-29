@@ -9,8 +9,9 @@ use layout_dom_api::{LayoutDom, NodeKind};
 use livery::{
     ComputedValues,
     values::{
-        Direction as ComputedDirection, Display as ComputedDisplay, Float as ComputedFloat,
-        Position as ComputedPosition, WhiteSpaceCollapse, WritingMode as ComputedWritingMode,
+        Contain, ContentVisibility, Direction as ComputedDirection, Display as ComputedDisplay,
+        Float as ComputedFloat, Position as ComputedPosition, TablePart, TextOrientation,
+        WhiteSpaceCollapse, WritingMode as ComputedWritingMode,
     },
 };
 
@@ -88,6 +89,7 @@ where
     {
         let parent_style = styles.get(parent)?;
         if parent_style.display == ComputedDisplay::Contents
+            || skips_contents(parent_style, is_replaced_element(dom, parent))
             || !shown_children(dom, parent, [node]).any(|_| true)
         {
             return None;
@@ -167,12 +169,14 @@ fn collect_on_this_stack<D>(
         },
         NodeKind::Element => {
             let computed = styles.get(node).unwrap_or(default_style);
+            let replaced = is_replaced_element(dom, node);
+            let skipped = skips_contents(computed, replaced);
             let mut children = Vec::new();
-            if !has_embedded_replacement(dom, node) {
+            if !skipped && !has_embedded_replacement(dom, node) {
                 let child_formatting_parent = (computed.display != ComputedDisplay::Contents)
                     .then_some(computed)
                     .or(formatting_parent);
-                if !is_replaced_element(dom, node) {
+                if !replaced {
                     generated_text_input(
                         dom,
                         styles,
@@ -192,7 +196,7 @@ fn collect_on_this_stack<D>(
                         &mut children,
                     );
                 }
-                if !is_replaced_element(dom, node) {
+                if !replaced {
                     generated_text_input(
                         dom,
                         styles,
@@ -203,13 +207,23 @@ fn collect_on_this_stack<D>(
                 }
             }
             let in_top_layer = styles.in_top_layer(node);
+            let display = if matches!(
+                computed.position,
+                ComputedPosition::Absolute | ComputedPosition::Fixed
+            ) {
+                styles.original_display(node).unwrap_or(computed.display)
+            } else {
+                computed.display
+            };
+            let mut role = display_role(display, replaced);
+            role.list_item &= !skipped;
             output.push(
                 BoxTreeInput::new(
                     BoxOrigin::Element(node),
-                    display_role(computed.display, is_replaced_element(dom, node)),
+                    role,
                     flow_axes(computed),
                     positioning_scheme(computed.position),
-                    is_replaced_element(dom, node),
+                    replaced,
                     children,
                 )
                 .with_top_layer(in_top_layer)
@@ -217,15 +231,8 @@ fn collect_on_this_stack<D>(
                 .with_containing_block_establishment(
                     containing_block_establishment(
                         computed,
-                        is_replaced_element(dom, node),
-                        formatting_parent.is_some_and(|parent| {
-                            matches!(
-                                parent.display,
-                                ComputedDisplay::Flex
-                                    | ComputedDisplay::Grid
-                                    | ComputedDisplay::InlineGrid
-                            )
-                        }),
+                        replaced,
+                        formatting_parent.is_some_and(|parent| parent.display.holds_items()),
                     ),
                 ),
             );
@@ -330,99 +337,74 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let plain = |id| {
-        styles.get(id).is_none_or(|style| {
-            !matches!(
-                style.display,
-                ComputedDisplay::InlineBlock
-                    | ComputedDisplay::InlineGrid
-                    | ComputedDisplay::InlineTable
-            )
-        })
+        styles
+            .get(id)
+            .is_none_or(|style| !style.display.is_atomic_inline())
     };
     styles.get(owner).is_some_and(|style| {
         matches!(
             style.display,
-            ComputedDisplay::Inline
-                | ComputedDisplay::Block
-                | ComputedDisplay::FlowRoot
-                | ComputedDisplay::ListItem
+            ComputedDisplay::INLINE
+                | ComputedDisplay::BLOCK
+                | ComputedDisplay::FLOW_ROOT
+                | ComputedDisplay::Box {
+                    list_item: true,
+                    ..
+                }
         )
     }) && std::iter::successors(Some(owner), |id| dom.parent(*id)).all(plain)
 }
 
 fn display_role(display: ComputedDisplay, replaced: bool) -> DisplayRole {
-    let normal = |outside, inside| DisplayRole {
-        generation: BoxGeneration::Normal,
-        outside,
-        inside,
-        list_item: false,
-        internal_table: None,
-    };
-    let internal = |role| DisplayRole {
-        generation: BoxGeneration::Normal,
-        outside: None,
-        inside: None,
-        list_item: false,
-        internal_table: Some(role),
-    };
-    if !crate::TABLE_LAYOUT
-        && (matches!(
-            display,
-            ComputedDisplay::Table | ComputedDisplay::InlineTable
-        ) || is_internal_table_display(display))
-    {
+    use livery::values::{DisplayInside as Inner, DisplayOutside as Outer, TablePart};
+    if !crate::TABLE_LAYOUT && (display.is_table() || display.part().is_some()) {
         return DisplayRole::BLOCK_FLOW;
     }
     match display {
         ComputedDisplay::None => DisplayRole::NONE,
         ComputedDisplay::Contents => DisplayRole::CONTENTS,
-        ComputedDisplay::Inline => DisplayRole::INLINE_FLOW,
-        ComputedDisplay::Block => DisplayRole::BLOCK_FLOW,
-        ComputedDisplay::FlowRoot => {
-            normal(Some(DisplayOutside::Block), Some(DisplayInside::FlowRoot))
+        ComputedDisplay::Box {
+            outside,
+            inside,
+            list_item,
+        } => DisplayRole {
+            generation: BoxGeneration::Normal,
+            outside: Some(match outside {
+                Outer::Block => DisplayOutside::Block,
+                Outer::Inline => DisplayOutside::Inline,
+                Outer::RunIn => DisplayOutside::RunIn,
+            }),
+            inside: Some(match inside {
+                Inner::Flow => DisplayInside::Flow,
+                Inner::FlowRoot => DisplayInside::FlowRoot,
+                Inner::Flex => DisplayInside::Flex,
+                Inner::Grid => DisplayInside::Grid,
+                Inner::Table => DisplayInside::Table,
+            }),
+            list_item,
+            internal_table: None,
         },
-        ComputedDisplay::ListItem => DisplayRole {
-            list_item: true,
-            ..DisplayRole::BLOCK_FLOW
+        ComputedDisplay::Part(_) if replaced => DisplayRole {
+            inside: Some(DisplayInside::FlowRoot),
+            ..DisplayRole::INLINE_FLOW
         },
-        ComputedDisplay::InlineBlock => {
-            normal(Some(DisplayOutside::Inline), Some(DisplayInside::FlowRoot))
+        ComputedDisplay::Part(part) => DisplayRole {
+            generation: BoxGeneration::Normal,
+            outside: None,
+            inside: None,
+            list_item: false,
+            internal_table: Some(match part {
+                TablePart::RowGroup => InternalTableRole::RowGroup,
+                TablePart::HeaderGroup => InternalTableRole::HeaderGroup,
+                TablePart::FooterGroup => InternalTableRole::FooterGroup,
+                TablePart::Row => InternalTableRole::Row,
+                TablePart::Cell => InternalTableRole::Cell,
+                TablePart::ColumnGroup => InternalTableRole::ColumnGroup,
+                TablePart::Column => InternalTableRole::Column,
+                TablePart::Caption => InternalTableRole::Caption,
+            }),
         },
-        ComputedDisplay::Flex => normal(Some(DisplayOutside::Block), Some(DisplayInside::Flex)),
-        ComputedDisplay::InlineGrid => {
-            normal(Some(DisplayOutside::Inline), Some(DisplayInside::Grid))
-        },
-        ComputedDisplay::Grid => normal(Some(DisplayOutside::Block), Some(DisplayInside::Grid)),
-        ComputedDisplay::Table => normal(Some(DisplayOutside::Block), Some(DisplayInside::Table)),
-        ComputedDisplay::InlineTable => {
-            normal(Some(DisplayOutside::Inline), Some(DisplayInside::Table))
-        },
-        _ if replaced && is_internal_table_display(display) => {
-            normal(Some(DisplayOutside::Inline), Some(DisplayInside::FlowRoot))
-        },
-        ComputedDisplay::TableRowGroup => internal(InternalTableRole::RowGroup),
-        ComputedDisplay::TableHeaderGroup => internal(InternalTableRole::HeaderGroup),
-        ComputedDisplay::TableFooterGroup => internal(InternalTableRole::FooterGroup),
-        ComputedDisplay::TableRow => internal(InternalTableRole::Row),
-        ComputedDisplay::TableCell => internal(InternalTableRole::Cell),
-        ComputedDisplay::TableColumnGroup => internal(InternalTableRole::ColumnGroup),
-        ComputedDisplay::TableColumn => internal(InternalTableRole::Column),
-        ComputedDisplay::TableCaption => internal(InternalTableRole::Caption),
     }
-}
-
-pub(crate) fn is_internal_table_display(display: ComputedDisplay) -> bool {
-    matches!(
-        display,
-        ComputedDisplay::TableRowGroup
-            | ComputedDisplay::TableHeaderGroup
-            | ComputedDisplay::TableFooterGroup
-            | ComputedDisplay::TableRow
-            | ComputedDisplay::TableCell
-            | ComputedDisplay::TableColumnGroup
-            | ComputedDisplay::TableColumn
-            | ComputedDisplay::TableCaption
-    )
 }
 
 fn positioning_scheme(position: ComputedPosition) -> PositioningScheme {
@@ -441,15 +423,33 @@ fn containing_block_establishment(
     flex_grid_item: bool,
 ) -> ContainingBlockEstablishment {
     let context = TransformContextFacts::for_box(computed, replaced, flex_grid_item);
+    let containment = used_containment(computed, replaced);
     let fixed = context.establishes_positioned_containing_block()
-        || computed.contain.has_layout()
-        || computed.contain.has_paint();
+        || containment.has_layout()
+        || containment.has_paint();
     if fixed {
         ContainingBlockEstablishment::fixed_and_absolute()
     } else if computed.position != ComputedPosition::Static {
         ContainingBlockEstablishment::positioned()
     } else {
         ContainingBlockEstablishment::NONE
+    }
+}
+
+pub(crate) fn skips_contents(style: &ComputedValues, replaced: bool) -> bool {
+    style.content_visibility == ContentVisibility::Hidden
+        && match style.display {
+            ComputedDisplay::None | ComputedDisplay::Contents => false,
+            ComputedDisplay::Part(part) => replaced || part == TablePart::Cell,
+            display => replaced || !display.is_inline_flow(),
+        }
+}
+
+pub(crate) fn used_containment(style: &ComputedValues, replaced: bool) -> Contain {
+    if skips_contents(style, replaced) {
+        Contain::STRICT
+    } else {
+        style.contain
     }
 }
 
@@ -469,9 +469,14 @@ pub(crate) fn flow_axes(computed: &ComputedValues) -> FlowAxes {
         ComputedWritingMode::SidewaysRl => WritingMode::SidewaysRl,
         ComputedWritingMode::SidewaysLr => WritingMode::SidewaysLr,
     };
-    let direction = match computed.direction {
-        ComputedDirection::Ltr => Direction::Ltr,
-        ComputedDirection::Rtl => Direction::Rtl,
+    let upright = matches!(
+        writing_mode,
+        WritingMode::VerticalRl | WritingMode::VerticalLr
+    ) && computed.text_orientation == TextOrientation::Upright;
+    let direction = if computed.direction == ComputedDirection::Rtl && !upright {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
     };
     FlowAxes::new(writing_mode, direction)
 }
@@ -659,23 +664,26 @@ mod tests {
     #[test]
     fn table_display_vocabulary_and_html_ua_roles_reach_buckram() {
         assert_eq!(
-            display_role(ComputedDisplay::InlineTable, false).outside,
+            display_role(ComputedDisplay::INLINE_TABLE, false).outside,
             Some(DisplayOutside::Inline)
         );
         for (display, role) in [
             (
-                ComputedDisplay::TableHeaderGroup,
+                ComputedDisplay::Part(livery::values::TablePart::HeaderGroup),
                 InternalTableRole::HeaderGroup,
             ),
             (
-                ComputedDisplay::TableFooterGroup,
+                ComputedDisplay::Part(livery::values::TablePart::FooterGroup),
                 InternalTableRole::FooterGroup,
             ),
             (
-                ComputedDisplay::TableColumnGroup,
+                ComputedDisplay::Part(livery::values::TablePart::ColumnGroup),
                 InternalTableRole::ColumnGroup,
             ),
-            (ComputedDisplay::TableColumn, InternalTableRole::Column),
+            (
+                ComputedDisplay::Part(livery::values::TablePart::Column),
+                InternalTableRole::Column,
+            ),
         ] {
             assert_eq!(display_role(display, false).internal_table, Some(role));
             let demoted = display_role(display, true);

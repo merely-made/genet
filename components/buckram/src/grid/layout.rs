@@ -5,9 +5,7 @@ use crate::alignment::{ContentAlignment, ContentPosition, SelfAlignment, SelfPos
 use super::align::{PlacedItem, align_tracks, place_item};
 use super::explicit::{ExplicitSize, RepeatFit, explicit_size, initialize_tracks};
 use super::frame::{Constants, ContainerFrame, constants};
-use super::input::{
-    CalcSlot, GridContainerInput, GridItemInput, GridName,
-};
+use super::input::{CalcSlot, GridContainerInput, GridItemInput, GridName};
 use super::item::{GridItem, ItemBox};
 use super::lines::{LinePair, MAX_GRID_TRACKS, PerAxis, TrackCounts};
 use super::measure::ItemMeasure;
@@ -25,9 +23,7 @@ pub struct GridChild<'a> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GridRequest {
-    Size {
-        inline_only: bool,
-    },
+    Size { inline_only: bool },
     Layout,
 }
 
@@ -201,6 +197,12 @@ pub fn layout_grid(
     let baselines = items
         .iter()
         .any(GridItem::participates_in_baseline_alignment);
+    let intrinsic_inline_uses_rows = constants.outer.inline.is_none()
+        && items.iter().any(|item| {
+            (item.crosses_intrinsic.inline || item.crosses_flexible.inline)
+                && measure.inline_depends_on_block(item.index)
+        });
+    let just_inline = request == GridRequest::Size { inline_only: true };
 
     let alignment = per_axis(|axis| content(container.content_alignment.copied(axis)));
     let mut inner = constants.inner;
@@ -230,7 +232,7 @@ pub fn layout_grid(
     );
     let column_sum = track_sum(columns);
     inner.inline = inner.inline.or(Some(column_sum));
-    if request == (GridRequest::Size { inline_only: true }) {
+    if just_inline && !intrinsic_inline_uses_rows {
         return GridOutcome::Size(PerAxis::new(
             constants.border_box(LogicalAxis::Inline, column_sum),
             0.0,
@@ -252,7 +254,7 @@ pub fn layout_grid(
         constants.border_box(LogicalAxis::Inline, column_sum),
         constants.border_box(LogicalAxis::Block, row_sum),
     );
-    if matches!(request, GridRequest::Size { .. }) {
+    if matches!(request, GridRequest::Size { .. }) && !intrinsic_inline_uses_rows {
         return GridOutcome::Size(size);
     }
     let content_size = |size: PerAxis<f32>| {
@@ -276,6 +278,12 @@ pub fn layout_grid(
         if changed.copied(axis) && !has_percentage {
             *size.get_mut(axis) = constants.border_box(axis, track_sum(tracks.get(axis)));
         }
+    }
+    if matches!(request, GridRequest::Size { .. }) {
+        if just_inline {
+            size.block = 0.0;
+        }
+        return GridOutcome::Size(size);
     }
     let content = content_size(size);
 

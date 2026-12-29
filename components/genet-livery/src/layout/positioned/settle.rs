@@ -8,14 +8,48 @@ pub(in crate::layout) struct SettledBox {
     inline: Option<f32>,
     block: Option<f32>,
     percentages_of: Option<PhysicalSize>,
+    table_containing: Option<PhysicalSize>,
 }
 
-pub(in crate::layout) type SettledBoxes = HashMap<AlgorithmNodeId, SettledBox>;
+impl SettledBox {
+    pub(in crate::layout) fn keeps_basis(self, placement: &PositionedPlacement) -> bool {
+        let size = placement.containing_dimensions();
+        [self.percentages_of, self.table_containing]
+            .into_iter()
+            .flatten()
+            .all(|basis| basis == size)
+    }
+
+    pub(in crate::layout) fn apply_to<Context, Source>(
+        self,
+        tree: &mut AlgorithmTree<Context, Source>,
+        node: AlgorithmNodeId,
+        style: &BlockStyle,
+    ) {
+        if let Some(size) = self.table_containing
+            && !tree.is_stand_in(node)
+        {
+            tree.set_positioned_table_containing(node, size);
+        }
+        if let Some(containing) = self.percentages_of {
+            tree.resolve_positioned_percentages(node, style, containing);
+        }
+        if let Some(size) = self.inline {
+            tree.set_positioned_inline_size(node, size);
+        }
+        if let Some(size) = self.block {
+            tree.set_positioned_block_size(node, size);
+        }
+    }
+}
+
+pub(in crate::layout) type SettledBoxes = HashMap<BoxId, SettledBox>;
 
 #[derive(Debug, Default)]
 pub(in crate::layout) struct Resized {
     pub(in crate::layout) nodes: Vec<AlgorithmNodeId>,
     pub(in crate::layout) to_measure: Vec<(BoxId, AlgorithmNodeId)>,
+    pub(in crate::layout) repeat: bool,
 }
 
 pub(in crate::layout) fn settle_positioned_sizes<Context, Source>(
@@ -34,7 +68,7 @@ pub(in crate::layout) fn settle_positioned_sizes<Context, Source>(
         let Some(&placement) = placements.get(&box_id) else {
             continue;
         };
-        let known = settled.get(&node).copied().unwrap_or_default();
+        let known = settled.get(&box_id).copied().unwrap_or_default();
         let is_admitted = intrinsic_sizes.contains_key(&box_id)
             || placement.inline_size_from_insets()
             || (placement.has_contained_intrinsic_inline
@@ -46,38 +80,40 @@ pub(in crate::layout) fn settle_positioned_sizes<Context, Source>(
         let waits = inline != known.inline && placement.block_limits_follow_content();
         let now = SettledBox {
             inline,
-            block: placement
-                .formatter_block_size()
+            block: (!placement.is_table)
+                .then(|| placement.formatter_block_size())
+                .flatten()
                 .filter(|_| !waits)
                 .or(known.block),
-            percentages_of: placement.has_percentages().then_some(PhysicalSize {
-                width: placement.containing_rect.width,
-                height: placement.containing_rect.height,
-            }),
+            percentages_of: placement
+                .has_percentages()
+                .then(|| placement.containing_dimensions()),
+            table_containing: placement
+                .is_table
+                .then(|| placement.containing_dimensions()),
         };
         if now == known {
             continue;
         }
-        settled.insert(node, now);
-        if let Some(containing) = now.percentages_of {
-            tree.resolve_positioned_percentages(node, &placement.style, containing);
-        }
-        if let Some(size) = now.inline {
-            tree.set_positioned_inline_size(node, size);
-        }
-        if let Some(size) = now.block {
-            tree.set_positioned_block_size(node, size);
-        }
+        settled.insert(box_id, now);
+        now.apply_to(tree, node, &placement.style);
         resized.nodes.push(node);
         if (now.block, now.percentages_of) != (known.block, known.percentages_of) {
             resized.to_measure.push((box_id, node));
         }
     }
-    tree.clear_layout_around(&resized.nodes);
+    resized.repeat = !resized.nodes.is_empty() || tree.needs_positioning_replay();
     resized
 }
 
 impl PositionedPlacement {
+    fn containing_dimensions(&self) -> PhysicalSize {
+        PhysicalSize {
+            width: self.containing_rect.width,
+            height: self.containing_rect.height,
+        }
+    }
+
     fn is_orthogonal(&self) -> bool {
         self.style.flow.is_horizontal() != self.containing_flow.is_horizontal()
     }

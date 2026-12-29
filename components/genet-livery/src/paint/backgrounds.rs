@@ -39,8 +39,8 @@ where
         (root, root_style)
     } else if let Some(body) = html_body {
         let body_style = styles.get(body)?;
-        if root_style.contain.is_active()
-            || body_style.contain.is_active()
+        if crate::box_tree::used_containment(root_style, false).is_active()
+            || crate::box_tree::used_containment(body_style, false).is_active()
             || !generates_visible_box(body_style)
             || !has_background(body_style)
         {

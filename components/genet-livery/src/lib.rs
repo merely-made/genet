@@ -24,9 +24,8 @@ pub mod scripted_instance;
 mod scroll_geometry;
 mod shown_children;
 mod style;
-pub mod table_block;
+mod table_block;
 mod table_borders;
-pub mod table_shadow;
 mod table_wrapper;
 mod text;
 mod text_fragment;
@@ -58,18 +57,17 @@ pub use image_resources::{DocumentImageSources, ImagePixels, ImageSourceLookup, 
 pub use intersection::{Intersection, IntersectionFrame, MarginValue, Margins, ZERO_MARGINS};
 pub use invalidation::{AttributeSnapshot, ElementSnapshot, IncrementalStyle, RestyleStats};
 pub use layout::{
-    BorrowedLayoutRoute, BorrowedLayoutWork, BoxSpliceRefusal, FragmentEdges,
-    LayoutError, LiveryLayout, ScrollBatchDelta, content_box_size, estimated_used_value_context,
-    fragment_edges, hit_test, hit_test_all_with_scroll, hit_test_with_scroll, layout,
-    layout_with_text_system, resolve_container_query_styles,
+    BorrowedLayoutRoute, BorrowedLayoutWork, BoxSpliceRefusal, FragmentEdges, LayoutError,
+    LiveryLayout, ScrollBatchDelta, UsedValueContext, content_box_size,
+    estimated_used_value_context, fragment_edges, hit_test, hit_test_all_with_scroll,
+    hit_test_with_scroll, layout, layout_with_text_system, resolve_container_query_styles,
     resolve_container_query_styles_with_text_system, used_value_context_with_text_system,
-    UsedValueContext,
 };
+pub use layout_dom_api::{ScrollPlace, fragment_target};
 pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
 pub use livery::selector::{PseudoClass, StatePseudoClass};
-pub use livery::stylesheet::{
-    CssomRule, CssomRuleKind, FontFaceRule, RuleEdit, RuleMutationError,
-};
+pub use livery::stylesheet::{CssomRule, CssomRuleKind, FontFaceRule, RuleEdit, RuleMutationError};
+pub use livery::values::Color;
 pub use livery::values::Overflow;
 pub use livery::{
     InlineShorthandComponent, InlineShorthandExpansion, PropertyId,
@@ -78,7 +76,8 @@ pub use livery::{
     specified_shorthands, supports_condition, supports_declaration,
 };
 pub use paint::{
-    FrameSlot, LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
+    FrameSlot, LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint,
+    RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
     emit_paint_list_with_text_system, emit_paint_list_with_text_system_scrolled_with_images,
     emit_paint_list_with_text_system_scrolled_with_images_and_document_base,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures,
@@ -94,12 +93,10 @@ pub use scroll_geometry::{
     Carrier, PageView, Reveal, ScrollMetrics, ancestor_scroll, bring_into_view, carrier, carriers,
     inline_boxes, is_scroll_container, page_extent, reveal, scroll_metrics,
 };
-pub use livery::values::Color;
 pub use style::{
-    ActiveFontFaces, PageColors, PageDefaults,
-    DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
-    AuthorStylesheet, StylePlane, StyleSet,
-    resolve_styles, resolve_styles_with_presentational_hints,
+    ActiveFontFaces, AuthorStylesheet, DraftRefusal, PageColors, PageDefaults, StylePlane,
+    StyleSet, explain_element_cascade, prepare_stylesheet_draft, resolve_styles,
+    resolve_styles_with_presentational_hints, write_inline_stylesheet,
 };
 pub use text::{
     FontLedger, GenericFontError, TextCluster, TextRange, TextRect, TextSelection,
@@ -108,7 +105,6 @@ pub use text::{
 pub use text_fragment::{
     NavigationFragment, TextDirective, parse_fragment_directive, parse_text_directive,
 };
-pub use layout_dom_api::{ScrollPlace, fragment_target};
 pub use translated_geometry::{TranslatedGeometry, walk_translated_geometry};
 
 /// How a web page looks before its own rules, from the rendering section of the HTML Standard.

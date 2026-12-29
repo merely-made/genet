@@ -14,12 +14,14 @@ pub(super) struct BasisUse {
 }
 
 impl AlgorithmCore {
-    pub(super) fn note_basis_use(&mut self, id: AlgorithmNodeId) {
+    pub(super) fn note_basis_use(&mut self, id: AlgorithmNodeId) -> bool {
         let basis_use = self.basis_use(id);
         let pulls_up = self.children_pull_up(id);
         let node = &mut self.nodes[id.index()];
+        let changed = node.basis_use != basis_use || node.pulls_up != pulls_up;
         node.basis_use = basis_use;
         node.pulls_up = pulls_up;
+        changed
     }
 
     fn basis_use(&self, id: AlgorithmNodeId) -> BasisUse {
@@ -35,7 +37,10 @@ impl AlgorithmCore {
                 !child.block_style.is_out_of_flow() && uses(child.basis_use)
             })
         };
-        let layout = own || orthogonal || (passes_on && below(|child| child.layout));
+        let layout = own
+            || orthogonal
+            || node.table_grid.is_some()
+            || (passes_on && below(|child| child.layout));
         let content = matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
             || below(|child| child.contribution);
         let keeps_ratio = style.replaced || style.aspect_ratio.is_some();
@@ -81,6 +86,7 @@ impl AlgorithmCore {
             && (style.establishes_bfc
                 || style.replaced
                 || node.columns.is_some()
+                || node.table_grid.is_some()
                 || node.table_wrapper_inline_size.is_some()
                 || style.flow.writing_mode != style.containing_flow.writing_mode
                 || matches!(

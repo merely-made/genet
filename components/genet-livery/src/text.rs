@@ -76,12 +76,11 @@ use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, QuirksMode};
 use livery::{
     ComputedValues,
     values::{
-        Color as CssColor, ComputedColor, Direction, Display, FontFamily as CssFontFamily,
-        Hyphens, LineBreak as CssLineBreak,
-        LineHeight as CssLineHeight, ListStylePosition, ListStyleType, Margin,
-        OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextIndent, TextAlignLast,
-        TextJustify, TextTransformCase, TextWrapMode, VerticalAlign, WhiteSpaceCollapse,
-        WordBreak as CssWordBreak,
+        Color as CssColor, ComputedColor, Direction, Display, FontFamily as CssFontFamily, Hyphens,
+        LineBreak as CssLineBreak, LineHeight as CssLineHeight, ListStylePosition, ListStyleType,
+        Margin, OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign,
+        TextAlignLast, TextIndent, TextJustify, TextTransformCase, TextWrapMode, VerticalAlign,
+        WhiteSpaceCollapse, WordBreak as CssWordBreak,
     },
 };
 use paint_list_api::{
@@ -248,7 +247,11 @@ impl TextSystem {
         }
     }
 
-    pub fn with_font_faces(&self, ledger: &genet_fonts::FontLedger, faces: &[FontFaceRule]) -> Self {
+    pub fn with_font_faces(
+        &self,
+        ledger: &genet_fonts::FontLedger,
+        faces: &[FontFaceRule],
+    ) -> Self {
         let requests = faces.iter().map(fonts::face_request);
         self.with_fonts(ledger.build(requests))
     }
@@ -340,11 +343,7 @@ impl TextSystem {
         family: &str,
         declaration: genet_fonts::FaceDeclaration,
     ) {
-        if self
-            .worker
-            .fonts
-            .register_face(bytes, family, declaration)
-        {
+        if self.worker.fonts.register_face(bytes, family, declaration) {
             self.fonts_changed();
         }
     }
@@ -585,7 +584,7 @@ impl TextSystem {
             return;
         };
         let mut inline_parent_style = parent_style.clone();
-        if parent_style.display == Display::ListItem
+        if parent_style.display.is_list_item()
             && parent_style.list_style_position == ListStylePosition::Inside
         {
             let inline_box = if fragments.boxes()[parent_box].formatting_context
@@ -723,10 +722,8 @@ impl TextSystem {
                 .generated_text(parent, buckram::PseudoElement::After)
                 .is_some()
         {
-            let in_a_line = matches!(
-                parent_style.display,
-                Display::InlineBlock | Display::InlineGrid
-            );
+            let in_a_line =
+                parent_style.display.is_atomic_inline() && !parent_style.display.is_table();
             if frame.prepared_sources.contains(&parent)
                 && (!in_a_line || frame.groups_of(parent).next().is_some())
             {
@@ -990,7 +987,10 @@ impl TextSystem {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let start = runs.iter().map(|run| run.fragment.x).fold(f32::INFINITY, f32::min);
+        let start = runs
+            .iter()
+            .map(|run| run.fragment.x)
+            .fold(f32::INFINITY, f32::min);
         let end = runs
             .iter()
             .map(|run| run.fragment.x + run.fragment.width)
@@ -1799,7 +1799,9 @@ where
         let group = self.group_of(source, OwnText::BeforeChildren)?;
         let group = self.prepared_groups.get(group)?;
         if group.is_empty()
-            || !group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none())
+            || !group
+                .iter()
+                .all(|cmd| cmd.source == source && cmd.rotation.is_none())
         {
             return None;
         }
@@ -1928,7 +1930,8 @@ where
                 continue;
             };
             if previous_end.is_none_or(|end| {
-                text.get(end..range.start).is_some_and(|gap| gap.contains('\n'))
+                text.get(end..range.start)
+                    .is_some_and(|gap| gap.contains('\n'))
             }) {
                 group = self.next_text_group;
                 self.next_text_group = self.next_text_group.saturating_add(1);
@@ -2254,11 +2257,9 @@ where
     match dom.kind(id) {
         NodeKind::Text | NodeKind::CdataSection => true,
         NodeKind::Element => styles.get(id).is_some_and(|style| {
-            matches!(
-                style.display,
-                Display::Inline | Display::InlineBlock | Display::InlineGrid
-            ) && !matches!(style.position, Position::Absolute | Position::Fixed)
-                && !(style.display == Display::Inline
+            (style.display.is_inline_level() && !style.display.is_table())
+                && !matches!(style.position, Position::Absolute | Position::Fixed)
+                && !(style.display.is_inline_flow()
                     && dom.flat_children(id).any(|child| {
                         !is_inline(dom, styles, child)
                             && !styles
@@ -2396,7 +2397,7 @@ where
                     return;
                 }
                 if is_replaced_element(self.dom, id)
-                    || matches!(style.display, Display::InlineBlock | Display::InlineGrid)
+                    || (style.display.is_atomic_inline() && !style.display.is_table())
                 {
                     self.push_line_box(id, &style);
                     return;
@@ -2602,7 +2603,7 @@ fn vertical_align_raise(
 }
 
 fn line_height_quirk(mode: QuirksMode, root: &ComputedValues) -> bool {
-    mode != QuirksMode::NoQuirks && root.display != Display::ListItem
+    mode != QuirksMode::NoQuirks && !root.display.is_list_item()
 }
 
 fn spacing_px(spacing: Spacing, font_size: f32) -> Option<f32> {
@@ -2713,7 +2714,8 @@ mod tests {
 
         let woff2 = include_bytes!("../tests/data/NotoSansNko-regular-webfont.woff2");
         assert!(woff2.starts_with(b"wOF2"));
-        let sfnt = genet_fonts::normalized_font_bytes(woff2.to_vec()).expect("valid WOFF2 must sanitize");
+        let sfnt =
+            genet_fonts::normalized_font_bytes(woff2.to_vec()).expect("valid WOFF2 must sanitize");
         assert!(sfnt.starts_with(b"\0\x01\0\0"));
         let font = read_fonts::FontRef::new(&sfnt).expect("sanitized SFNT must parse");
         let glyph = font
@@ -2735,7 +2737,10 @@ mod tests {
     #[test]
     fn sfnt_font_bytes_keep_their_existing_identity() {
         let bytes = b"\0\x01\0\0existing-sfnt".to_vec();
-        assert_eq!(genet_fonts::normalized_font_bytes(bytes.clone()), Some(bytes));
+        assert_eq!(
+            genet_fonts::normalized_font_bytes(bytes.clone()),
+            Some(bytes)
+        );
     }
 
     #[test]

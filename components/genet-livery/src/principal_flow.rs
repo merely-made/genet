@@ -38,9 +38,11 @@ where
     let Some(root_style) = styles.get(root) else {
         return FlowAxes::HORIZONTAL_LTR;
     };
+    let uncontained = |style| !crate::box_tree::used_containment(style, false).is_active();
     let body_style = html_body(dom, root)
+        .filter(|_| uncontained(root_style))
         .and_then(|body| styles.get(body))
-        .filter(|body| !root_style.contain.is_active() && !body.contain.is_active());
+        .filter(|body| uncontained(body));
     crate::box_tree::flow_axes(body_style.unwrap_or(root_style))
 }
 

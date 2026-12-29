@@ -130,7 +130,7 @@ struct Operations {
 impl Operations {
     fn of(style: &ComputedValues) -> Self {
         Self {
-            list_item: style.display == Display::ListItem,
+            list_item: style.display.is_list_item(),
             reset: style.counter_reset.clone(),
             increment: style.counter_increment.clone(),
             set: style.counter_set.clone(),
@@ -255,7 +255,9 @@ where
         }
         let increments = &operations.increment.0;
         if operations.list_item
-            && !increments.iter().any(|operation| operation.name == LIST_ITEM)
+            && !increments
+                .iter()
+                .any(|operation| operation.name == LIST_ITEM)
         {
             let counter = innermost(set, key, parent, LIST_ITEM);
             let step = if counter.reversed { -1 } else { 1 };

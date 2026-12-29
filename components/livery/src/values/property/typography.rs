@@ -270,6 +270,14 @@ impl fmt::Display for TabSize {
     }
 }
 
+keyword_value! {
+    pub enum BaselineSource {
+        Auto => "auto",
+        First => "first",
+        Last => "last",
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VerticalAlign {
     Baseline,

@@ -17,11 +17,15 @@ mod replaced_leaf;
 mod roots;
 mod sizes;
 mod spanners;
+mod table_layout;
 
 use block_children::{ChildSpace, PlacedChild, Surroundings};
 pub(in crate::taffy_adapter) use content_basis::{AxisLimits, ContentBasis};
 pub(in crate::taffy_adapter) use content_sizes::ContentSizes;
 pub(in crate::taffy_adapter) use flex_items::in_columns;
+pub(in crate::taffy_adapter) use line_boxes::baseline_placement;
+pub(in crate::taffy_adapter) use table_layout::TableSizing;
+pub use table_layout::{TableLayoutInput, TableRelativeOffset};
 
 const DEFINITE: taffy::Size<bool> = taffy::Size {
     width: true,
@@ -145,7 +149,10 @@ impl AlgorithmRun<'_> {
                     AlgorithmKind::Hidden => compute_hidden_layout(run, node_id),
                     AlgorithmKind::Block => run.compute_block(id, inputs),
                     AlgorithmKind::Flex | AlgorithmKind::Grid => run.compute_container(id, inputs),
-                    AlgorithmKind::Table => run.table_output(id),
+                    AlgorithmKind::Table => {
+                        run.lay_out_table(id, inputs);
+                        run.table_output(id)
+                    },
                     AlgorithmKind::Leaf if run.tree.is_empty_box(id) => {
                         run.compute_block(id, inputs)
                     },
@@ -175,9 +182,24 @@ impl AlgorithmRun<'_> {
         let table = &mut self.tree.nodes[id.index()];
         let mut size = table.final_layout.size;
         if let Some(rows) = table.table_rows.as_deref_mut() {
-            size.height = rows.layout(self.column_block_limit, self.column_block_start);
+            let block = rows.layout(self.column_block_limit, self.column_block_start);
+            if table.block_style.flow.is_horizontal() {
+                size.height = block;
+            } else {
+                size.width = block;
+            }
         }
-        LayoutOutput::from_outer_size(size)
+        LayoutOutput {
+            baselines: if table.block_style.flow.is_horizontal() {
+                taffy::Baselines {
+                    first: table.baselines.first,
+                    last: table.baselines.last,
+                }
+            } else {
+                taffy::Baselines::NONE
+            },
+            ..LayoutOutput::from_outer_size(size)
+        }
     }
 }
 

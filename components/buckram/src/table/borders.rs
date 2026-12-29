@@ -110,7 +110,9 @@ pub struct TableBorderSources<Color> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBorderError {
-    InvalidWidth { source: BoxId },
+    InvalidWidth {
+        source: BoxId,
+    },
     TrackOutOfRange {
         source: BoxId,
         start: usize,
@@ -121,6 +123,7 @@ pub enum TableBorderError {
         expected: usize,
         actual: usize,
     },
+    Resolution(TableBorderResolutionError),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -305,27 +308,121 @@ pub fn resolve_table_border_candidates<Color>(
 where
     Color: Clone + PartialEq,
 {
-    let mut segments = Vec::new();
-    for line in 0..candidates.inline_running_lines {
-        for segment in 0..candidates.block_running_lines.saturating_sub(1) {
-            let edge = TableGridEdge {
-                orientation: GridEdgeOrientation::InlineRunning,
-                line,
-                segment,
-            };
-            segments.push(resolve_edge(edge, candidates.at(edge))?);
+    let edges = EdgeIndex {
+        rows: candidates.inline_running_lines.saturating_sub(1),
+        columns: candidates.block_running_lines.saturating_sub(1),
+    };
+    let mut buckets = vec![Vec::new(); edges.len()];
+    for candidate in &candidates.candidates {
+        if let Some(index) = edges.index(candidate.edge) {
+            buckets[index].push(candidate);
         }
     }
-    for line in 0..candidates.block_running_lines {
-        for segment in 0..candidates.inline_running_lines.saturating_sub(1) {
-            let edge = TableGridEdge {
-                orientation: GridEdgeOrientation::BlockRunning,
-                line,
-                segment,
-            };
-            segments.push(resolve_edge(edge, candidates.at(edge))?);
+    let segments = edges
+        .keys()
+        .zip(buckets)
+        .map(|(edge, bucket)| resolve_edge(edge, bucket.into_iter()))
+        .collect::<Result<_, _>>()?;
+    Ok(ResolvedTableBorderGrid { segments })
+}
+
+#[derive(Clone, Copy)]
+struct EdgeIndex {
+    rows: usize,
+    columns: usize,
+}
+
+impl EdgeIndex {
+    fn len(self) -> usize {
+        (self.rows + 1) * self.columns + (self.columns + 1) * self.rows
+    }
+
+    fn index(self, edge: TableGridEdge) -> Option<usize> {
+        let TableGridEdge {
+            orientation,
+            line,
+            segment,
+        } = edge;
+        match orientation {
+            GridEdgeOrientation::InlineRunning if line <= self.rows && segment < self.columns => {
+                Some(line * self.columns + segment)
+            },
+            GridEdgeOrientation::BlockRunning if line <= self.columns && segment < self.rows => {
+                Some((self.rows + 1) * self.columns + line * self.rows + segment)
+            },
+            _ => None,
         }
     }
+
+    fn keys(self) -> impl Iterator<Item = TableGridEdge> {
+        let lines = |orientation, count, length| {
+            (0..count).flat_map(move |line| {
+                (0..length).map(move |segment| TableGridEdge {
+                    orientation,
+                    line,
+                    segment,
+                })
+            })
+        };
+        lines(
+            GridEdgeOrientation::InlineRunning,
+            self.rows + 1,
+            self.columns,
+        )
+        .chain(lines(
+            GridEdgeOrientation::BlockRunning,
+            self.columns + 1,
+            self.rows,
+        ))
+    }
+}
+
+pub fn resolve_table_borders<Color: Clone + PartialEq>(
+    grid: &TableGrid,
+    sources: TableBorderSources<Color>,
+) -> Result<ResolvedTableBorderGrid<Color>, TableBorderError> {
+    let edges = EdgeIndex {
+        rows: grid.rows.len(),
+        columns: grid.columns.len(),
+    };
+    let mut winners = vec![None; edges.len()];
+    visit_table_borders(grid, sources, |candidate| {
+        if candidate.style == TableBorderStyle::None {
+            return Ok(());
+        }
+        let index = edges.index(candidate.edge).expect("a projected table edge");
+        let winner = &mut winners[index];
+        if let Some(current) = winner {
+            match compare_table_border_candidates(&candidate, current).0 {
+                Ordering::Less => return Ok(()),
+                Ordering::Equal if candidate.color == current.color => return Ok(()),
+                Ordering::Equal => {
+                    return Err(TableBorderError::Resolution(
+                        TableBorderResolutionError::IndistinguishableCandidates {
+                            edge: candidate.edge,
+                            source: candidate.source,
+                            side: candidate.source_side,
+                        },
+                    ));
+                },
+                Ordering::Greater => {},
+            }
+        }
+        *winner = Some(candidate);
+        Ok(())
+    })?;
+    let segments = edges
+        .keys()
+        .zip(winners)
+        .map(|(edge, winner)| ResolvedTableBorder {
+            edge,
+            suppressed_by_hidden: winner
+                .as_ref()
+                .is_some_and(|border| border.style.suppresses()),
+            winner,
+            ledger: Vec::new(),
+        })
+        .collect();
     Ok(ResolvedTableBorderGrid { segments })
 }
 
@@ -610,6 +707,23 @@ pub fn collect_table_border_candidates<Color: Clone>(
     grid: &TableGrid,
     sources: TableBorderSources<Color>,
 ) -> Result<TableBorderCandidates<Color>, TableBorderError> {
+    let mut found = TableBorderCandidates {
+        candidates: Vec::new(),
+        inline_running_lines: grid.rows.len() + 1,
+        block_running_lines: grid.columns.len() + 1,
+    };
+    visit_table_borders(grid, sources, |candidate| {
+        found.candidates.push(candidate);
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+fn visit_table_borders<Color: Clone>(
+    grid: &TableGrid,
+    sources: TableBorderSources<Color>,
+    mut visit: impl FnMut(TableBorderCandidate<Color>) -> Result<(), TableBorderError>,
+) -> Result<(), TableBorderError> {
     let TableBorderSources {
         table,
         row_groups,
@@ -641,74 +755,14 @@ pub fn collect_table_border_candidates<Color: Clone>(
             });
         }
     }
-    let mut found = TableBorderCandidates {
-        candidates: Vec::new(),
-        inline_running_lines: grid.rows.len() + 1,
-        block_running_lines: grid.columns.len() + 1,
-    };
     if grid.rows.is_empty() || grid.columns.is_empty() {
-        return Ok(found);
-    }
-    let candidates = &mut found.candidates;
-
-    let whole = TrackRange {
-        row: 0,
-        row_span: grid.rows.len(),
-        column: 0,
-        column_span: grid.columns.len(),
-    };
-    project(candidates, grid, table, whole)?;
-
-    for (group, source) in grid.column_groups.iter().zip(column_groups) {
-        let range = TrackRange {
-            row: 0,
-            row_span: grid.rows.len(),
-            column: group.start,
-            column_span: group.span,
-        };
-        project(candidates, grid, source.clone(), range)?;
-    }
-    for (group, source) in grid.row_groups.iter().zip(row_groups) {
-        let range = TrackRange {
-            row: group.start,
-            row_span: group.span,
-            column: 0,
-            column_span: grid.columns.len(),
-        };
-        project(candidates, grid, source.clone(), range)?;
-    }
-
-    for (index, row) in rows.iter().enumerate() {
-        project(
-            candidates,
-            grid,
-            row.clone(),
-            TrackRange {
-                row: index,
-                row_span: 1,
-                column: 0,
-                column_span: grid.columns.len(),
-            },
-        )?;
-    }
-    for (index, column) in columns.iter().enumerate() {
-        project(
-            candidates,
-            grid,
-            column.clone(),
-            TrackRange {
-                row: 0,
-                row_span: grid.rows.len(),
-                column: index,
-                column_span: 1,
-            },
-        )?;
+        return Ok(());
     }
     for (cell, source) in grid.cells.iter().zip(cells) {
         project(
-            candidates,
+            &mut visit,
             grid,
-            source.clone(),
+            source,
             TrackRange {
                 row: cell.row,
                 row_span: cell.row_span,
@@ -718,11 +772,66 @@ pub fn collect_table_border_candidates<Color: Clone>(
         )?;
     }
 
-    Ok(found)
+    for (index, row) in rows.into_iter().enumerate() {
+        project(
+            &mut visit,
+            grid,
+            row,
+            TrackRange {
+                row: index,
+                row_span: 1,
+                column: 0,
+                column_span: grid.columns.len(),
+            },
+        )?;
+    }
+    for (group, source) in grid.row_groups.iter().zip(row_groups) {
+        let range = TrackRange {
+            row: group.start,
+            row_span: group.span,
+            column: 0,
+            column_span: grid.columns.len(),
+        };
+        project(&mut visit, grid, source, range)?;
+    }
+    for (index, column) in columns.into_iter().enumerate() {
+        project(
+            &mut visit,
+            grid,
+            column,
+            TrackRange {
+                row: 0,
+                row_span: grid.rows.len(),
+                column: index,
+                column_span: 1,
+            },
+        )?;
+    }
+    for (group, source) in grid.column_groups.iter().zip(column_groups) {
+        let range = TrackRange {
+            row: 0,
+            row_span: grid.rows.len(),
+            column: group.start,
+            column_span: group.span,
+        };
+        project(&mut visit, grid, source, range)?;
+    }
+
+    project(
+        &mut visit,
+        grid,
+        table,
+        TrackRange {
+            row: 0,
+            row_span: grid.rows.len(),
+            column: 0,
+            column_span: grid.columns.len(),
+        },
+    )
 }
 
 fn project<Color: Clone>(
-    out: &mut Vec<TableBorderCandidate<Color>>,
+    visit: &mut impl FnMut(TableBorderCandidate<Color>) -> Result<(), TableBorderError>,
     grid: &TableGrid,
     source: TableBorderSource<Color>,
     range: TrackRange,
@@ -765,7 +874,7 @@ fn project<Color: Clone>(
             GridEdgeOrientation::BlockRunning => range.row..range.row + range.row_span,
         };
         for segment in segments {
-            out.push(TableBorderCandidate {
+            visit(TableBorderCandidate {
                 edge: TableGridEdge {
                     orientation,
                     line,
@@ -778,7 +887,7 @@ fn project<Color: Clone>(
                 width,
                 color: color.clone(),
                 order: source.order,
-            });
+            })?;
         }
     }
     Ok(())

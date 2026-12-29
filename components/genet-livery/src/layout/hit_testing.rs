@@ -50,12 +50,10 @@ where
         .flat_children(parent)
         .filter(|child| !styles.in_top_layer(*child))
         .collect::<Vec<_>>();
-    if styles.get(parent).is_some_and(|style| {
-        matches!(
-            style.display,
-            CssDisplay::Flex | CssDisplay::Grid | CssDisplay::InlineGrid
-        )
-    }) {
+    if styles
+        .get(parent)
+        .is_some_and(|style| style.display.holds_items())
+    {
         children.sort_by_key(|child| styles.get(*child).map_or(0, |style| style.order.value()));
     }
     children
@@ -313,9 +311,9 @@ where
         if self.styles.get(parent).is_some_and(|s| {
             matches!(
                 s.display,
-                CssDisplay::TableRowGroup
-                    | CssDisplay::TableHeaderGroup
-                    | CssDisplay::TableFooterGroup
+                CssDisplay::Part(livery::values::TablePart::RowGroup)
+                    | CssDisplay::Part(livery::values::TablePart::HeaderGroup)
+                    | CssDisplay::Part(livery::values::TablePart::FooterGroup)
             )
         }) {
             let mut rows = Vec::new();
@@ -436,7 +434,10 @@ fn forced_breaks_do_not_intercept_hits_on_neighboring_inputs() {
         .dom_children(dom.document())
         .flat_map(|node| dom.dom_children(node))
         .flat_map(|node| dom.dom_children(node))
-        .find(|&node| dom.element_name(node).is_some_and(|name| name.local.as_str() == "div"))
+        .find(|&node| {
+            dom.element_name(node)
+                .is_some_and(|name| name.local.as_str() == "div")
+        })
         .expect("fixture container");
     let find = |id: &str| {
         dom.dom_children(container)

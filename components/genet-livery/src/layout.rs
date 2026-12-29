@@ -13,10 +13,10 @@ use buckram::{
     CssBox, DisplayInside, DisplayOutside, FloatLineConstraints, FloatReferenceBox, FloatSide,
     FlowAxes, FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment,
     FragmentId, FragmentTree, InternalTableRole, IntrinsicSizeKind, IntrinsicSizes, LayoutResult,
-    LinePair, LogicalRect, OverconstrainedInlineAlignment, PerAxis, PhysicalOffset, PhysicalRect,
+    LogicalRect, OverconstrainedInlineAlignment, PerAxis, PhysicalOffset, PhysicalRect,
     PhysicalSide, PhysicalSides, PhysicalSize, PositioningScheme, StaticEdge, StaticPosition,
-    StaticPositionSource, TableCellInput, TableCellOutput, TableCellRequest, TableFragmentRole,
-    TableFragments, TableGrid, TableGridInputs, TableGridLines, TableRowSpan, TableTrackInput,
+    StaticPositionSource, TableCellInput, TableFragmentRole, TableFragments, TableGrid,
+    TableGridInputs, TableGridLines, TableRowSpan, TableTrackInput,
     resolve_collapsed_border_geometry,
 };
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -38,7 +38,7 @@ use taffy::{
     prelude::{Dimension, LengthPercentage, LengthPercentageAuto},
     style::{
         BoxSizing, CalcHandle, Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis,
-        FlexDirection, Overflow, Position, Style,
+        Overflow, Position, Style,
     },
 };
 
@@ -46,10 +46,6 @@ use crate::{
     InteractionStates, LegacyDescendantAlignment, StylePlane, StyleSet, TextSystem,
     box_tree::GeneratedBoxTree,
     shown_children::is_text_area,
-    table_block::{commit_table_block, verify_table_block},
-    table_shadow::{
-        LIVE_ROOT_FONT_SIZE, PendingTable, TableShadowLedger, verify_assigned_columns,
-    },
     table_wrapper::{
         anonymous_table_style, grid_style, wrapped_table_grid, wrapped_table_style, wrapper_style,
     },
@@ -105,32 +101,34 @@ use build_inline::*;
 pub use containers::{
     resolve_container_query_styles, resolve_container_query_styles_with_text_system,
 };
+pub use hit_testing::{hit_test, hit_test_all_with_scroll, hit_test_with_scroll};
+pub(crate) use hit_testing::{order_modified_children, z_index_stacking_level};
 use inline_measure::*;
 use positioned::*;
 use replay::*;
 use retained::*;
-use table_pass::*;
-use table_styles::*;
-use tables::*;
-use taffy_style::*;
-use transaction::*;
 pub use retained_session::{BorrowedLayoutRoute, BorrowedLayoutWork};
 pub(crate) use retained_session::{formatting_damage_root, reformat_retained_root};
 pub use scroll_batch_boxes::BoxSpliceRefusal;
 pub use scroll_batch_delta::ScrollBatchDelta;
-pub use used_values::UsedValueContext;
-use used_values::PercentageBasis;
-pub(crate) use used_values::used_values;
+use table_pass::*;
+use table_styles::*;
+pub(crate) use tables::TablePaintModel;
+use tables::*;
+use taffy_style::*;
+pub(crate) use taffy_style::{
+    border_width_px, length_percentage_px, line_height_px, signed_length_percentage_px,
+};
+use transaction::*;
+
+const LIVE_ROOT_FONT_SIZE: f32 = 16.0;
 pub use transaction::{
     estimated_used_value_context, layout, layout_with_text_system,
     used_value_context_with_text_system,
 };
-pub(crate) use taffy_style::{
-    border_width_px, length_percentage_px, line_height_px, signed_length_percentage_px,
-};
-pub use hit_testing::{hit_test, hit_test_all_with_scroll, hit_test_with_scroll};
-pub(crate) use hit_testing::{order_modified_children, z_index_stacking_level};
-pub(crate) use tables::TablePaintModel;
+use used_values::PercentageBasis;
+pub use used_values::UsedValueContext;
+pub(crate) use used_values::used_values;
 
 pub(crate) type Fragment = PhysicalRect;
 
@@ -161,7 +159,6 @@ pub struct LiveryLayout<Id> {
     buckram: LayoutResult<Id>,
     text_frame: Option<TextFrame<Id>>,
     table_paint: TablePaintPlane,
-    table_shadow: TableShadowLedger,
     replay: ReplayPlane,
 }
 
@@ -195,55 +192,6 @@ struct TextMeasure {
     height: f32,
 }
 
-fn feed_line_baselines<Context, Source>(
-    tree: &mut AlgorithmTree<Context, Source>,
-    root: AlgorithmNodeId,
-    line_baselines: impl Fn(&Context, AlgorithmSize<f32>) -> Baselines,
-) -> bool {
-    let mut found = false;
-    let mut hidden = Vec::new();
-    let mut stack = vec![(root, false)];
-    while let Some((id, muted)) = stack.pop() {
-        if id != root && tree.kind(id) == AlgorithmKind::Table {
-            let rows = tree.baselines(id);
-            if muted {
-                hidden.push((id, rows));
-                tree.set_baselines(id, Baselines::default());
-            } else {
-                found |= rows.first.is_some();
-            }
-            continue;
-        }
-        if let Some(context) = tree.context(id) {
-            let size = tree.layout(id);
-            let lines = if muted {
-                Baselines::default()
-            } else {
-                line_baselines(context, AlgorithmSize::new(size.width, size.height))
-            };
-            found |= lines != Baselines::default();
-            tree.set_baselines(id, lines);
-            continue;
-        }
-        let wrapper = tree
-            .children(id)
-            .iter()
-            .any(|child| tree.kind(*child) == AlgorithmKind::Table);
-        stack.extend(tree.children(id).iter().map(|child| {
-            (
-                *child,
-                muted || (wrapper && tree.kind(*child) != AlgorithmKind::Table),
-            )
-        }));
-        tree.set_baselines(id, Baselines::default());
-    }
-    tree.propagate_declared_baselines_within(root);
-    for (id, rows) in hidden {
-        tree.set_baselines(id, rows);
-    }
-    found
-}
-
 fn measure_text_algorithm_node(
     known: AlgorithmSize<Option<f32>>,
     available: AlgorithmSize<AlgorithmAvailableSpace>,
@@ -265,91 +213,8 @@ fn measure_text_algorithm_node(
     )
 }
 
-fn verify_one_table<Id>(
-    pending: &PendingTable<Id>,
-    live_rect_of: &impl Fn(BoxId) -> Option<Fragment>,
-    ledger: &mut TableShadowLedger,
-) {
-    if let Some(columns) = &pending.columns {
-        let assigned = columns
-            .tracks
-            .iter()
-            .map(|column| column.size)
-            .collect::<Vec<_>>();
-        let live = pending
-            .grid
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, _)| {
-                pending
-                    .grid
-                    .cells
-                    .iter()
-                    .find(|cell| cell.column == index && cell.column_span == 1)
-                    .and_then(|cell| live_rect_of(cell.source))
-                    .map(|rect| rect.width)
-            })
-            .collect::<Vec<_>>();
-        verify_assigned_columns(pending.table, &assigned, &live, ledger);
-    }
-    let (Some(block), Some(grid)) = (pending.block.as_ref(), live_rect_of(pending.table)) else {
-        return;
-    };
-    verify_table_block(
-        pending.table,
-        &pending.grid,
-        block,
-        |box_id| live_rect_of(box_id).map(|rect| (rect.y - grid.y, rect.height)),
-        &mut ledger.block,
-    );
-}
-
 fn is_turned(style: &BlockStyle) -> bool {
     style.flow.is_horizontal() != style.containing_flow.is_horizontal()
-}
-
-fn format_table_cell<Context, Source>(
-    tree: &mut AlgorithmTree<Context, Source>,
-    node: AlgorithmNodeId,
-    request: TableCellRequest,
-    edge: LinePair<f32>,
-    measure: impl FnMut(
-        AlgorithmSize<Option<f32>>,
-        AlgorithmSize<AlgorithmAvailableSpace>,
-        AlgorithmNodeId,
-        Option<&mut Context>,
-        Option<&FloatLineConstraints>,
-    ) -> AlgorithmSize<f32>,
-    line_baselines: impl Fn(&Context, AlgorithmSize<f32>) -> Baselines,
-) -> TableCellOutput {
-    let style = tree.block_style(node);
-    let is_turned = is_turned(&style);
-    let (inline, block) = if is_turned {
-        (
-            request.content_block_size,
-            Some(request.content_inline_size),
-        )
-    } else {
-        (
-            Some(request.content_inline_size),
-            request.content_block_size,
-        )
-    };
-    tree.lay_out_content(node, inline, block, measure);
-    let lines = !is_turned && feed_line_baselines(tree, node, line_baselines);
-    let border_box = tree.unrounded_layout(node).height;
-    let own = tree.baselines(node);
-    let baselines = Baselines::new(
-        own.first.map(|baseline| baseline - edge.start),
-        own.last.map(|baseline| baseline - edge.start),
-    )
-    .filter(|_| lines && own.first.is_some())
-    .unwrap_or_default();
-    TableCellOutput {
-        content_block_size: (border_box - edge.start - edge.end).max(0.0),
-        baselines,
-    }
 }
 
 fn positioned_intrinsic_sizes<Context, Source>(
@@ -499,10 +364,7 @@ where
     let css_box = &boxes[box_id];
     BlockStyle {
         anonymous: css_box.display.internal_table != Some(InternalTableRole::Cell),
-        ..BlockStyle::anonymous(
-            table_pass::laid_out_flow(boxes, box_id),
-            table_pass::laid_out_containing_flow(boxes, box_id),
-        )
+        ..BlockStyle::anonymous(css_box.flow, boxes.containing_flow(box_id))
     }
 }
 
@@ -553,28 +415,30 @@ where
     Id: Copy + Eq + Hash,
 {
     let css_box = &boxes[box_id];
-    let flow = table_pass::laid_out_flow(boxes, box_id);
-    let containing_flow = table_pass::laid_out_containing_flow(boxes, box_id);
+    let flow = css_box.flow;
+    let containing_flow = boxes.containing_flow(box_id);
     let is_a_turned_cell = css_box.display.internal_table == Some(InternalTableRole::Cell)
         && flow.is_horizontal() != containing_flow.is_horizontal();
     let size_containment = containment::size_containment(computed, css_box);
+    let contained_intrinsic_size = containment::intrinsic_size(computed, font_size);
+    let contain = crate::box_tree::used_containment(computed, css_box.replaced);
     let establishes_bfc = matches!(
         css_box.display.inside,
         Some(DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid)
     ) || matches!(
         computed.display,
-        CssDisplay::InlineBlock
-            | CssDisplay::Table
-            | CssDisplay::InlineTable
-            | CssDisplay::TableCell
-            | CssDisplay::TableCaption
+        CssDisplay::INLINE_BLOCK
+            | CssDisplay::TABLE
+            | CssDisplay::INLINE_TABLE
+            | CssDisplay::Part(livery::values::TablePart::Cell)
+            | CssDisplay::Part(livery::values::TablePart::Caption)
     ) || matches!(
         computed.position,
         CssPosition::Absolute | CssPosition::Fixed
     ) || computed.float != CssFloat::None
         || crate::is_scroll_container(computed)
-        || computed.contain.has_layout()
-        || computed.contain.has_paint()
+        || contain.has_layout()
+        || contain.has_paint()
         || computed.container_type != ContainerType::Normal
         || css_box.display.internal_table == Some(InternalTableRole::Wrapper)
         || (computed.column_span == livery::values::ColumnSpan::All
@@ -687,14 +551,14 @@ where
                 computed.width
             },
             CssSize::Auto
-        ) && ((matches!(
-            computed.display,
-            CssDisplay::InlineBlock | CssDisplay::InlineGrid
-        ) && css_box.display.outside == Some(DisplayOutside::Inline))
+        ) && (((computed.display.is_atomic_inline()
+            && !computed.display.is_table())
+            && css_box.display.outside == Some(DisplayOutside::Inline))
             || computed.float != CssFloat::None),
         replaced: css_box.replaced,
         aspect_ratio: box_ratio(computed),
         size_containment,
+        contained_intrinsic_size,
         hides_baselines: containment::hides_baselines(computed, css_box),
         has_nonlinear_lengths: block_style_has_nonlinear_lengths(computed),
         overconstrained_inline_alignment: boxes
@@ -853,27 +717,6 @@ fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
     }
 }
 
-fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
-    let width = definite_px(grid.size.width)?;
-    if grid.box_sizing == BoxSizing::BorderBox {
-        return Some(Dimension::length(width));
-    }
-    let outside = [
-        grid.padding.left,
-        grid.padding.right,
-        grid.border.left,
-        grid.border.right,
-    ]
-    .into_iter()
-    .map(|edge| definite_px(Dimension::from(edge)))
-    .sum::<Option<f32>>()?;
-    Some(Dimension::length(width + outside))
-}
-
-fn definite_px(dimension: Dimension) -> Option<f32> {
-    (dimension.tag() == taffy::style::CompactLength::LENGTH_TAG).then(|| dimension.value())
-}
-
 fn wrapper_children_in_caption_order<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -898,27 +741,6 @@ where
         .collect()
 }
 
-fn wrapper_uses_logical_block_axis(style: &mut Style, flow: FlowAxes) -> bool {
-    style.flex_direction = match flow.block_start() {
-        PhysicalSide::Top => return false,
-        PhysicalSide::Bottom => FlexDirection::ColumnReverse,
-        PhysicalSide::Left => FlexDirection::Row,
-        PhysicalSide::Right => FlexDirection::RowReverse,
-    };
-    style.display = Display::Flex;
-    true
-}
-
-fn caption_horizontal_margins(computed: &ComputedValues, em: f32, basis: Option<f32>) -> f32 {
-    let resolve = |margin: Margin| match margin {
-        Margin::Auto => 0.0,
-        Margin::Value(value) => {
-            absolute_length_percentage(value, em, LIVE_ROOT_FONT_SIZE, basis.unwrap_or(0.0))
-        },
-    };
-    resolve(computed.margin_left) + resolve(computed.margin_right)
-}
-
 fn anonymous_taffy_style<Id>(css_box: &CssBox<Id>) -> Style {
     let display = match (css_box.formatting_context, css_box.display.internal_table) {
         (Some(FormattingContextKind::Flex), _) => Display::Flex,
@@ -941,7 +763,6 @@ where
         BoxOrigin::Element(_) | BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => None,
     }
 }
-
 
 type TableFragmentPlane = HashMap<BoxId, TableFragments>;
 
@@ -1022,7 +843,7 @@ where
                     );
                     child_parent = Some(id);
                     if let Some(emitted) = tables.get(&box_id) {
-                        commit_table_structure(emitted, origin, id, output);
+                        commit_table_structure(emitted, flow, id, output);
                     }
                 }
                 legacy_origin_node(boxes, box_id)
@@ -1212,9 +1033,12 @@ where
             let parent = if tree.active_column_spanner(node) {
                 cursor.parent
             } else {
-                boxes[box_id].parent().and_then(|parent_box| {
-                    last_fragment_in_column(output.fragments, parent_box, column)
-                }).or(cursor.parent)
+                boxes[box_id]
+                    .parent()
+                    .and_then(|parent_box| {
+                        last_fragment_in_column(output.fragments, parent_box, column)
+                    })
+                    .or(cursor.parent)
             };
             let line_fragments = placement
                 .as_ref()
@@ -1272,7 +1096,14 @@ where
             } else {
                 let flow = boxes[box_id].flow;
                 multicol::static_anchor(
-                    tree, boxes, node, box_id, cursor, parent, static_computed, output,
+                    tree,
+                    boxes,
+                    node,
+                    box_id,
+                    cursor,
+                    parent,
+                    static_computed,
+                    output,
                 );
                 let baselines = fragment_baselines(tree, boxes, node, box_id, rect);
                 let fragment_id = if let Some((column, source)) = column.zip(source_in_column) {
@@ -1283,7 +1114,8 @@ where
                         .with_used_margins(tree.used_margins(node))
                         .with_used_padding(tree.used_padding(node));
                     let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
-                    if boxes.origin_node(box_id)
+                    if boxes
+                        .origin_node(box_id)
                         .and_then(|node| styles.get(node))
                         .is_none_or(|style| {
                             style.box_decoration_break == livery::values::BoxDecorationBreak::Slice
@@ -1319,7 +1151,7 @@ where
                     )
                 };
                 if let Some(emitted) = tables.get(&box_id) {
-                    commit_table_structure(emitted, origin, fragment_id, output);
+                    commit_table_structure(emitted, flow, fragment_id, output);
                 }
                 child_parent.get_or_insert(fragment_id);
             }

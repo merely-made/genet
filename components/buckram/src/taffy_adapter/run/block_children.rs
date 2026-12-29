@@ -209,9 +209,20 @@ impl AlgorithmRun<'_> {
         let node = &self.tree.nodes[child.index()];
         let style = node.block_style;
         let is_parallel = style.flow.is_horizontal() == space.flow.is_horizontal();
-        if let Some(size) = node.table_wrapper_inline_size.filter(|_| is_parallel) {
-            return ChildInline::Known(size);
+        if is_parallel {
+            let remembered = node.table_wrapper_inline_size;
+            let physical = physical_optional_size(
+                space.flow,
+                LogicalOptionalSize {
+                    inline: space.inline,
+                    block: space.block,
+                },
+            );
+            if let Some(size) = self.table_inline_size(child, physical).or(remembered) {
+                return ChildInline::Known(size);
+            }
         }
+        let node = &self.tree.nodes[child.index()];
         let horizontal = space.flow.is_horizontal();
         let fills_as_replaced =
             node.kind == AlgorithmKind::Leaf && style.replaced && style.stretches(horizontal);

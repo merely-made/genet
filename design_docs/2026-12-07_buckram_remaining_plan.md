@@ -181,6 +181,19 @@ the archived lane program.
 
 ## Findings
 
+- 2026-12-28. The table wrapper registers its grid with Buckram. The run
+  measures and places the table from its containing block, and the fragment collector reads the
+  resulting columns and rows. Positioned tables also use the containing
+  block supplied by the positioning solver. The edge sweep projects border
+  winners in the grid's logical flow; it does not mirror them after conflict
+  resolution. The table shadow and block ledgers are gone.
+- 2026-12-28. A positioned subtree can answer different sizing questions
+  before and after its size settles. Reusing only the settled answers can
+  cause a changed menu to keep its old intrinsic width. Buckram separates
+  those answers, and a missed answer in a positioned subtree reopens that
+  subtree. The document's local formatting-root route still needs a general
+  parent-answer proof: routing it directly to borrowed replay lost
+  previously retained fragment identities and was not kept.
 - 2026-12-07. Code read for this cut: `column-span` and `shape-margin` have
   no layout implementation; 15 `BlockDeferral` variants are live; the
   fragment planes are still referenced from five Livery layout files.

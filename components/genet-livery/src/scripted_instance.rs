@@ -40,7 +40,6 @@ pub fn scripted_dom_instances() -> usize {
         Doc::set_opaque_canvas as *const (),
         Doc::set_system_palette as *const (),
         Doc::last_restyle_stats as *const (),
-        Doc::table_shadow_ledger as *const (),
         Doc::insert_author_rule as *const (),
         Doc::delete_author_rule as *const (),
         Doc::style_set as *const (),

@@ -183,6 +183,15 @@ impl Items<'_, '_> {
 }
 
 impl ItemMeasure for Items<'_, '_> {
+    fn inline_depends_on_block(&self, item: usize) -> bool {
+        let id = AlgorithmNodeId::from_taffy(self.nodes[item]);
+        let node = &self.run.tree.nodes[id.index()];
+        node.block_style.flow.is_horizontal() != self.flow.is_horizontal()
+            || node.block_style.aspect_ratio.is_some()
+            || node.basis_use.contribution
+            || node.basis_use.content
+    }
+
     fn measure(&mut self, item: usize, axis: LogicalAxis, query: SizeQuery) -> f32 {
         let horizontal = (axis == LogicalAxis::Inline) == self.flow.is_horizontal();
         let requested = if horizontal {

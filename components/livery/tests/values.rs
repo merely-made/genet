@@ -414,11 +414,10 @@ fn ch_lengths_wait_for_the_resolved_font_advance() {
     assert_eq!(value.to_string(), "calc(2ch + 1px)");
     let unresolved = value.resolve_relative(RelativeLengthEnvironment::viewport(viewport));
     assert_eq!(unresolved.to_string(), "calc(2ch + 1px)");
-    let resolved = unresolved
-        .resolve_relative(
-            RelativeLengthEnvironment::viewport(viewport)
-                .with_font(FontLengths::UNKNOWN.with(FontLength::ZeroAdvance, 12.0)),
-        );
+    let resolved = unresolved.resolve_relative(
+        RelativeLengthEnvironment::viewport(viewport)
+            .with_font(FontLengths::UNKNOWN.with(FontLength::ZeroAdvance, 12.0)),
+    );
     assert!((resolved.to_px(16.0, 16.0, 0.0) - 25.0).abs() < 0.001);
 }
 
@@ -442,8 +441,15 @@ fn contain_intrinsic_size_round_trips_and_resolves_its_physical_pair() {
     assert_eq!((width.value, width.unit), (80.0, LengthUnit::Px));
     assert_eq!((height.value, height.unit), (30.0, LengthUnit::Px));
     assert_eq!(
-        canonicalize_specified_longhand("contain-intrinsic-size", "500px 500px").as_deref(),
+        canonicalize_specified_shorthand("contain-intrinsic-size", "500px 500px").as_deref(),
         Some("500px")
+    );
+    assert_eq!(
+        expand_specified_shorthand("contain-intrinsic-size", "10vw none"),
+        Some(vec![
+            ("contain-intrinsic-width".into(), "10vw".into()),
+            ("contain-intrinsic-height".into(), "none".into()),
+        ])
     );
 }
 
@@ -1140,8 +1146,14 @@ fn time_math_folds_seconds_and_milliseconds_to_a_canonical_duration() {
 
     assert!("round(10px, 6px)".parse::<Duration>().is_err());
     assert!("calc(2s * 3s)".parse::<Duration>().is_err());
-    assert_eq!("calc(0s - 5s)".parse::<Duration>().unwrap().milliseconds(), 0.0);
-    assert_eq!("calc(0s - 5s)".parse::<Delay>().unwrap().milliseconds(), -5_000.0);
+    assert_eq!(
+        "calc(0s - 5s)".parse::<Duration>().unwrap().milliseconds(),
+        0.0
+    );
+    assert_eq!(
+        "calc(0s - 5s)".parse::<Delay>().unwrap().milliseconds(),
+        -5_000.0
+    );
 }
 
 #[test]

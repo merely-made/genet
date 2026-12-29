@@ -2,8 +2,8 @@ use std::{error::Error, fmt, str::FromStr};
 
 mod calc;
 mod color;
-mod computed;
 mod color_scheme;
+mod computed;
 mod content;
 mod counter_style;
 mod counters;
@@ -28,8 +28,8 @@ pub use color::{
     Color, ColorSpace, ComputedColor, HueInterpolation, SpecifiedColor, SystemColor,
     UsedColorContext,
 };
-pub use computed::ResolveViewport;
 pub use color_scheme::{ColorScheme, ColorSchemeList, NormalScheme};
+pub use computed::ResolveViewport;
 pub use content::{Content, ContentItem};
 pub use counter_style::{
     AnonymousCounterStyle, CounterStyleDescriptor, CounterStyleName, CounterStyleReference,
@@ -51,7 +51,6 @@ pub use image::{Image, ImageOption};
 pub use integer::Integer;
 pub use interpolate::Interpolate;
 pub(crate) use interpolate::weighted;
-pub(crate) use matrix_interpolation::Quaternion;
 pub use length::{
     CalcLengthPercentage, Length, LengthPercentage, LinearLength, MathLengthPercentage,
 };
@@ -60,6 +59,7 @@ pub use list::CommaList;
 pub use logical::{
     LogicalAxis, LogicalCorner, LogicalSide, PhysicalAxis, PhysicalCorner, PhysicalSide,
 };
+pub(crate) use matrix_interpolation::Quaternion;
 pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
@@ -68,11 +68,12 @@ pub use property::{
     AnimationIterationCount, AnimationName, AnimationParts, AnimationPlayState, Appearance,
     AspectRatio, AxisPosition, BackfaceVisibility, BackgroundAttachment, BackgroundBox,
     BackgroundClip, BackgroundParts, BackgroundPositions, BackgroundRepeat, BackgroundSize,
-    BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth, BoxDecorationBreak,
-    BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside, CaptionSide, Clear, Clip, ClipEdge,
-    ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain, ContainIntrinsicSize,
-    ContainerName, ContainerType, ContentAlignment, ContentPosition, ControlPoint, Delay,
-    Direction, Display, Duration, EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection,
+    BackgroundSizeComponent, BaselineSource, BorderCollapse, BorderStyle, BorderWidth,
+    BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside, CaptionSide,
+    Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
+    ContainIntrinsicLength, ContainIntrinsicSize, ContainerName, ContainerType, ContentAlignment,
+    ContentPosition, ContentVisibility, ControlPoint, Delay, Direction, Display, DisplayInside,
+    DisplayOutside, Duration, EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection,
     FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSetting, FontFeatureSettings, FontKerning,
     FontLanguageOverride, FontOpticalSizing, FontParts, FontSize, FontStyle, FontSynthesis,
     FontSynthesisParts, FontSynthesisStyle, FontVariantAlternates, FontVariantCaps,
@@ -84,8 +85,8 @@ pub use property::{
     ListStylePosition, Margin, NamedArea, Opacity, Order, Orphans, Overflow, OverflowPosition,
     OverflowWrap, Padding, Perspective, PointerEvents, Position, PositionX, PositionY, Radius,
     RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment, SelfPosition, Shadow, Shadows,
-    ShapeOutside, Size, Spacing, StepPosition, TabSize, TableBorderSpacing, TableLayout, TextAlign,
-    TextAlignLast, TextCombineUpright, TextDecorationColor, TextDecorationInset,
+    ShapeOutside, Size, Spacing, StepPosition, TabSize, TableBorderSpacing, TableLayout, TablePart,
+    TextAlign, TextAlignLast, TextCombineUpright, TextDecorationColor, TextDecorationInset,
     TextDecorationLine, TextDecorationSkipInk, TextDecorationStyle, TextDecorationThickness,
     TextIndent, TextJustify, TextOrientation, TextShadow, TextTransform, TextTransformCase,
     TextUnderlineOffset, TextUnderlinePosition, TextWrapMode, TimingFunction, TouchAction,

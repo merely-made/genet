@@ -16,31 +16,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    pub enum Display {
-        None => "none",
-        Contents => "contents",
-        Inline => "inline",
-        Block => "block",
-        FlowRoot => "flow-root",
-        ListItem => "list-item",
-        InlineBlock => "inline-block",
-        Flex => "flex",
-        Grid => "grid",
-        InlineGrid => "inline-grid",
-        Table => "table",
-        InlineTable => "inline-table",
-        TableRowGroup => "table-row-group",
-        TableHeaderGroup => "table-header-group",
-        TableFooterGroup => "table-footer-group",
-        TableRow => "table-row",
-        TableCell => "table-cell",
-        TableColumnGroup => "table-column-group",
-        TableColumn => "table-column",
-        TableCaption => "table-caption",
-    }
-}
-
-keyword_value! {
     pub enum Float {
         None => "none",
         Left => "left",

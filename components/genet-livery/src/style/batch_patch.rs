@@ -8,7 +8,7 @@ struct Entry {
     hint_diagnostics: Option<Vec<PresentationalHintDiagnostic>>,
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
-    own_display: Option<livery::values::Display>,
+    own_display: Option<own_display::Adjustment>,
     needed_lengths: Option<MissingLengths>,
     first_letter: Option<FirstLetterCascade>,
     marker: Option<String>,

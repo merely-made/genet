@@ -3,10 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use genet_document_resources::{ResolvedDocumentResources, ResourceKind, resolve_with};
-use genet_livery::{
-    Device as LiveryDevice, LiveryDocument, StyleSet as LiveryStyleSet,
-    table_shadow::TableShadowLedger,
-};
+use genet_livery::{Device as LiveryDevice, LiveryDocument, StyleSet as LiveryStyleSet};
 use genet_render_host::RenderCore;
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
@@ -186,11 +183,6 @@ fn composite_children(list: &mut genet_livery::LiveryPaintList, children: &mut [
     });
 }
 
-pub struct LiveryRender {
-    pub image: Image,
-    pub table_ledger: TableShadowLedger,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct RenderViewport {
     css_width: u32,
@@ -262,7 +254,11 @@ impl Renderer {
         })
     }
 
-    fn rasterize(&self, envelope: &PaintEnvelope, viewport: RenderViewport) -> Result<Image, String> {
+    fn rasterize(
+        &self,
+        envelope: &PaintEnvelope,
+        viewport: RenderViewport,
+    ) -> Result<Image, String> {
         let (device_width, device_height) = viewport.device_size();
         let translated = translate_live_paint_list(envelope)
             .map_err(|error| format!("paint translation: {error}"))?;
@@ -298,7 +294,7 @@ impl Renderer {
         tests_root: &Path,
         viewport: RenderViewport,
         is_xml: bool,
-    ) -> Result<LiveryRender, String> {
+    ) -> Result<Image, String> {
         let pipeline_id = self.next_pipeline_id();
         let (css_width, css_height) = viewport.css_size();
         let document = if is_xml {
@@ -338,17 +334,17 @@ impl Renderer {
             .frame(css_width, css_height)
             .expect("Livery WPT reftest layout");
         composite_children(&mut list, &mut children);
-        let table_ledger = session.table_shadow_ledger().cloned().unwrap_or_default();
         let envelope = isolate_image_keys(
-            with_reftest_backdrop(PaintEnvelope::from_list(&list), css_width, css_height, list.root_canvas_color()),
+            with_reftest_backdrop(
+                PaintEnvelope::from_list(&list),
+                css_width,
+                css_height,
+                list.root_canvas_color(),
+            ),
             pipeline_id,
         );
         let envelope = scale_envelope_for_device(envelope, viewport);
-        let image = self.rasterize(&envelope, viewport)?;
-        Ok(LiveryRender {
-            image,
-            table_ledger,
-        })
+        self.rasterize(&envelope, viewport)
     }
 }
 
@@ -390,7 +386,12 @@ fn isolate_image_keys(mut envelope: PaintEnvelope, pipeline_id: PipelineId) -> P
     envelope
 }
 
-fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32, canvas: Option<ColorF>) -> PaintEnvelope {
+fn with_reftest_backdrop(
+    mut envelope: PaintEnvelope,
+    width: u32,
+    height: u32,
+    canvas: Option<ColorF>,
+) -> PaintEnvelope {
     envelope.commands.insert(
         0,
         PaintCmd::DrawRect(RectItem {
@@ -540,7 +541,9 @@ mod tests {
                 fonts: Vec::new(),
                 images: Vec::new(),
             },
-            20, 10, None,
+            20,
+            10,
+            None,
         );
         let PaintCmd::DrawRect(rect) = &envelope.commands[0] else {
             panic!("backdrop is a rectangle");
@@ -665,17 +668,23 @@ mod frame_composite_tests {
         let html = format!("<!doctype html><style>{css}</style>{body}");
         let renderer = Renderer::boot().expect("wgpu device");
         let viewport = RenderViewport::new(96, 96, 1.0).unwrap();
-        let rendered = renderer
+        let image = renderer
             .render_html(&html, &base_dir(&dir), &dir, viewport, false)
             .expect("render reftest");
-        let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&format!("<!doctype html>{body}"));
-        let scene = genet_render::scene_from_scripted_dom(&dom, &[css], 96, 96, None, &Default::default())
-            .expect("render the same document through the scripted scene path");
+        let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&format!(
+            "<!doctype html>{body}"
+        ));
+        let scene =
+            genet_render::scene_from_scripted_dom(&dom, &[css], 96, 96, None, &Default::default())
+                .expect("render the same document through the scripted scene path");
         let (texture, _) = renderer.core.rasterize_scaled(
-            &scene, 96, 96, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
+            &scene,
+            96,
+            96,
+            ColorLoad::Clear(wgpu::Color::WHITE),
+            1.0,
         );
         let scripted = renderer.core.read_rgba8_texture(&texture, 96, 96).unwrap();
-        let image = rendered.image;
         assert_eq!(image.as_raw(), &scripted.rgba);
         assert!(image.get_pixel(32, 14).0[0] < 235, "outset halo");
         assert_eq!(image.get_pixel(32, 32).0, [255; 4], "outset interior");
@@ -702,7 +711,11 @@ mod frame_composite_tests {
         let scene = doc.frame(width, height);
         assert_eq!(doc.last_error(), None);
         let (texture, _) = renderer.core.rasterize_scaled(
-            &scene, width, height, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
+            &scene,
+            width,
+            height,
+            ColorLoad::Clear(wgpu::Color::WHITE),
+            1.0,
         );
         renderer
             .core
@@ -712,12 +725,17 @@ mod frame_composite_tests {
     }
 
     fn groove_differs_from_solid<E: script_engine_api::ScriptEngine>(renderer: &Renderer) {
-        let groove = include_str!("../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-default.html");
-        let solid =
-            include_str!("../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-ridge-default-notref.html");
+        let groove =
+            include_str!("../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-default.html");
+        let solid = include_str!(
+            "../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-ridge-default-notref.html"
+        );
         let groove = scripted_wpt_pixels::<E>(renderer, groove);
         let solid = scripted_wpt_pixels::<E>(renderer, solid);
-        assert!(groove != solid, "groove must differ from the WPT's solid reference");
+        assert!(
+            groove != solid,
+            "groove must differ from the WPT's solid reference"
+        );
     }
 
     #[test]
@@ -739,14 +757,22 @@ mod frame_composite_tests {
         let mut resources = ResourceResponseSnapshot::default();
         let css = "https://wpt.test/fonts/ahem.css";
         let font = "https://wpt.test/fonts/Ahem.ttf";
-        resources.insert(css, ResourceResponse::new(
+        resources.insert(
             css,
-            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/ahem.css").to_vec(),
-        ).with_content_type("text/css"));
-        resources.insert(font, ResourceResponse::new(
+            ResourceResponse::new(
+                css,
+                include_bytes!("../../../tests/fixtures/wpt/tests/fonts/ahem.css").to_vec(),
+            )
+            .with_content_type("text/css"),
+        );
+        resources.insert(
             font,
-            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
-        ).with_content_type("font/ttf"));
+            ResourceResponse::new(
+                font,
+                include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            )
+            .with_content_type("font/ttf"),
+        );
         let url = format!("https://wpt.test/css/css-multicol/fixture.{extension}");
         let content_type = crate::disk_content_type(std::path::Path::new(&url));
         let render = |html: &str, script: Option<&str>| {
@@ -772,7 +798,8 @@ mod frame_composite_tests {
         let actual = Image::from_raw(width, height, render(test, test_script)).unwrap();
         let expected = Image::from_raw(width, height, render(reference, None)).unwrap();
         let viewport = RenderViewport::new(width, height, 1.0).unwrap();
-        let fuzzy = crate::reftest::widen_fuzzy_for_gpu(crate::reftest::parse_fuzzy(test), viewport);
+        let fuzzy =
+            crate::reftest::widen_fuzzy_for_gpu(crate::reftest::parse_fuzzy(test), viewport);
         assert!(
             crate::reftest::images_match(&actual, &expected, Some(fuzzy)),
             "the upstream fixture must match its reference under the WPT runner's GPU tolerance"
@@ -782,11 +809,21 @@ mod frame_composite_tests {
     #[test]
     fn multicolumn_groove_wpt_renders_on_bole_and_vano() {
         let renderer = Renderer::boot().expect("wgpu device");
-        let test = include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
-        let reference = include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
-        let script = Some("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');");
-        scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(&renderer, test, reference, "xht", script);
-        scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(&renderer, test, reference, "xht", script);
+        let test = include_str!(
+            "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht"
+        );
+        let reference = include_str!(
+            "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht"
+        );
+        let script = Some(
+            "if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');",
+        );
+        scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
+            &renderer, test, reference, "xht", script,
+        );
+        scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
+            &renderer, test, reference, "xht", script,
+        );
     }
 
     #[test]
@@ -794,12 +831,20 @@ mod frame_composite_tests {
         let renderer = Renderer::boot().expect("wgpu device");
         for (test, reference) in [
             (
-                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000.xht"),
-                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000-ref.xht"),
+                include_str!(
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000.xht"
+                ),
+                include_str!(
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000-ref.xht"
+                ),
             ),
             (
-                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001.xht"),
-                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001-ref.xht"),
+                include_str!(
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001.xht"
+                ),
+                include_str!(
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001-ref.xht"
+                ),
             ),
         ] {
             scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
@@ -857,8 +902,16 @@ mod frame_composite_tests {
         macro_rules! wpt_pair {
             ($stem:literal) => {
                 (
-                    include_str!(concat!("../../../tests/fixtures/wpt/tests/css/css-multicol/", $stem, ".html")),
-                    include_str!(concat!("../../../tests/fixtures/wpt/tests/css/css-multicol/", $stem, "-ref.html")),
+                    include_str!(concat!(
+                        "../../../tests/fixtures/wpt/tests/css/css-multicol/",
+                        $stem,
+                        ".html"
+                    )),
+                    include_str!(concat!(
+                        "../../../tests/fixtures/wpt/tests/css/css-multicol/",
+                        $stem,
+                        "-ref.html"
+                    )),
                 )
             };
         }
@@ -916,8 +969,11 @@ mod frame_composite_tests {
     #[test]
     fn a_srcdoc_child_uses_the_parents_base_url() {
         let dir = fixture_dir("srcdoc");
-        std::fs::write(base_dir(&dir).join("child.css"), "div { background: rgb(0,0,255) }")
-            .expect("write css");
+        std::fs::write(
+            base_dir(&dir).join("child.css"),
+            "div { background: rgb(0,0,255) }",
+        )
+        .expect("write css");
         let list = composited(
             &dir,
             r#"<body style="margin:0"><iframe srcdoc="<link rel=stylesheet href=child.css><div style='width:20px;height:20px'></div>" style="width:120px;height:80px;border:0;padding:0;display:block"></iframe></body>"#,

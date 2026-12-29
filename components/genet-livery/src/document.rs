@@ -32,9 +32,9 @@ mod author_sheets;
 mod authoring;
 mod colors;
 mod damage;
-mod focus;
 #[cfg(test)]
 mod damage_tests;
+mod focus;
 mod frame;
 #[cfg(all(test, windows))]
 mod line_scroll_tests;
@@ -362,12 +362,6 @@ where
         self.style_session.last_stats()
     }
 
-    pub fn table_shadow_ledger(&self) -> Option<&crate::table_shadow::TableShadowLedger> {
-        self.layout
-            .as_ref()
-            .map(|layout| layout.fragments.table_shadow_ledger())
-    }
-
     pub fn style_set(&self) -> &StyleSet {
         &self.style_set
     }
@@ -384,7 +378,11 @@ where
     }
 
     pub fn marker_text(&self, node: D::NodeId) -> Option<String> {
-        self.layout.as_ref()?.styles.marker_text(node).map(str::to_owned)
+        self.layout
+            .as_ref()?
+            .styles
+            .marker_text(node)
+            .map(str::to_owned)
     }
 
     pub fn rendered_visible(&self, node: D::NodeId) -> bool {

@@ -1358,14 +1358,6 @@ fn retained_table_root_keeps_an_unrelated_table_paint_plane_live() {
     let local_generation = retained.retained_root_relayout_generation;
     assert_table_paint_sources_are_live(&retained, changed);
     assert_table_paint_sources_are_live(&retained, other);
-    let initial_ledger = retained
-        .table_shadow_ledger()
-        .expect("completed table ledger");
-    assert_eq!(
-        initial_ledger.assigned, 2,
-        "one contribution per live table"
-    );
-    assert_eq!(initial_ledger.honored, 2, "each table has a column");
 
     retained.mutate_dom(|dom| {
         let row = by_id(dom, "row");
@@ -1403,14 +1395,6 @@ fn retained_table_root_keeps_an_unrelated_table_paint_plane_live() {
     assert_eq!(generated_ids(&retained, other), other_before);
     assert_table_paint_sources_are_live(&retained, changed);
     assert_table_paint_sources_are_live(&retained, other);
-    let retained_ledger = retained
-        .table_shadow_ledger()
-        .expect("retained table ledger");
-    assert_eq!(
-        retained_ledger.assigned, 2,
-        "aggregate keeps both table entries"
-    );
-    assert_eq!(retained_ledger.honored, 2, "each table keeps its column");
 
     let mut fresh_dom = ScriptedDom::from_serialized_document(final_document);
     let mut fresh_mutations = Vec::new();
@@ -1514,7 +1498,10 @@ fn a_sticky_box_stays_put_in_a_container_that_hides_its_overflow() {
         document.frame(100, 100).expect("scrolled frame");
         let layout = document.layout.as_ref().expect("retained layout");
         let pin = by_id(document.dom(), "pin");
-        let rect = document.sticky_layout(layout).get(pin).map(|fragment| fragment.physical_rect());
+        let rect = document
+            .sticky_layout(layout)
+            .get(pin)
+            .map(|fragment| fragment.physical_rect());
         assert_eq!(rect.map(|rect| rect.y), Some(top), "{overflow}");
     }
 }

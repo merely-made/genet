@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     LiveryLayout, StylePlane,
-    box_tree::is_replaced_element,
+    box_tree::{is_replaced_element, skips_contents},
     layout::{
         Fragment, TablePaintModel, border_width_px, length_percentage_px, order_modified_children,
         z_index_stacking_level,
@@ -71,12 +71,12 @@ mod retained_text;
 mod scopes;
 use scopes::{Scopes, Standing, WindowSlot};
 mod top_layer;
-use top_layer::emit_top_layer;
 use backdrop::{BackdropPaint, is_backdrop_blur};
-pub use nested_scroll::NestedScrollSlot;
 use canvas_slots::{CanvasContent, CanvasSlot};
+pub use nested_scroll::NestedScrollSlot;
 use retained_text::CommandStorage;
 pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit};
+use top_layer::emit_top_layer;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct LiveryPaintList {
@@ -1129,6 +1129,7 @@ fn record_host_leaf_slot<D>(
 {
     if let Some(key) = custom_leaf_key(dom, id)
         && let Some(style) = styles.get(id)
+        && !skips_contents(style, is_replaced_element(dom, id))
         && let Some(fragment) = fragments.get(id)
     {
         let (x, y, width, height) = list.pixels().content_box(style, fragment);
@@ -1222,10 +1223,7 @@ pub(crate) fn paints_as_inline_box<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    if !matches!(
-        style.display,
-        Display::Inline | Display::InlineBlock | Display::InlineGrid
-    ) {
+    if !(style.display.is_inline_level() && !style.display.is_table()) {
         return false;
     }
     let boxes = fragments.boxes();
@@ -1303,11 +1301,22 @@ where
             }
             let background_propagated = scope.canvas_background_source == Some(id);
             let paints_as_inline = paints_as_inline_box(fragments, id, style);
+            let skipped = skips_contents(style, is_replaced_element(dom, id));
             if paints_as_inline {
                 if !background_propagated && !fragments.table_paint_manages_node(id) {
                     emit_inline_element_decoration(dom, styles, text, fragments, id, style, list);
                 }
-                emit_inline_replaced_image(dom, styles, &text.frame, fragments, id, style, list);
+                if !skipped {
+                    emit_inline_replaced_image(
+                        dom,
+                        styles,
+                        &text.frame,
+                        fragments,
+                        id,
+                        style,
+                        list,
+                    );
+                }
             } else if !fragments.table_paint_manages_node(id) {
                 let letters = letters(dom, styles, fragments, id, text);
                 for piece in
@@ -1319,14 +1328,21 @@ where
                         emit_background(list, style, fragment, letters.as_ref());
                     }
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
-                    emit_replaced_image(dom, styles, fragments, list, id, style, fragment);
+                    if !skipped {
+                        emit_replaced_image(dom, styles, fragments, list, id, style, fragment);
+                    }
                     if !fragments.table_paint_uses_collapsed_borders(id) {
                         emit_border_on_edges(list, style, fragment, piece.decoration_edges());
                     }
                 }
             }
-            controls::paint(dom, styles, fragments, id, style, list);
+            if !skipped {
+                controls::paint(dom, styles, fragments, id, style, list);
+            }
             list.add_outline(&text.frame, fragments, id, style, paints_as_inline);
+            if skipped {
+                return Some((Some(style), clips_descendants));
+            }
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
@@ -1367,7 +1383,7 @@ where
                     list.commands.edit().push(PaintCmd::PopClip);
                 }
             }
-            if style.display == Display::ListItem
+            if style.display.is_list_item()
                 && style.list_style_position == ListStylePosition::Outside
                 && let Some(marker) = styles.marker_text(id)
                 && let Some(fragment) = fragments.principal_fragment(id)
@@ -2676,7 +2692,10 @@ pub(crate) fn sort_preserve_3d_runs<D, Item>(
                 .is_some_and(TransformContextFacts::preserves_3d)
         })
     };
-    let run_key = |item: &Item| { let (level, id) = stacking_key(item); (level, context(id)) };
+    let run_key = |item: &Item| {
+        let (level, id) = stacking_key(item);
+        (level, context(id))
+    };
     let mut start = 0;
     while start < items.len() {
         let key = run_key(&items[start]);
@@ -2726,7 +2745,9 @@ fn emit_children_in_stacking_order<D>(
         None,
     );
     items.sort_by_key(|item| item.level);
-    sort_preserve_3d_runs(dom, styles, fragments, &mut items, |item| (item.level, item.id));
+    sort_preserve_3d_runs(dom, styles, fragments, &mut items, |item| {
+        (item.level, item.id)
+    });
     let roots = items
         .iter()
         .filter(|item| item.pseudo.is_none())
@@ -2800,6 +2821,12 @@ fn collect_stacking_items<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    if styles
+        .get(parent)
+        .is_some_and(|style| skips_contents(style, is_replaced_element(dom, parent)))
+    {
+        return;
+    }
     let add_pseudo = |items: &mut Vec<StackingItem<D::NodeId>>, pseudo, scopes: &Scopes| {
         if let Some((style, _)) = fragments.positioned_pseudo(styles, parent, pseudo) {
             let own = fragments
@@ -3183,7 +3210,11 @@ fn emit_normal_children<'a, D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    if is_text_area(dom, parent) {
+    if is_text_area(dom, parent)
+        || styles
+            .get(parent)
+            .is_some_and(|style| skips_contents(style, is_replaced_element(dom, parent)))
+    {
         return;
     }
     let child_ids = in_flow_children(dom, styles, fragments, parent);
@@ -3273,12 +3304,13 @@ where
     if let Some(level) = z_index_stacking_level(styles, id, flex_grid_item) {
         return Some(StackingOrder::Context(level));
     }
-    let context =
-        TransformContextFacts::for_box(style, is_replaced_element(dom, id), flex_grid_item);
+    let replaced = is_replaced_element(dom, id);
+    let context = TransformContextFacts::for_box(style, replaced, flex_grid_item);
     if style.opacity.value() < 1.0
         || !style.filter.is_none()
         || context.establishes_stacking_context()
         || !style.clip_path.is_none()
+        || skips_contents(style, replaced)
         || matches!(style.position, Position::Fixed | Position::Sticky)
     {
         Some(StackingOrder::Context(0))
@@ -3404,7 +3436,10 @@ pub(crate) fn transform_spec(
         matrix
     };
     let (origin, transform) = if matrix.is_affine() {
-        (origin, Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix))
+        (
+            origin,
+            Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix),
+        )
     } else {
         (LayoutPoint::new(0.0, 0.0), matrix)
     };
@@ -3487,7 +3522,11 @@ where
     ))
 }
 
-type TransformParent<'a> = (&'a ComputedValues, &'a buckram::Fragment, TransformContextFacts);
+type TransformParent<'a> = (
+    &'a ComputedValues,
+    &'a buckram::Fragment,
+    TransformContextFacts,
+);
 
 pub(crate) fn transform_parent<'a, D>(
     dom: &D,
@@ -3552,8 +3591,7 @@ where
 fn flatten_onto_plane(matrix: Matrix3D) -> Matrix3D {
     let m = matrix.0;
     Matrix3D([
-        m[0], m[1], 0.0, m[3], m[4], m[5], 0.0, m[7], 0.0, 0.0, 1.0, 0.0,
-        m[12], m[13], 0.0, m[15],
+        m[0], m[1], 0.0, m[3], m[4], m[5], 0.0, m[7], 0.0, 0.0, 1.0, 0.0, m[12], m[13], 0.0, m[15],
     ])
 }
 
@@ -3740,7 +3778,7 @@ fn collect_deferred_inline_decorations<D>(
             {
                 elements.push((id, line));
             }
-            if style.display == Display::Inline {
+            if style.display.is_inline_flow() {
                 for child in dom.flat_children(id) {
                     if is_inline_node(dom, styles, child) {
                         collect_deferred_inline_decorations(
@@ -3816,7 +3854,7 @@ fn emit_inline_descendant_decorations<D>(
         return;
     }
     emit_inline_element_decoration(dom, styles, text, fragments, id, style, list);
-    if style.display == Display::Inline {
+    if style.display.is_inline_flow() {
         for child in dom.flat_children(id) {
             if is_inline_node(dom, styles, child) {
                 emit_inline_descendant_decorations(
@@ -3870,7 +3908,7 @@ fn emit_inline_element_decoration<D>(
             emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
             emit_inline_border(list, style, fragment, index == 0, index == last);
         }
-    } else if matches!(style.display, Display::InlineBlock | Display::InlineGrid)
+    } else if (style.display.is_atomic_inline() && !style.display.is_table())
         && let Some(fragment) = fragments
             .get(id)
             .filter(|fragment| paintable_fragment(fragment))
@@ -4090,11 +4128,9 @@ where
     match dom.kind(id) {
         NodeKind::Text | NodeKind::CdataSection => true,
         NodeKind::Element => styles.get(id).is_some_and(|style| {
-            matches!(
-                style.display,
-                Display::Inline | Display::InlineBlock | Display::InlineGrid
-            ) && !matches!(style.position, Position::Absolute | Position::Fixed)
-                && !(style.display == Display::Inline
+            (style.display.is_inline_level() && !style.display.is_table())
+                && !matches!(style.position, Position::Absolute | Position::Fixed)
+                && !(style.display.is_inline_flow()
                     && dom.flat_children(id).any(|child| {
                         !is_inline_node(dom, styles, child)
                             && !styles

@@ -361,7 +361,6 @@ css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a } .t { disp
 .text 0 0 20 10
 <div style="width: 300px"><div class=t style="width: min-content"><div class=r><div class=a style="max-width: 20px">xxxxxxxxxx</div><div class=b style="min-width: 40px">zz</div></div></div></div>
 == float with content: stretch
-.differs tables are sized before their container
 .box t 0 0 80 10
 .box a 0 0 50 10
 .box b 50 0 30 10

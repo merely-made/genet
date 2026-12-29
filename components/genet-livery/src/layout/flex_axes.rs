@@ -1,7 +1,7 @@
 use buckram::{Direction, FlowAxes, PhysicalSide};
 use livery::values::{
-    ContentAlignment, ContentPosition, Display, FlexDirection as CssFlexDirection,
-    FlexWrap as CssFlexWrap, OverflowPosition, SelfAlignment, SelfPosition, Size as CssSize,
+    ContentAlignment, ContentPosition, FlexDirection as CssFlexDirection, FlexWrap as CssFlexWrap,
+    OverflowPosition, SelfAlignment, SelfPosition, Size as CssSize,
 };
 use taffy::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignmentSafety,
@@ -264,6 +264,6 @@ pub(in crate::layout) fn map_flex_child_self_alignment(
     (parent, parent_flow): (&ComputedValues, FlowAxes),
     (subject, subject_flow): (&ComputedValues, FlowAxes),
 ) {
-    debug_assert_eq!(parent.display, Display::Flex);
+    debug_assert!(parent.display.is_flex());
     style.align_self = FlexAxes::of(parent, parent_flow).align_self(parent, subject, subject_flow);
 }

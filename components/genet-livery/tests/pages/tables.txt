@@ -378,7 +378,6 @@ css: html, body { margin: 0 } body { font: 10px/1 a; width: 200px } table { bord
 .text 0 20 80 10
 <div class=l style="float: left; width: 150px; height: 20px"></div><table class=t><tr><td class=a>aaaaaaaa</table>
 == a table in a float
-.differs tables are sized before their container
 .box x 0 0 40 10
 .box t 0 0 40 10
 .box a 0 0 40 10

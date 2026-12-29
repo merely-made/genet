@@ -29,12 +29,14 @@ impl<D: LayoutDom, P> Copy for Sources<'_, D, P> {}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Inherited<'a> {
+    pub(crate) item: bool,
     pub(crate) style: Option<&'a ComputedValues>,
     pub(crate) custom: Option<&'a CustomProperties>,
     pub(crate) containers: &'a [ContainerSnapshot],
 }
 
 pub(crate) struct Resolved {
+    children_are_items: bool,
     pub(crate) computed: ComputedValues,
     pub(crate) custom: CustomProperties,
     containers: Option<Vec<ContainerSnapshot>>,
@@ -43,6 +45,7 @@ pub(crate) struct Resolved {
 impl Resolved {
     pub(crate) fn inherited<'a>(&'a self, outer: &'a [ContainerSnapshot]) -> Inherited<'a> {
         Inherited {
+            item: self.children_are_items,
             style: Some(&self.computed),
             custom: Some(&self.custom),
             containers: self.containers.as_deref().unwrap_or(outer),
@@ -191,14 +194,18 @@ where
         if !crate::TABLE_LAYOUT {
             flatten_table_display(&mut computed);
         }
-        if sources.style_set.is_page {
-            let (shown, own) = own_display::settle(self.dom(), id, computed.display);
-            computed.display = shown;
-            self.plane.keep_own_display(id, own);
-        }
         if self.plane.in_top_layer(id) {
             top_layer::lift(&mut computed);
         }
+        let adjustment = own_display::adjust(
+            self.dom(),
+            id,
+            &mut computed,
+            is_root,
+            inherited.item,
+            sources.style_set.is_page,
+        );
+        self.plane.keep_own_display(id, adjustment);
         if is_root {
             self.plane.values.insert(id, computed.clone());
         }
@@ -208,6 +215,8 @@ where
                 .collect()
         });
         let resolved = Resolved {
+            children_are_items: computed.display.holds_items()
+                || (computed.display == Display::Contents && inherited.item),
             computed,
             custom,
             containers,
@@ -419,11 +428,11 @@ fn inherits_explicitly(taken: PropertySet) -> bool {
 fn has_generated_box(style: &ComputedValues) -> bool {
     match style.position {
         Position::Absolute | Position::Fixed => {
-            matches!(style.display, Display::Inline | Display::Block)
+            matches!(style.display, Display::INLINE | Display::BLOCK)
                 && style.content.single_image().is_none()
         },
         position => {
-            style.display == Display::Inline
+            style.display.is_inline_flow()
                 && position == Position::Static
                 && style.float == Float::None
         },

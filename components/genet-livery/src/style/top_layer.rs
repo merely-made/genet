@@ -7,14 +7,14 @@ pub(super) fn lift(style: &mut ComputedValues) {
         style.position = Position::Absolute;
     }
     if style.display == Display::Contents {
-        style.display = Display::Block;
+        style.display = Display::BLOCK;
     }
 }
 
 pub(super) fn lift_backdrop(style: &mut ComputedValues) {
     lift(style);
     if style.display != Display::None {
-        style.display = Display::Block;
+        style.display = Display::BLOCK;
     }
 }
 

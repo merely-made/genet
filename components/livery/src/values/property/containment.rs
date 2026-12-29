@@ -3,6 +3,13 @@ use cssparser::Parser;
 use super::*;
 use crate::values::read::{is_custom_ident, whole};
 
+keyword_value! {
+    pub enum ContentVisibility {
+        Visible => "visible",
+        Hidden => "hidden",
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contain(u8);
 
@@ -118,6 +125,45 @@ impl fmt::Display for Contain {
             first = false;
         }
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ContainIntrinsicLength {
+    None,
+    Length(Length),
+}
+
+impl ContainIntrinsicLength {
+    pub const fn length(self) -> Option<Length> {
+        match self {
+            Self::None => None,
+            Self::Length(length) => Some(length),
+        }
+    }
+}
+
+impl FromStr for ContainIntrinsicLength {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let input = input.trim();
+        if input.eq_ignore_ascii_case("none") {
+            return Ok(Self::None);
+        }
+        let length = input.parse::<Length>()?;
+        (length.value >= 0.0)
+            .then_some(Self::Length(length))
+            .ok_or_else(|| ParseError::expected("a non-negative length"))
+    }
+}
+
+impl fmt::Display for ContainIntrinsicLength {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => formatter.write_str("none"),
+            Self::Length(length) => length.fmt(formatter),
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, NodeKind};
-use livery::values::{Display, Overflow};
+use livery::values::Overflow;
 
 use crate::{
     LiveryLayout, StylePlane, ancestor_scroll, element_geometry, inline_boxes, is_scroll_container,
@@ -171,7 +171,7 @@ where
                 && self
                     .styles
                     .get(*id)
-                    .is_some_and(|style| style.display != Display::Inline)
+                    .is_some_and(|style| !style.display.is_inline_flow())
         };
         let own = self.fragments.outer_box(node)?;
         let mut around = carriers(self.fragments, node);

@@ -23,6 +23,78 @@ fn retained(
 }
 
 #[test]
+fn display_blockifies_by_box_parent_without_flattening_the_inside_role() {
+    let dom = StaticDocument::parse(
+        "<!DOCTYPE html><html class=root><body><div class=holder><div class=contents>\
+         <span class=item>item</span></div></div><span class=atom><span>word</span></span>\
+         <span class=float></span><span class=fixed></span><span class=off></span></body></html>",
+    );
+    let style = "html { display: contents }
+        .holder { display: flex } .contents { display: contents }
+        .item, .atom, .float, .fixed { display: inline flex }
+        .float { float: left } .fixed { position: fixed }
+        .off { position: absolute; display: none }";
+    let ids = ["root", "contents", "item", "atom", "float", "fixed", "off"]
+        .map(|class| dom.first_with_class(dom.document(), class).unwrap());
+    let styles = StyleSet::page(&[style]);
+    let mut page = LiveryDocument::new(dom, styles, Device::screen(200.0, 100.0));
+    page.frame(200, 100).unwrap();
+    for (id, expected) in ids.into_iter().zip([
+        "block",
+        "contents",
+        "flex",
+        "inline-flex",
+        "flex",
+        "flex",
+        "none",
+    ]) {
+        assert_eq!(
+            page.computed_style(id, "display").as_deref(),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn content_visibility_keeps_the_outer_box_and_restores_its_contents() {
+    use paint_list_api::{ColorF, PaintCmd, PaintList};
+
+    let dom = StaticDocument::parse("<!doctype html><div class=card><div class=child></div></div>");
+    let [card, child] =
+        ["card", "child"].map(|class| dom.first_with_class(dom.document(), class).unwrap());
+    let styles = StyleSet::page(&[
+        ".card { width: max-content; height: max-content; background: lime; \
+             contain-intrinsic-size: 30px 20px; contain-intrinsic-width: 40px; } \
+         .child { width: 120px; height: 60px; background: red; }",
+    ]);
+    let mut page = LiveryDocument::new(dom, styles, Device::screen(200.0, 100.0));
+    page.frame(200, 100).unwrap();
+    let initial_child = page.fragment_rect(child).unwrap();
+
+    page.insert_author_rule(0, ".card { content-visibility: hidden; }", 2)
+        .unwrap();
+    let frame = page.frame(200, 100).unwrap();
+    let fills = |color| {
+        frame
+            .commands()
+            .iter()
+            .any(|cmd| matches!(cmd, PaintCmd::DrawRect(rect) if rect.color == color))
+    };
+    assert!(fills(ColorF::new(0.0, 1.0, 0.0, 1.0)));
+    assert!(!fills(ColorF::new(1.0, 0.0, 0.0, 1.0)));
+    assert_eq!(&page.content_rect(card).unwrap()[2..], &[40.0, 20.0]);
+    assert_eq!(page.fragment_rect(child), None);
+    assert_eq!(
+        page.computed_style(card, "contain").as_deref(),
+        Some("none")
+    );
+
+    page.delete_author_rule(0, 2).unwrap();
+    page.frame(200, 100).unwrap();
+    assert_eq!(page.fragment_rect(child), Some(initial_child));
+}
+
+#[test]
 fn computed_style_serializes_longhands_and_custom_properties() {
     let (mut retained, card) = retained(
         ".card { --accent: #ff0000; color: var(--accent); width: 50px; margin-top: 1em; }",

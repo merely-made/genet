@@ -65,9 +65,8 @@ fn over(top: ColorF, below: ColorF) -> ColorF {
     if alpha <= 0.0 || below_alpha <= 0.0 {
         return top;
     }
-    let mix = |top_part: f32, below_part: f32| {
-        (top_part * top.a + below_part * below_alpha) / alpha
-    };
+    let mix =
+        |top_part: f32, below_part: f32| (top_part * top.a + below_part * below_alpha) / alpha;
     ColorF::new(
         mix(top.r, below.r),
         mix(top.g, below.g),
@@ -96,6 +95,9 @@ pub(super) fn record_frame_slot<D>(
     let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) else {
         return;
     };
+    if crate::box_tree::skips_contents(style, true) {
+        return;
+    }
     let (x, y, width, height) = list.pixels().content_box(style, fragment);
     if width <= 0.0 || height <= 0.0 {
         return;

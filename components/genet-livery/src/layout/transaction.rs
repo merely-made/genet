@@ -158,14 +158,12 @@ where
         None,
     );
 
-    state.apply_buckram_table_layout();
-    let table_paint = state.table_paint_plane();
-    let tables = table_paint.fragments();
+    state.prepare_tables();
     let mut settled = SettledBoxes::new();
     let mut positioned_intrinsics = HashMap::new();
     let mut to_measure = None;
     let mut rounds = 0;
-    let mut fragments = loop {
+    let (mut fragments, table_paint) = loop {
         rounds += 1;
         state.tree.compute_layout_with_measure(
             root,
@@ -177,6 +175,8 @@ where
                 measure_text_algorithm_node(known, available, context)
             },
         );
+        let table_paint = state.table_paint_plane();
+        let tables = table_paint.fragments();
         let mut fragments = FragmentTree::default();
         let mut output = FragmentOutput {
             fragments: &mut fragments,
@@ -207,7 +207,10 @@ where
                 matches!(
                     boxes[*box_id].positioning,
                     PositioningScheme::Absolute | PositioningScheme::Fixed
-                ) && boxes[*box_id].display.internal_table.is_none()
+                ) && matches!(
+                    boxes[*box_id].display.internal_table,
+                    None | Some(InternalTableRole::Wrapper)
+                )
             })
             .collect::<Vec<_>>();
         positioned_intrinsics.extend(positioned_intrinsic_sizes(
@@ -235,24 +238,12 @@ where
             &positioned_intrinsics,
             &mut settled,
         );
-        if resized.nodes.is_empty() || rounds == POSITIONED_ROUNDS {
-            break fragments;
+        if !resized.repeat || rounds == POSITIONED_ROUNDS {
+            break (fragments, table_paint);
         }
-        state.format_rows_around(&resized.nodes);
+        state.tree.clear_layout_around(&resized.nodes);
         to_measure = Some(resized.to_measure);
     };
-    state.verify_table_layout(|box_id| {
-        fragments
-            .fragments_for_box(box_id)
-            .next()
-            .map(|fragment| Fragment {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
-    });
-    let table_shadow = std::mem::take(&mut state.table_shadow);
     drop(state);
     apply_relative_positioning(
         &mut fragments,
@@ -283,7 +274,6 @@ where
         LayoutResult::new(boxes.into_tree(), fragments),
         None,
         table_paint,
-        table_shadow,
     ))
 }
 
@@ -299,22 +289,13 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let pass = format_inline_groups(
-        dom,
-        styles,
-        &boxes,
-        viewport,
-        text,
-        image_sources,
-        None,
-    )?
-    .ok_or_else(|| LayoutError::retained_state("a full pass reuses nothing"))?;
+    let pass = format_inline_groups(dom, styles, &boxes, viewport, text, image_sources, None)?
+        .ok_or_else(|| LayoutError::retained_state("a full pass reuses nothing"))?;
     let mut layout = LiveryLayout::new(
         viewport,
         LayoutResult::new(boxes.into_tree(), pass.fragments),
         Some(pass.text_frame),
         pass.table_paint,
-        pass.table_shadow,
     );
     layout.replay = pass.replay;
     Ok(layout)
@@ -325,7 +306,6 @@ pub(in crate::layout) struct InlinePass<Id> {
     pub(in crate::layout) fragments: FragmentTree,
     pub(in crate::layout) text_frame: TextFrame<Id>,
     pub(in crate::layout) table_paint: TablePaintPlane,
-    pub(in crate::layout) table_shadow: TableShadowLedger,
     pub(in crate::layout) replay: ReplayPlane,
     pub(in crate::layout) reused: Vec<Reused>,
 }
@@ -411,15 +391,13 @@ where
     };
 
     state.text_batch.flush(text);
-    state.apply_buckram_table_layout(text)?;
+    state.prepare_tables();
     text_batch::check_errors(&state.tree)?;
-    let table_paint = state.table_paint_plane();
-    let tables = table_paint.fragments();
     let mut settled = SettledBoxes::new();
     let mut positioned_intrinsics = HashMap::new();
     let mut to_measure = None;
     let mut rounds = 0;
-    let (mut fragments, mut text_frame, laid_out, placements) = loop {
+    let (mut fragments, mut text_frame, laid_out, placements, table_paint) = loop {
         rounds += 1;
         compute_pass(
             &mut state.tree,
@@ -440,12 +418,14 @@ where
         );
         text_batch::check_errors(&state.tree)?;
         if let Some(reuse) = reuse {
-            reuse.note_unanswered(&state.tree);
+            reuse.note_unanswered(&state.tree, false);
             if reuse.has_missed() {
                 return Ok(None);
             }
         }
         populate_inline_baselines(&mut state.tree);
+        let table_paint = state.table_paint_plane();
+        let tables = table_paint.fragments();
         let mut text_frame = TextFrame::default();
         let mut fragments = FragmentTree::default();
         let mut output = FragmentOutput {
@@ -483,7 +463,10 @@ where
                 matches!(
                     boxes[*box_id].positioning,
                     PositioningScheme::Absolute | PositioningScheme::Fixed
-                ) && boxes[*box_id].display.internal_table.is_none()
+                ) && matches!(
+                    boxes[*box_id].display.internal_table,
+                    None | Some(InternalTableRole::Wrapper)
+                )
             })
             .collect::<Vec<_>>();
         let (stood_in, positioned): (Vec<_>, Vec<_>) = positioned
@@ -505,11 +488,15 @@ where
             },
         ));
         text_batch::check_errors(&state.tree)?;
-        if let Some(reuse) = reuse {
-            let reused = stood_in.iter();
-            positioned_intrinsics.extend(
-                reused.filter_map(|(box_id, _)| Some((*box_id, reuse.positioned(*box_id)?))),
-            );
+        let reused_positions = stood_in
+            .iter()
+            .filter_map(|&(box_id, node)| Some((box_id, (node, reuse?.positioned(box_id)?))))
+            .collect::<HashMap<_, _>>();
+        for (&box_id, &(_, position)) in &reused_positions {
+            settled.insert(box_id, position.settled);
+            if let Some(intrinsic) = position.intrinsic {
+                positioned_intrinsics.insert(box_id, intrinsic);
+            }
         }
         let laid_out = reuse.map(|_| {
             let sources = state
@@ -537,15 +524,6 @@ where
             viewport_height,
             laid_out.as_ref(),
         );
-        if let Some(reuse) = reuse {
-            let stood_in = stood_in.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
-            for placement in placements.iter().filter(|p| stood_in.contains(&p.box_id)) {
-                reuse.note_resized(placement);
-            }
-            if reuse.has_missed() {
-                return Ok(None);
-            }
-        }
         let resized = settle_positioned_sizes(
             &mut state.tree,
             &positioned,
@@ -553,29 +531,36 @@ where
             &positioned_intrinsics,
             &mut settled,
         );
-        if resized.nodes.is_empty() || rounds == POSITIONED_ROUNDS {
-            break (fragments, text_frame, laid_out, placements);
+        if !resized.repeat || rounds == POSITIONED_ROUNDS {
+            if let Some(reuse) = reuse {
+                let stood_in = stood_in.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
+                for placement in placements.iter().filter(|p| stood_in.contains(&p.box_id)) {
+                    reuse.note_resized(placement);
+                }
+                reuse.note_unanswered(&state.tree, true);
+                if reuse.has_missed() {
+                    return Ok(None);
+                }
+            }
+            break (fragments, text_frame, laid_out, placements, table_paint);
         }
-        state.format_rows_around(text, &resized.nodes)?;
+        state.tree.clear_layout_around(&resized.nodes);
+        for placement in &placements {
+            if let Some(&(node, position)) = reused_positions.get(&placement.box_id) {
+                position
+                    .settled
+                    .apply_to(&mut state.tree, node, &placement.style);
+            }
+        }
         to_measure = Some(resized.to_measure);
     };
-    state.verify_table_layout(|box_id| {
-        fragments
-            .fragments_for_box(box_id)
-            .next()
-            .map(|fragment| Fragment {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
-    });
     let positioned = placements
         .iter()
         .map(|placement| {
             let replay = PositionedReplay {
                 intrinsic: positioned_intrinsics.get(&placement.box_id).copied(),
                 inline_size: placement.formatter_inline_size(),
+                settled: settled.get(&placement.box_id).copied().unwrap_or_default(),
             };
             (placement.box_id, replay)
         })
@@ -604,7 +589,6 @@ where
         },
         None => Vec::new(),
     };
-    let table_shadow = std::mem::take(&mut state.table_shadow);
     drop(state);
     apply_relative_positioning(
         &mut fragments,
@@ -634,7 +618,6 @@ where
         fragments,
         text_frame,
         table_paint,
-        table_shadow,
         replay,
         reused,
     }))

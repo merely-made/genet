@@ -29,7 +29,7 @@ pub use borders::{
     TableBorderResolutionError, TableBorderSide, TableBorderSides, TableBorderSource,
     TableBorderSources, TableBorderStyle, TableGridEdge, collect_table_border_candidates,
     compare_table_border_candidates, project_collapsed_border_metrics,
-    resolve_table_border_candidates,
+    resolve_table_border_candidates, resolve_table_borders,
 };
 pub use cells::{TableCellOutput, TableCellPlacement, TableCellRequest};
 pub use columns::{TableColumns, size_table_columns};

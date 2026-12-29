@@ -33,7 +33,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         clippy::too_many_arguments,
         reason = "borrowed layout and its caller-owned inputs"
     )]
-    pub(in crate::layout) fn relayout_changed<D: LayoutDom<NodeId = Id>>(
+    pub(crate) fn relayout_changed<D: LayoutDom<NodeId = Id>>(
         &mut self,
         dom: &D,
         cascade: &StylePlane<Id>,
@@ -294,7 +294,10 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             if in_place && let Some(alone) = self.replay.alone(id) {
                 let mut above = std::iter::successors(Some(id), |id| boxes[*id].parent());
                 return above
-                    .all(|id| boxes[id].display.internal_table.is_none())
+                    .all(|id| {
+                        boxes[id].display.internal_table.is_none()
+                            && boxes[id].positioning.is_in_flow()
+                    })
                     .then_some((alone, path));
             }
             current = css_box.parent();
@@ -342,7 +345,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             LayoutResult::new(self.buckram.take_box_tree(), pass.fragments),
             Some(pass.text_frame),
             TablePaintPlane::default(),
-            TableShadowLedger::default(),
         );
         local.prepare_text_controls(dom, styles, text, dom.document(), Some(&region_nodes));
         self.buckram.replace_box_tree(local.buckram.take_box_tree());
@@ -429,14 +431,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
     ) -> Result<Option<(InlinePass<Id>, HashSet<BoxId>)>, LayoutError> {
-        if self
-            .table_paint
-            .tables
-            .keys()
-            .any(|grid| !boxes.contains_box(*grid))
-        {
-            return Ok(None);
-        }
         for _ in 0..MAX_PASSES {
             let reuse = phase!(
                 "region",
@@ -448,10 +442,11 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                     boxes
                 )
             );
-            if reuse
-                .region()
-                .iter()
-                .any(|id| boxes[*id].display.internal_table.is_some())
+            if alone.is_some()
+                && reuse
+                    .region()
+                    .iter()
+                    .any(|id| boxes[*id].display.internal_table.is_some())
             {
                 return Ok(None);
             }
@@ -479,8 +474,15 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 return Ok(None);
             }
             let known = laid_out.len();
+            let mut positioned = HashSet::new();
             for id in missed {
                 lay_out_with_ancestors(boxes, id, &mut laid_out);
+                if let Some(root) = std::iter::successors(Some(id), |id| boxes[*id].parent())
+                    .find(|id| !boxes[*id].positioning.is_in_flow())
+                    && positioned.insert(root)
+                {
+                    laid_out.extend(super::scroll_batch_admit::box_subtree(boxes, root));
+                }
             }
             if laid_out.len() == known {
                 return Ok(None);
@@ -514,12 +516,15 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }
         let mut replay = std::mem::take(&mut self.replay);
         phase!("  adopt", replay.adopt(pass.replay, region, &boxes));
+        self.table_paint
+            .tables
+            .retain(|grid, _| boxes.contains_box(*grid) && !region.contains(grid));
+        self.table_paint.tables.extend(pass.table_paint.tables);
         let mut next = Self::new(
             self.viewport,
             LayoutResult::new(boxes.into_tree(), pass.fragments),
             Some(pass.text_frame),
             std::mem::take(&mut self.table_paint),
-            std::mem::take(&mut self.table_shadow),
         );
         next.prepare_text_controls(dom, styles, text, dom.document(), Some(&region_nodes));
         let fresh = next.text_frame.take().unwrap_or_default();

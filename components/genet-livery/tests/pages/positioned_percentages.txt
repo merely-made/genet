@@ -247,7 +247,6 @@ css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
 <div class="r"><table class="x" style="right: 0; width: 50px; border-spacing: 0"><tr><td style="padding: 0">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</td></tr></table></div>
 == a table with a width in percent
 .css .r { position: relative; width: 300px; height: 100px } .x { position: absolute }
-.differs tables are sized before their container
 .box r 0 0 300 100
 .box p 0 0 100 0
 .box x 150 0 150 10
@@ -358,7 +357,6 @@ css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
 <div class="o" style="width: 260px; overflow: hidden"><table class="t"><tr><td class="a">6.02 s</td><td class="b">0.8 ms</td><td class="c">select 3 of listbox</td><td class="d">handled by the view</td></tr></table></div>
 == a narrow box, right to left
 .css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
-.differs columns of a table run from left to right
 .box o 0 0 260 14
 .box t -304 0 564 14
 .box a 184 0 76 14
@@ -372,7 +370,6 @@ css: html { scrollbar-width: none } body { margin: 0; font: 10px/1 a }
 <div class="o" dir="rtl" style="width: 260px; overflow: hidden"><table class="t"><tr><td class="a">6.02 s</td><td class="b">0.8 ms</td><td class="c">select 3 of listbox</td><td class="d">handled by the view</td></tr></table></div>
 == a wide box, right to left
 .css table { border-collapse: collapse; width: 100% } th, td { padding: 2px 8px; white-space: nowrap; text-align: start }
-.differs columns of a table run from left to right
 .box o 0 0 760 14
 .box t 0 0 760 14
 .box a 657.594 0 102.406 14

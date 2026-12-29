@@ -191,7 +191,7 @@ where
             .get(parent)
             .filter(|style| style.display != Display::Contents)
     })
-    .filter(|style| style.display != Display::Inline);
+    .filter(|style| !style.display.is_inline_flow());
     let value = computed.used_justify_self(parent);
     let flow = boxes.containing_flow(wrapper.unwrap_or(box_id));
     if value.position == css::SelfPosition::Stretch {

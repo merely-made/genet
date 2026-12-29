@@ -44,6 +44,38 @@ where
         return Ok(RetainedRootFormatting::PromoteParent);
     }
     let table_root = boxes[root_box].display.internal_table == Some(InternalTableRole::Wrapper);
+    let depends_on_changed_contents =
+        std::iter::successors(Some(root_box), |id| boxes[*id].parent())
+            .filter(|id| !boxes[*id].positioning.is_in_flow())
+            .any(|id| {
+                let css_box = &boxes[id];
+                styles.of_box(css_box).is_some_and(|style| {
+                    let (size, limits, insets) = if css_box.flow.is_horizontal() {
+                        (
+                            style.width,
+                            [style.min_width, style.max_width],
+                            [&style.left, &style.right],
+                        )
+                    } else {
+                        (
+                            style.height,
+                            [style.min_height, style.max_height],
+                            [&style.top, &style.bottom],
+                        )
+                    };
+                    let shrink_to_fit = size == CssSize::Auto && insets.contains(&&Inset::Auto);
+                    let content_sized = |size| {
+                        !matches!(
+                            size,
+                            CssSize::Auto | CssSize::None | CssSize::Value(_) | CssSize::Stretch
+                        )
+                    };
+                    shrink_to_fit || content_sized(size) || limits.into_iter().any(content_sized)
+                })
+            });
+    if depends_on_changed_contents {
+        return Ok(RetainedRootFormatting::Unsupported);
+    }
     let supported = if table_root {
         supports_retained_table_root_formatting(boxes, root_box)
     } else {
@@ -132,7 +164,7 @@ where
         Vec::new(),
     );
     state.text_batch.flush(text);
-    state.apply_buckram_table_layout(text)?;
+    state.prepare_tables();
     text_batch::check_errors(&state.tree)?;
     state.tree.compute_layout_with_measure(
         formatter_root,
@@ -182,18 +214,6 @@ where
         styles,
     )?;
     *formatted_fragments += fragments.len();
-    state.verify_table_layout(|box_id| {
-        fragments
-            .fragments_for_box(box_id)
-            .next()
-            .map(|fragment| Fragment {
-                x: fragment.x,
-                y: fragment.y,
-                width: fragment.width,
-                height: fragment.height,
-            })
-    });
-    let table_shadow = std::mem::take(&mut state.table_shadow);
     let [local_root] = fragments.fragment_ids_for_box(root_box) else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
@@ -222,7 +242,6 @@ where
         LayoutResult::new(boxes.into_tree(), fragments),
         Some(text_frame),
         table_paint,
-        table_shadow,
     );
     fresh.prepare_text_controls(dom, styles, text, node, None);
     Ok(RetainedRootFormatting::Formatted(Box::new(fresh)))

@@ -17,9 +17,7 @@ where
         buckram: LayoutResult<Id>,
         text_frame: Option<TextFrame<Id>>,
         table_paint: TablePaintPlane,
-        mut table_shadow: TableShadowLedger,
     ) -> Self {
-        table_shadow.materialize_summary();
         Self {
             borrowed_revision: scroll_batch_delta::next_revision(),
             viewport,
@@ -27,7 +25,6 @@ where
             buckram,
             text_frame,
             table_paint,
-            table_shadow,
             replay: ReplayPlane::default(),
         }
     }
@@ -133,8 +130,6 @@ where
     pub(crate) fn reconcile_identifiers(&mut self, previous: &Self) {
         let identities = self.buckram.reconcile_identifiers(&previous.buckram);
         self.table_paint.remap_box_ids(&identities);
-        self.table_shadow
-            .remap_box_ids(|box_id| identities.box_id(box_id));
         self.replay.remap(|box_id| identities.box_id(box_id));
     }
 
@@ -203,14 +198,7 @@ where
                     .table_paint
                     .tables
                     .keys()
-                    .any(|grid| box_is_descendant_of(fresh_boxes, *grid, fresh_root_box))
-                || !self.table_shadow.can_replace_subtree(
-                    &fresh.table_shadow,
-                    self.buckram.boxes(),
-                    fresh_boxes,
-                    root_box,
-                    fresh_root_box,
-                ))
+                    .any(|grid| box_is_descendant_of(fresh_boxes, *grid, fresh_root_box)))
         {
             return false;
         }
@@ -245,13 +233,6 @@ where
             };
             self.table_paint.replace_subtree_from(
                 &fresh.table_paint,
-                self.buckram.boxes(),
-                fresh_boxes,
-                root_box,
-                fresh_root_box,
-            );
-            self.table_shadow.replace_subtree_from(
-                &fresh.table_shadow,
                 self.buckram.boxes(),
                 fresh_boxes,
                 root_box,
@@ -609,9 +590,9 @@ where
         let continued = first
             .filter(|piece| piece.fragmentainer().is_some())
             .map(TreeFragment::box_id);
-        first.into_iter().chain(
-            parts.take_while(move |piece| Some(piece.box_id()) == continued),
-        )
+        first
+            .into_iter()
+            .chain(parts.take_while(move |piece| Some(piece.box_id()) == continued))
     }
 
     pub fn get(&self, node: Id) -> Option<&TreeFragment> {
@@ -710,10 +691,6 @@ where
     pub(crate) fn table_cell_requires_clip(&self, node: Id) -> bool {
         self.own_boxes(node)
             .any(|box_id| self.table_paint.clips_cell(self.buckram.boxes(), box_id))
-    }
-
-    pub fn table_shadow_ledger(&self) -> &TableShadowLedger {
-        &self.table_shadow
     }
 
     pub(crate) fn text_frame(&self) -> Option<&TextFrame<Id>> {

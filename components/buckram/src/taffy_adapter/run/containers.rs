@@ -69,7 +69,7 @@ impl AlgorithmRun<'_> {
         };
         let mut content_block = || {
             if is_contained {
-                return 0.0;
+                return style.contained_intrinsic_size.along(!horizontal);
             }
             let mut available_space = inputs.available_space;
             if transferred.is_some() && self.lines_wrap_across(id, horizontal) {

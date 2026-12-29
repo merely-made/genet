@@ -108,8 +108,8 @@ fn a_shared_border_takes_its_colour_from_the_layout() {
     let mut page = table("collapse; border: 2px solid black");
     repaints(&mut page, "c1", "outline: 1px solid red");
     let red = "border-collapse: collapse; border: 2px solid red";
-    let refused = !page.change(styled("rows", red));
-    assert!(refused, "{:?}", page.work.route);
+    page.holds(80, styled("rows", red));
+    assert!(page.work.formatted_fragments > 0);
 }
 
 #[test]

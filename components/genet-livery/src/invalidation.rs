@@ -159,8 +159,7 @@ where
         D: LayoutDom<NodeId = Id>,
     {
         let fonts = text.as_deref().map(TextSystem::font_state);
-        let fonts_changed =
-            fonts.is_some() && fonts != self.fonts && self.plane.depends_on_fonts();
+        let fonts_changed = fonts.is_some() && fonts != self.fonts && self.plane.depends_on_fonts();
         self.fonts = fonts;
         let changed_states = states.changed_since(self.interaction_generation);
         let states_forgotten = changed_states.is_none();
@@ -195,8 +194,8 @@ where
 
         let gave_overflow = self.plane.take_overflow_back();
         let was_unstyled = self.plane.page_is_unstyled();
-        let shared_root = has_elements_beside_the_root(dom)
-            .then(|| self.plane.root_style().cloned());
+        let shared_root =
+            has_elements_beside_the_root(dom).then(|| self.plane.root_style().cloned());
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
         let mut roots = Vec::new();
@@ -266,12 +265,14 @@ where
                         if structural_dependencies {
                             places.children(dom, &mut roots, boundary);
                         }
-                        if (places.checked || !structural_dependencies) && matches!(
-                            kind,
-                            StructureKind::Inserted
-                                | StructureKind::Replaced
-                                | StructureKind::Moved
-                        ) {
+                        if (places.checked || !structural_dependencies)
+                            && matches!(
+                                kind,
+                                StructureKind::Inserted
+                                    | StructureKind::Replaced
+                                    | StructureKind::Moved
+                            )
+                        {
                             push_root(dom, &mut roots, node);
                         }
                     },
@@ -310,8 +311,8 @@ where
         inline_roots.extend(moved);
         let may_stop = inline_style_roots(&mut roots, inline_roots);
         coalesce_roots(dom, &mut roots, &may_stop);
-        let context = (!roots.is_empty())
-            .then(|| SubtreeStyleContext::new(dom, style_set, device, &roots));
+        let context =
+            (!roots.is_empty()).then(|| SubtreeStyleContext::new(dom, style_set, device, &roots));
         let mut restyled_elements = 0;
         let mut descended = HashSet::new();
         if let Some(context) = &context {
@@ -323,6 +324,12 @@ where
                 }
                 let (parent, parent_custom) = inherited_parent(dom, walk.plane, root);
                 let inherited = Inherited {
+                    item: std::iter::successors(flat_parent_element(dom, root), |&id| {
+                        flat_parent_element(dom, id)
+                    })
+                    .map_while(|id| walk.plane.get(id))
+                    .find(|style| style.display != livery::values::Display::Contents)
+                    .is_some_and(|style| style.display.holds_items()),
                     style: parent.as_ref(),
                     custom: parent_custom.as_ref(),
                     containers: &[],
@@ -360,8 +367,8 @@ where
                 &style_set.counter_styles(device),
                 &mut self.plane,
             )
-                .iter()
-                .any(|owner| !restyled.contains(owner));
+            .iter()
+            .any(|owner| !restyled.contains(owner));
         self.plane.give_overflow_to_viewport(dom);
         let gives_overflow = self.plane.overflow_giver();
         if gives_overflow != gave_overflow {
@@ -885,6 +892,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let dom = walk.dom();
+    let old_display = walk.plane.get(root).map(|style| style.display);
     let old_inherited = walk.plane.get(root).map(ComputedValues::for_child);
     let old_custom = walk.plane.custom_properties(root).cloned();
     let old_legacy_alignment = legacy_alignment(walk.plane, root);
@@ -895,6 +903,7 @@ where
     let mut cascaded = 1;
     let unchanged = old_inherited
         .is_some_and(|old| old == ComputedValues::for_child(&resolved.computed))
+        && old_display == Some(resolved.computed.display)
         && old_custom.as_ref() == Some(&resolved.custom)
         && old_legacy_alignment == resolved.computed.legacy_alignment()
         && old_lengths == walk.plane.ancestor_lengths_of((root, None))

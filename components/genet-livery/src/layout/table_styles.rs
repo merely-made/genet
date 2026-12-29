@@ -14,7 +14,7 @@ pub(in crate::layout) fn table_styles<Id, Context, Source>(
     tree: &AlgorithmTree<Context, Source>,
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
-    pending: &PendingTable<Id>,
+    pending: &PendingTable,
     flow: FlowAxes,
 ) -> TableStyles
 where
@@ -57,22 +57,19 @@ where
             .map(|one| track(one.source, axis))
             .collect::<Vec<_>>()
     };
-    let has_height = |computed: &ComputedValues, basis: Option<f32>| match computed.height {
-        CssSize::Value(height) => basis.is_some() || !height.has_percentage(),
-        CssSize::Stretch => basis.is_some(),
-        _ => false,
-    };
-    let table_has_height = has_height(computed, pending.containing_height);
+    let inline = spacing(computed.border_spacing.horizontal);
+    let block = spacing(computed.border_spacing.vertical);
     TableStyles {
         table: TableAxisStyle::of(&table, flow),
         margins: PerAxis::new(
             margins(margin.inline_start, margin.inline_end),
             margins(margin.block_start, margin.block_end),
         ),
-        spacing: PerAxis::new(
-            spacing(computed.border_spacing.horizontal),
-            spacing(computed.border_spacing.vertical),
-        ),
+        spacing: if flow.is_horizontal() {
+            PerAxis::new(inline, block)
+        } else {
+            PerAxis::new(block, inline)
+        },
         is_fixed: computed.table_layout == CssTableLayout::Fixed,
         percentages_widen: percentages_widen(boxes, styles, pending.table, flow),
         columns: tracks(&grid.columns, LogicalAxis::Inline),
@@ -97,9 +94,7 @@ where
                     is_unsafe: computed.is_some_and(|computed| {
                         computed.align_content.0.overflow == Some(OverflowPosition::Unsafe)
                     }),
-                    contents_follow_height: (table_has_height
-                        || computed.is_some_and(|computed| has_height(computed, None)))
-                        && has_percentage_heights(boxes, styles, cell.source),
+                    contents_follow_height: has_percentage_heights(boxes, styles, cell.source),
                 }
             })
             .collect(),
@@ -165,7 +160,7 @@ fn has_own_size(computed: &ComputedValues, flow: FlowAxes) -> bool {
 fn table_block_style<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
-    pending: &PendingTable<Id>,
+    pending: &PendingTable,
     flow: FlowAxes,
 ) -> BlockStyle
 where
@@ -173,24 +168,6 @@ where
 {
     let (computed, em) = (&pending.table_style, pending.font_size);
     let mut style = to_block_style(boxes, styles, pending.table, computed, em);
-    let (width, height) = (pending.containing_width, pending.containing_height);
-    let sizes = [
-        (&mut style.size.width, computed.width, width),
-        (&mut style.min_size.width, computed.min_width, width),
-        (&mut style.max_size.width, computed.max_width, width),
-        (&mut style.size.height, computed.height, height),
-        (&mut style.min_size.height, computed.min_height, height),
-        (&mut style.max_size.height, computed.max_height, height),
-    ];
-    for (size, specified, basis) in sizes {
-        if let (CssSize::Value(value), Some(basis)) = (specified, basis)
-            && mixes_percentages(value)
-        {
-            *size =
-                BlockSizeValue::Length(FlowLength::px(value.to_px(em, LIVE_ROOT_FONT_SIZE, basis)));
-        }
-    }
-    style.has_nonlinear_lengths &= width.is_none();
     if computed.border_collapse == BorderCollapse::Collapse {
         let outer = pending
             .collapsed_border_metrics

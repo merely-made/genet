@@ -81,6 +81,57 @@ fn an_absolute_box_moves_with_the_page() {
 }
 
 #[test]
+fn a_share_of_a_box_out_of_the_flow_is_one_of_what_holds_it() {
+    let sheet = "#narrow { width: 30px } #inner { height: 5px } #box { left: 0; top: 0 }
+        #holds { position: relative; width: 80px; height: 60px }";
+    let side = SIDE as f32;
+    for (css, width, height) in [
+        (
+            "#box { position: fixed; width: 100%; height: 100% }",
+            side,
+            side,
+        ),
+        (
+            "#box { position: absolute; width: 50%; height: 50% }",
+            40.0,
+            30.0,
+        ),
+        (
+            "#box { position: absolute; width: calc(50% + 4px) }",
+            44.0,
+            20.0,
+        ),
+        (
+            "#box { position: absolute; width: 90px; max-width: 75% }",
+            60.0,
+            20.0,
+        ),
+    ] {
+        let body =
+            "<div id=holds><div id=narrow><div id=box><div id=inner></div></div></div></div>";
+        let page = page(body, &format!("{sheet} {css}"));
+        let place = |id| page.fragment_rect(by_id(&page, id));
+        assert_eq!(place("box"), Some([0.0, 0.0, width, height]), "{css}");
+        assert_eq!(place("inner"), Some([0.0, 0.0, width, 5.0]), "{css}");
+    }
+    let body = "<div id=holds><div id=narrow><div id=box><div id=long></div></div></div></div>";
+    for (css, width) in [
+        (
+            "#box { position: absolute; width: auto; max-width: 75% }",
+            60.0,
+        ),
+        (
+            "#box { position: absolute; width: auto; min-width: 75% } #long { width: 5px }",
+            60.0,
+        ),
+    ] {
+        let page = page(body, &format!("{sheet} #long {{ width: 200px }} {css}"));
+        let width_of = |id| page.fragment_rect(by_id(&page, id)).map(|rect| rect[2]);
+        assert_eq!(width_of("box"), Some(width), "{css}");
+    }
+}
+
+#[test]
 fn a_fixed_box_leaves_the_area_it_is_written_in() {
     let body = "<div id=area><div id=box></div><div id=long></div></div>";
     let mut page = page(body, "#box { position: fixed; left: 80px; top: 60px }");
@@ -111,6 +162,18 @@ fn an_absolute_box_stays_in_an_area_that_holds_it() {
     assert_eq!(seen(&mut page).at(20, 70), WHITE, "cut off by the area");
     assert!(page.scroll_at(10.0, 10.0, 0.0, 50.0));
     stands_at(&mut page, 10.0, 10.0);
+}
+
+#[test]
+fn words_move_with_the_area_that_they_are_in() {
+    let body = "<div id=area><div id=words>Words</div><div id=long></div></div>";
+    let mut page = page(body, "");
+    let around = by_id(&page, "words");
+    let words = page.dom().dom_children(around).next().expect("a text");
+    let before = page.caret_rect(words, 0).expect("a caret");
+    assert!(page.scroll_at(10.0, 10.0, 0.0, 12.0));
+    let after = page.caret_rect(words, 0).expect("a caret");
+    assert_eq!((after.x, after.y), (before.x, before.y - 12.0));
 }
 
 #[test]
@@ -184,4 +247,16 @@ fn a_fixed_box_is_in_view_wherever_the_page_is() {
     let node = by_id(&page, "box");
     page.scroll_accessible_node_into_view(node);
     assert_eq!(page.scroll(), (0.0, 300.0));
+}
+
+#[test]
+fn a_box_out_of_the_flow_is_as_wide_as_an_empty_box_in_it() {
+    let sheet = "#narrow { width: 30px } #box { position: absolute; width: auto; height: auto }
+        #long { width: 55px; margin-left: 5px; height: 5px }";
+    let page = page(
+        "<div id=narrow><div id=box><div id=long></div></div></div>",
+        sheet,
+    );
+    let place = page.fragment_rect(by_id(&page, "box"));
+    assert_eq!(place, Some([0.0, 0.0, 60.0, 5.0]));
 }

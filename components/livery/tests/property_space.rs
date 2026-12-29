@@ -105,6 +105,34 @@ fn aliases_resolve_to_their_canonical_entry() {
 }
 
 #[test]
+fn display_serializes_the_outside_inside_and_list_item_roles() {
+    use livery::values::Display;
+
+    for (input, css) in [
+        ("flex inline", "inline-flex"),
+        ("inline flex", "inline-flex"),
+        ("block flow-root", "flow-root"),
+        ("table inline", "inline-table"),
+        ("list-item flow-root inline", "inline flow-root list-item"),
+        ("block list-item flow", "list-item"),
+        ("grid run-in", "run-in grid"),
+        ("table-row-group", "table-row-group"),
+    ] {
+        assert_eq!(input.parse::<Display>().unwrap().to_string(), css);
+    }
+    for input in [
+        "inline inline",
+        "flow grid",
+        "flex list-item",
+        "inline-flex block",
+        "table-cell list-item",
+        "none inline",
+    ] {
+        assert!(input.parse::<Display>().is_err(), "{input}");
+    }
+}
+
+#[test]
 fn generated_interpolation_dispatches_by_family() {
     use livery::values::{Color, ComputedColor, Display, Interpolate, Opacity};
     use livery::{ComputedValues, PropertyValue};
@@ -121,15 +149,15 @@ fn generated_interpolation_dispatches_by_family() {
         )))
     );
 
-    let from = PropertyValue::Display(Display::Block);
-    let to = PropertyValue::Display(Display::Flex);
+    let from = PropertyValue::Display(Display::BLOCK);
+    let to = PropertyValue::Display(Display::FLEX);
     assert_eq!(
         from.interpolate(&to, 0.49),
-        PropertyValue::Display(Display::Block)
+        PropertyValue::Display(Display::BLOCK)
     );
     assert_eq!(
         from.interpolate(&to, 0.5),
-        PropertyValue::Display(Display::Flex)
+        PropertyValue::Display(Display::FLEX)
     );
 
     let mut style = ComputedValues::default();

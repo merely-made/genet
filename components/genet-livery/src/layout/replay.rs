@@ -41,6 +41,7 @@ pub(in crate::layout) struct Alone {
 pub(in crate::layout) struct PositionedReplay {
     pub(in crate::layout) intrinsic: Option<IntrinsicSizes>,
     pub(in crate::layout) inline_size: Option<f32>,
+    pub(in crate::layout) settled: SettledBox,
 }
 
 /// The answers of the last layout, by box.
@@ -206,10 +207,14 @@ impl<'a> Reuse<'a> {
         Id: Copy + Eq + Hash,
     {
         let mut region = HashSet::new();
-        let mut pending = alone.map_or_else(|| boxes.roots().to_vec(), |alone| vec![alone.root]);
-        while let Some(id) = pending.pop() {
-            let reused = !laid_out.contains(&id)
-                && matches!(boxes[id].origin, BoxOrigin::Element(_))
+        let roots = alone.map_or(boxes.roots(), |a| std::slice::from_ref(&a.root));
+        let mut pending = roots.iter().map(|id| (*id, false)).collect::<Vec<_>>();
+        while let Some((id, in_table)) = pending.pop() {
+            let part = boxes[id].display.internal_table;
+            let reused = !in_table
+                && !laid_out.contains(&id)
+                && (matches!(boxes[id].origin, BoxOrigin::Element(_))
+                    || part == Some(InternalTableRole::Wrapper))
                 && plane
                     .boxes
                     .get(&id)
@@ -217,7 +222,12 @@ impl<'a> Reuse<'a> {
                 && fragments.fragment_ids_for_box(id).len() == 1;
             if !reused {
                 region.insert(id);
-                pending.extend_from_slice(boxes[id].children());
+                pending.extend(
+                    boxes[id]
+                        .children()
+                        .iter()
+                        .map(|id| (*id, in_table || part.is_some())),
+                );
             }
         }
         Self {
@@ -269,9 +279,10 @@ impl<'a> Reuse<'a> {
     pub(in crate::layout) fn note_unanswered(
         &self,
         tree: &AlgorithmTree<InlineMeasure, Vec<BoxId>>,
+        final_pass: bool,
     ) {
         self.missed.borrow_mut().extend(
-            tree.unanswered_stand_ins()
+            tree.unanswered_stand_ins(final_pass)
                 .into_iter()
                 .flat_map(|node| tree.source(node).iter().copied()),
         );
@@ -322,8 +333,8 @@ impl<'a> Reuse<'a> {
         grafted
     }
 
-    pub(in crate::layout) fn positioned(&self, box_id: BoxId) -> Option<IntrinsicSizes> {
-        self.plane.boxes.get(&box_id)?.positioned.intrinsic
+    pub(in crate::layout) fn positioned(&self, box_id: BoxId) -> Option<PositionedReplay> {
+        Some(self.plane.boxes.get(&box_id)?.positioned)
     }
 
     /// Whether a reused positioned box would still be formatted at the size it has.
@@ -341,7 +352,10 @@ impl<'a> Reuse<'a> {
             (previous.width - target.width).abs() <= 0.01
                 && (previous.height - target.height).abs() <= 0.01
         });
-        if !same || replay.positioned.inline_size != placement.formatter_inline_size() {
+        if !same
+            || replay.positioned.inline_size != placement.formatter_inline_size()
+            || !replay.positioned.settled.keeps_basis(placement)
+        {
             self.missed.borrow_mut().push(placement.box_id);
         }
     }

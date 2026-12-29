@@ -44,6 +44,7 @@ unchanged_viewport_resolution!(
     BackgroundBox,
     BackgroundClip,
     BackgroundRepeat,
+    BaselineSource,
     BorderCollapse,
     BorderStyle,
     BoxSizing,
@@ -56,6 +57,7 @@ unchanged_viewport_resolution!(
     Contain,
     ContainerName,
     ContainerType,
+    ContentVisibility,
     ComputedColor,
     BreakAfter,
     BreakBefore,
@@ -193,6 +195,16 @@ impl ResolveViewport for BackgroundSize {
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
         self.resolve_relative(environment)
+    }
+}
+
+impl ResolveViewport for ContainIntrinsicLength {
+    const RESOLVES_RELATIVE: bool = true;
+
+    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
+        self.length().map_or(Self::None, |length| {
+            Self::Length(length.resolve_relative(environment).not_negative())
+        })
     }
 }
 

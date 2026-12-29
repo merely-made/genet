@@ -262,9 +262,11 @@ fn value_type_path(value_type: &str) -> &'static str {
         "container-type" => "crate::values::ContainerType",
         "color" => "crate::values::ComputedColor",
         "contain" => "crate::values::Contain",
-        "contain-intrinsic-size" => "crate::values::ContainIntrinsicSize",
+        "contain-intrinsic-length" => "crate::values::ContainIntrinsicLength",
+        "content-visibility" => "crate::values::ContentVisibility",
         "direction" => "crate::values::Direction",
         "display" => "crate::values::Display",
+        "baseline-source" => "crate::values::BaselineSource",
         "duration" => "crate::values::Duration",
         "duration-list" => "crate::values::CommaList<crate::values::Duration>",
         "empty-cells" => "crate::values::EmptyCells",
@@ -503,9 +505,11 @@ fn initial_expression(property: &Property) -> &'static str {
         ("color", "currentcolor") => "crate::values::ComputedColor::CURRENT_COLOR",
         ("color", "CanvasText") => "crate::values::ComputedColor::CANVAS_TEXT",
         ("contain", "none") => "crate::values::Contain::NONE",
-        ("contain-intrinsic-size", "none") => "crate::values::ContainIntrinsicSize::NONE",
+        ("contain-intrinsic-length", "none") => "crate::values::ContainIntrinsicLength::None",
+        ("content-visibility", "visible") => "crate::values::ContentVisibility::Visible",
         ("direction", "ltr") => "crate::values::Direction::Ltr",
-        ("display", "inline") => "crate::values::Display::Inline",
+        ("display", "inline") => "crate::values::Display::INLINE",
+        ("baseline-source", "auto") => "crate::values::BaselineSource::Auto",
         ("duration", "0s") => "crate::values::Duration::ZERO",
         ("duration-list", "0s") => "crate::values::CommaList::one(crate::values::Duration::ZERO)",
         ("empty-cells", "show") => "crate::values::EmptyCells::Show",
@@ -598,8 +602,12 @@ fn initial_expression(property: &Property) -> &'static str {
         ("transform-origin", "50% 50%") => "crate::values::TransformOrigin::CENTER",
         ("transform-style", "flat") => "crate::values::TransformStyle::Flat",
         ("translate", "none") => "crate::values::Translate::None",
-        ("timing-function-list", "ease") => "crate::values::CommaList::one(crate::values::TimingFunction::Ease)",
-        ("transition-behavior-list", "normal") => "crate::values::CommaList::one(crate::values::TransitionBehavior::Normal)",
+        ("timing-function-list", "ease") => {
+            "crate::values::CommaList::one(crate::values::TimingFunction::Ease)"
+        },
+        ("transition-behavior-list", "normal") => {
+            "crate::values::CommaList::one(crate::values::TransitionBehavior::Normal)"
+        },
         ("transition-property", "all") => "crate::values::TransitionProperty::ALL",
         ("visibility", "visible") => "crate::values::Visibility::Visible",
         ("widows", "2") => "crate::values::Widows(2)",
@@ -1089,7 +1097,11 @@ fn generate(db: &Database) -> String {
             } else if let Some(side) = &property.logical_side {
                 let side = logical_side_variant(side);
                 let reads = format!("{side}.to_physical(writing_mode, direction)");
-                (reads, physical_side_variant, &["top", "right", "bottom", "left"])
+                (
+                    reads,
+                    physical_side_variant,
+                    &["top", "right", "bottom", "left"],
+                )
             } else if let Some(corner) = &property.logical_corner {
                 let corner = logical_corner_variant(corner);
                 let reads = format!("{corner}.to_physical(writing_mode, direction)");
@@ -1215,8 +1227,16 @@ fn generate(db: &Database) -> String {
     out.push_str("        }\n    }\n}\n\nimpl ComputedValues {\n    pub fn initial() -> &'static Self {\n        static INITIAL: std::sync::LazyLock<ComputedValues> =\n            std::sync::LazyLock::new(ComputedValues::default);\n        &INITIAL\n    }\n\n    pub fn for_child(parent: &Self) -> Self {\n        let initial = Self::initial();\n        Self {\n");
     for property in &db.property {
         let field = rust_field(&property.name);
-        let source = if property.inherited { "parent" } else { "initial" };
-        let read = if value_type_is_copy(&property.value_type) { "" } else { ".clone()" };
+        let source = if property.inherited {
+            "parent"
+        } else {
+            "initial"
+        };
+        let read = if value_type_is_copy(&property.value_type) {
+            ""
+        } else {
+            ".clone()"
+        };
         out.push_str(&format!("            {field}: {source}.{field}{read},\n"));
     }
     out.push_str("        }\n    }\n\n    pub fn set(&mut self, property: PropertyId, value: PropertyValue) -> Result<(), PropertyValue> {\n        match (property, value) {\n");

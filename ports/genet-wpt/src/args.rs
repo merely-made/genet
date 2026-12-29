@@ -27,7 +27,6 @@ pub(crate) struct Args {
     pub(crate) expectations: Option<String>,
     pub(crate) write_expectations: Option<String>,
     pub(crate) expectation_policy: ExpectationPolicy,
-    pub(crate) write_table_ledger: Option<PathBuf>,
     pub(crate) reference_verification: Option<PathBuf>,
     pub(crate) reftest_results: Vec<PathBuf>,
     pub(crate) testharness_results: Vec<PathBuf>,
@@ -63,7 +62,6 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut expectations = None;
     let mut write_expectations = None;
     let mut expectation_policy = ExpectationPolicy::Exact;
-    let mut write_table_ledger = None;
     let mut reference_verification = None;
     let mut reftest_results = Vec::new();
     let mut testharness_results = Vec::new();
@@ -171,11 +169,6 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     format!("unknown expectation policy: {value} (expected exact | opt-in)")
                 })?;
             },
-            "--write-table-ledger" => {
-                write_table_ledger = Some(PathBuf::from(
-                    it.next().ok_or("--write-table-ledger needs a path")?,
-                ));
-            },
             "--reference-verification" => {
                 reference_verification = Some(PathBuf::from(
                     it.next().ok_or("--reference-verification needs a path")?,
@@ -245,7 +238,6 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         expectations,
         write_expectations,
         expectation_policy,
-        write_table_ledger,
         reference_verification,
         reftest_results,
         testharness_results,
@@ -290,8 +282,6 @@ Options:
                          write current testharness results as JSON expectations
     --expectation-policy <exact|opt-in>
                          policy for --write-expectations (default: exact)
-    --write-table-ledger <f>
-                         write Livery reftest table-dispatch counters
     --reference-verification <f>
                          override the checked-in reference-verification map
     --reftest-results <f>

@@ -8,8 +8,10 @@ use crate::{IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
 
 mod grids;
 mod inline_blocks;
+mod menus;
 mod repaints;
 mod splices;
+mod tables;
 mod timing;
 mod window_overflow;
 
@@ -433,7 +435,9 @@ fn a_container_that_changes_size_asks_for_a_full_layout() {
     let mut page = Page::new(&boxed_html());
     let width = |page: &Page| page.layout.get(by_id(&page.dom, "half")).unwrap().width;
     assert_eq!(width(&page), (WIDTH - 100.0) / 2.0);
-    page.holds(30, |dom| set_text(dom, "plain", "a taller text ".repeat(9).as_str()));
+    page.holds(30, |dom| {
+        set_text(dom, "plain", "a taller text ".repeat(9).as_str())
+    });
     page.holds(20, |dom| set_text(dom, "r3", "changed"));
 
     assert!(!page.change(|dom| set_text(dom, "beside", "01234567890123456789")));

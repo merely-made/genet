@@ -164,7 +164,6 @@ css: html { scrollbar-width: none } html, body { margin: 0 }
 <div style="width: 60px"><table class="t" style="border-spacing: 0"><tr><td class="a" style="width: 90px">xx xx</td><td class="b">xxx xxx</td></tr></table></div>
 == table in min-content float, cell width 90
 .css body { font: 10px/1 a; width: 300px } td, th { padding: 0 }
-.differs tables are sized before their container
 .box t 0 0 50 20
 .box a 0 0 20 20
 .box b 20 0 30 20

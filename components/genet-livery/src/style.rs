@@ -32,13 +32,13 @@ mod viewport_overflow;
 mod walk;
 use first_letter::FirstLetterCascade;
 pub use named_rules::ActiveFontFaces;
+use named_rules::NamedRules;
+pub(crate) use resolved_grid::resolved_track_list;
+use resolved_values::used_px;
+use viewport_overflow::ViewportOverflow;
 pub(crate) use walk::{
     ContainerSizes, Inherited, Sources, Walk, container_snapshot, document_styles,
 };
-use named_rules::NamedRules;
-use viewport_overflow::ViewportOverflow;
-pub(crate) use resolved_grid::resolved_track_list;
-use resolved_values::used_px;
 #[cfg(test)]
 mod used_color_tests;
 pub(crate) use counters::resolve as resolve_counters;
@@ -59,11 +59,11 @@ use livery::{
     values::{ComputedColor, MissingLengths, Position, SystemColor, TreeCounts, UsedColorContext},
 };
 
+use crate::transitions::StyleTarget;
 use crate::{
     CAMBIUM_UA_DEFAULTS, InteractionStates, LegacyDescendantAlignment, PAGE_UA_DEFAULTS,
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
-use crate::transitions::StyleTarget;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct SelectorIndex {
@@ -208,8 +208,7 @@ impl StyleSet {
 
     pub fn replace_author_sheets(&mut self, author_sheets: &[ResolvedStylesheet]) {
         let present = std::mem::take(&mut self.authors);
-        let (authors, gone) =
-            imports::retain_author_sheets(present, author_sheets, self.next_key);
+        let (authors, gone) = imports::retain_author_sheets(present, author_sheets, self.next_key);
         self.next_key += author_sheets.len() as u64;
         self.authors = authors;
         self.keep_held(gone);
@@ -248,7 +247,11 @@ impl StyleSet {
         self.positional = positional::PositionalRules::of(&self.rules);
         self.index_states();
         self.relational.clear();
-        for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
+        for dependency in self
+            .rules
+            .iter()
+            .flat_map(StyleRule::relational_dependencies)
+        {
             if !self.relational.contains(&dependency) {
                 self.relational.push(dependency);
             }
@@ -299,8 +302,8 @@ impl StyleSet {
 mod author_sheets;
 mod imports;
 mod sheets;
-pub use sheets::AuthorStylesheet;
 pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
+pub use sheets::AuthorStylesheet;
 mod explanation;
 pub use explanation::explain_element_cascade;
 use explanation::{ExplanationProbe, with_source_url};
@@ -316,7 +319,7 @@ pub struct StylePlane<Id> {
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
     legacy_descendant_alignment: HashMap<Id, LegacyDescendantAlignment>,
     explicit_inheritance: HashSet<Id>,
-    own_display: HashMap<Id, livery::values::Display>,
+    own_display: HashMap<Id, own_display::Adjustment>,
     place_marks: HashMap<Id, u64>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
@@ -422,7 +425,10 @@ where
         self.invalidate_used_colors();
         match pseudo {
             None => self.values.get_mut(&id),
-            Some(pseudo) => self.generated.get_mut(&(id, pseudo)).map(|(style, _)| style),
+            Some(pseudo) => self
+                .generated
+                .get_mut(&(id, pseudo))
+                .map(|(style, _)| style),
         }
     }
 
@@ -715,7 +721,7 @@ where
     pub(crate) fn depends_on_place(&self) -> bool {
         self.values
             .values()
-            .any(|style| style.display == livery::values::Display::ListItem)
+            .any(|style| style.display.is_list_item())
             || self
                 .generated
                 .values()
@@ -1008,7 +1014,10 @@ impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
     }
 
     pub(crate) fn counts_of(&self, id: Id) -> TreeCounts {
-        self.counts.get(&id).copied().unwrap_or(TreeCounts::Deferred)
+        self.counts
+            .get(&id)
+            .copied()
+            .unwrap_or(TreeCounts::Deferred)
     }
 
     pub(crate) fn new<D: LayoutDom<NodeId = Id>>(
@@ -1101,15 +1110,11 @@ fn cascade_with_logical_properties(
 fn flatten_table_display(computed: &mut ComputedValues) {
     use livery::values::Display;
     computed.display = match computed.display {
-        Display::Table
-        | Display::TableRowGroup
-        | Display::TableHeaderGroup
-        | Display::TableFooterGroup
-        | Display::TableRow
-        | Display::TableCell
-        | Display::TableCaption => Display::Block,
-        Display::InlineTable => Display::InlineBlock,
-        Display::TableColumn | Display::TableColumnGroup => Display::None,
+        Display::INLINE_TABLE => Display::INLINE_BLOCK,
+        Display::Part(
+            livery::values::TablePart::Column | livery::values::TablePart::ColumnGroup,
+        ) => Display::None,
+        Display::TABLE | Display::Part(_) => Display::BLOCK,
         other => other,
     };
 }

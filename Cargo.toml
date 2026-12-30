@@ -7,6 +7,7 @@ members = [
     "components/shared/webgl-api",
     "components/shared/document-session-api",
     "components/shared/source-splice",
+    "components/shared/source-owner",
     "components/shared/paint-types",
     "components/shared/css-flow",
     "components/xpath",

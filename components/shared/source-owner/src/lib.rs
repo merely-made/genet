@@ -1,3 +1,7 @@
+#![forbid(unsafe_code)]
+//! The local file owner used by Ortet and other native hosts.
+//! Working revisions are not save acknowledgements.
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
@@ -6,7 +10,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use source_splice::{Source, SourceFileKey, SourceRevision};
+pub use source_splice::{Patch, Source, SourceFileKey, SourceRevision};
+
+mod grant;
+pub use grant::{ByteGrant, ByteSplice, GrantError};
 use tempfile::NamedTempFile;
 
 #[derive(Debug)]
@@ -88,6 +95,8 @@ pub struct SaveAcknowledgement {
 }
 
 impl LocalSourceOwner {
+    /// # Errors
+    /// Refuse an unreadable or non-file path, or exhausted file keys.
     pub fn open(&mut self, path: &Path) -> Result<SourceFileKey, LocalSourceError> {
         let path = path.canonicalize()?;
         if let Some((file, _)) = self.files.iter().find(|(_, entry)| entry.path == path) {
@@ -138,6 +147,8 @@ impl LocalSourceOwner {
         Some(file.working.bytes != file.durable.bytes)
     }
 
+    /// # Errors
+    /// Refuse an unknown file, stale working base or revision overflow.
     pub fn edit(
         &mut self,
         file: SourceFileKey,
@@ -163,6 +174,8 @@ impl LocalSourceOwner {
         Ok(working.id)
     }
 
+    /// # Errors
+    /// Refuse an unknown file or stale saved base.
     pub fn snapshot(
         &self,
         file: SourceFileKey,
@@ -181,6 +194,8 @@ impl LocalSourceOwner {
         })
     }
 
+    /// # Errors
+    /// Refuse a stale staged save, external changes and filesystem errors.
     pub fn commit(&mut self, staged: StagedSave) -> Result<SaveAcknowledgement, LocalSourceError> {
         let StagedSave {
             snapshot,
@@ -232,6 +247,8 @@ fn ensure_revision(
 }
 
 impl SaveSnapshot {
+    /// # Errors
+    /// Return the filesystem error if the same-volume replacement cannot be staged.
     pub fn stage(self) -> Result<StagedSave, LocalSourceError> {
         let replacement = if self.original.bytes == self.candidate.bytes {
             None

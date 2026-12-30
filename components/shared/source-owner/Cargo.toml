@@ -1,0 +1,15 @@
+[package]
+name = "genet-source-owner"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/genet"
+description = "Revision-checked working source windows and separate staged local saves."
+
+[dependencies]
+source-splice = { path = "../source-splice", version = "0.1.0" }
+tempfile = "3.27"
+
+[lints]
+workspace = true

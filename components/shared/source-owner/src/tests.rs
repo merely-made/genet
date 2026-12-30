@@ -128,3 +128,80 @@ fn unchanged_file_does_not_stage_or_change_its_last_modified_time() {
     );
     assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), modified);
 }
+
+#[test]
+fn grants_check_both_the_working_owner_and_the_relative_preimage() {
+    let (_dir, path, mut owner, key) = file();
+    let version = owner
+        .edit(
+            key,
+            SourceRevision(0),
+            b"outside\xff\x80suffix".as_slice().into(),
+        )
+        .unwrap();
+    let grant = owner.grant_bytes(key, vec![7..9, 9..12]).unwrap();
+    assert_eq!(
+        grant.windows().collect::<Vec<_>>(),
+        [b"\xff\x80".as_slice(), b"suf"]
+    );
+    let replace = |window, bytes| ByteSplice {
+        window,
+        bytes,
+        replacement: b"!",
+    };
+    let patch = owner.check_bytes(&grant, [replace(0, 1..2)]).unwrap();
+    assert_eq!(patch.splices[0].bytes, 8..9);
+    assert_eq!(&*patch.splices[0].expect, b"\x80");
+    for bad in [
+        replace(0, 0..3),
+        replace(0, 0..u64::MAX),
+        replace(4, 0..1),
+        replace(1, std::ops::Range { start: 2, end: 1 }),
+    ] {
+        assert!(matches!(
+            owner.apply_bytes(&grant, [bad]),
+            Err(GrantError::OutsideGrant)
+        ));
+    }
+    assert!(matches!(
+        owner.apply_bytes(&grant, [replace(0, 2..2), replace(1, 0..0)]),
+        Err(GrantError::Ambiguous)
+    ));
+    assert_eq!(owner.working(key).unwrap().revision, version);
+    let published = owner
+        .apply_bytes(&grant, [replace(0, 1..2), replace(1, 2..3)])
+        .unwrap();
+    assert_eq!(owner.working(key).unwrap().bytes, b"outside\xff!su!fix");
+    assert_eq!(published, SourceRevision(version.0 + 1));
+    assert_eq!(fs::read(path).unwrap(), b"old");
+    assert!(matches!(
+        owner.apply_bytes(&grant, [replace(0, 1..2)]),
+        Err(GrantError::Stale)
+    ));
+}
+
+#[test]
+fn reopening_the_same_bytes_does_not_restore_a_grant() {
+    let (_dir, path, owner, key) = file();
+    let grant = owner.grant_bytes(key, vec![0..1, 1..3]).unwrap();
+    let mut other = LocalSourceOwner::default();
+    assert_eq!(other.open(&path).unwrap(), key);
+    assert!(matches!(
+        other.apply_bytes(&grant, []),
+        Err(GrantError::Stale)
+    ));
+    assert!(matches!(
+        other.grant_bytes(key, vec![0..2, 1..2]),
+        Err(GrantError::Ambiguous)
+    ));
+    let no_change = other.grant_bytes(key, vec![0..1, 1..3]).unwrap();
+    let edit = ByteSplice {
+        window: 1,
+        bytes: 0..2,
+        replacement: b"ld",
+    };
+    assert_eq!(
+        other.apply_bytes(&no_change, [edit]).unwrap(),
+        SourceRevision(0)
+    );
+}

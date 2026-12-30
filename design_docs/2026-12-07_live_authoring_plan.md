@@ -1,6 +1,6 @@
 # Live document authoring
 
-**Status (2026-12-13): Genet implementation landed. Cross-host integration and
+**Status (2026-12-30): Genet implementation landed. Byte windows on the local source owner landed. Cross-host integration and
 the outstanding qualification checks below remain open. Rulings D1 to D48 stand.**
 Successor to the
 [2026-12-05 plan](archive_docs/2026-12-07/2026-12-05_live_authoring_plan.md),
@@ -850,6 +850,17 @@ application; and exposing the frame to authoring reads.
 
 ## Feature targets and done-conditions
 
+### Byte tools on the local source owner (2026-12-30)
+
+Applies D1, D2 and graphshell:common-authoring D2/D6 in
+`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_common_authoring_plan.md`.
+Expose Ortet's local owner to other hosts without depending on the display stack.
+Capture grant windows against that working instance. Lower only window-relative
+splices, recovering expected bytes from the private preimage. Refuse stale
+bases, access outside the grant, opened-again files and overlapping edits.
+Verify a compiled byte tool through the Graphshell adapter. Report the working
+revision separately from the existing durable save acknowledgement.
+
 ### Source mapping and live editing
 
 - Exercise Save and reopen through both owners. For files, check the intended
@@ -957,6 +968,10 @@ WebAssembly pages plan carries D43. A lane brief still stops and returns at
 any choice with more than one defensible answer.
 
 ## Findings
+
+- 2026-12-30. Ortet's local owner has separate working and durable revisions.
+  File keys and revision numbers can repeat in another owner. Its working
+  allocation distinguishes those cases even when all the bytes match.
 
 - **B1, current WPT source census** (2026-12-13). All 69,460 tracked HTML
   fixtures tile the file in 21,179,831 pieces. The fixed tokenizer has zero
@@ -1330,6 +1345,13 @@ Nine files a lane would touch are over the 600-line ceiling (measured
 code goes in new modules; a lane does not grow an excepted file.
 
 ## Progress
+
+- 2026-12-30. Moved Ortet’s local file authority into
+  [genet-source-owner](../components/shared/source-owner/src/lib.rs), still
+  exported as `ortet::local_source`. The [byte grant](../components/shared/source-owner/src/grant.rs)
+  checks exact working identity and recovers absolute offsets and preimages
+  before committing through the same edit operation. Common proposal binding
+  belongs to Graphshell so neither the file owner nor source-splice loads Wasmtime.
 
 - 2026-12-13: The Genet host APIs, parser and style ranges, staged file
   writes, cascade queries, dispatch tracing, listener updates, live source

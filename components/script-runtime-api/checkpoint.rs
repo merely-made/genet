@@ -217,7 +217,7 @@ impl<'cx, E: ScriptEngine + 'cx> CheckpointSite for CallSite<'_, 'cx, E> {
         if let Err(error) = self.call(top, "__reportScriptException", &[message, ""]) {
             let host = self.agent.borrow().hosts.get(&top).cloned();
             if let Some(host) = host {
-                host.borrow_mut().console.push(format!(
+                host.borrow_mut().log_line(format!(
                     "Uncaught: {message} (error reporting failed: {error})"
                 ));
             }

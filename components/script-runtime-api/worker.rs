@@ -1199,7 +1199,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     },
                     FromWorker::Failed(reason) => {
                         h.workers[i].idle = false;
-                        h.console.push(format!("Worker load failed: {reason}"));
+                        h.log_line(format!("Worker load failed: {reason}"));
                         h.worker_events
                             .push_back(format!("{{\"k\":\"f\",\"w\":{i}}}"));
                     },

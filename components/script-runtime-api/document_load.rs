@@ -80,7 +80,7 @@ fn fire<'cx, E: ScriptEngine + 'cx>(
     );
     if let Err(error) = sent {
         let message = format!("The {event_type} event could not be sent: {error:?}");
-        page.host.borrow_mut().console.push(message);
+        page.host.borrow_mut().log_line(message);
     }
     checkpoint::clean_up_after_script::<E>(cx, &page.agent);
 }

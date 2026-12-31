@@ -146,7 +146,7 @@ fn worker_scope_has_no_document<E: ScriptEngine>() {
            clone: typeof structuredClone, \
            perf: typeof performance.now(), \
            crypto: typeof crypto.getRandomValues, \
-           console: typeof console.log, \
+           console: (console.warn('worker scope ready'), typeof console.warn), \
            fetch: typeof fetch, \
            importScripts: typeof importScripts, \
            close: typeof close, \

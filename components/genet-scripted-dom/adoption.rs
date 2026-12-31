@@ -142,33 +142,14 @@ impl ScriptedDom {
             if seen.contains(key) != inside(&data.host) {
                 return Err(Error::AssociatedState);
             }
-            if seen.contains(key) {
-                continue;
-            }
-            if data
-                .manual
-                .iter()
-                .chain(data.slots.iter())
-                .any(|(slot, nodes)| inside(slot) || nodes.iter().any(inside))
-            {
-                return Err(Error::AssociatedState);
-            }
         }
         for (key, host) in &self.shadow_hosts {
             if seen.contains(key) != inside(host) {
                 return Err(Error::AssociatedState);
             }
         }
-        for (key, slot) in &self.assigned_slots {
-            if seen.contains(key) != inside(slot) {
-                return Err(Error::AssociatedState);
-            }
-        }
-        for (key, nodes) in &self.slot_assignments {
-            let slot_in = seen.contains(key);
-            if nodes.iter().any(|id| inside(id) != slot_in) {
-                return Err(Error::AssociatedState);
-            }
+        if members.iter().any(|id| self.slots.crosses(*id, inside)) {
+            return Err(Error::AssociatedState);
         }
         for (key, contents) in &self.template_contents {
             if seen.contains(key) != inside(contents) {
@@ -252,12 +233,7 @@ impl ScriptedDom {
             if let Some(root) = self.shadow_hosts.remove(&key) {
                 destination.shadow_hosts.insert(key, root);
             }
-            if let Some(slot) = self.assigned_slots.remove(&key) {
-                destination.assigned_slots.insert(key, slot);
-            }
-            if let Some(nodes) = self.slot_assignments.remove(&key) {
-                destination.slot_assignments.insert(key, nodes);
-            }
+            self.slots.hand_over(*id, &mut destination.slots);
             if let Some(contents) = self.template_contents.remove(&key) {
                 destination.template_contents.insert(key, contents);
             }
@@ -266,18 +242,13 @@ impl ScriptedDom {
                 destination.template_content_owners.insert(key, document);
             }
         }
-        let (moved, kept): (Vec<NodeId>, Vec<NodeId>) = self
-            .slot_changes
-            .drain(..)
-            .partition(|id| moving.contains(&id.raw()));
-        self.slot_changes = kept;
-        destination.slot_changes.extend(moved);
         let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.details_changes)
             .into_iter()
             .partition(|(details, _)| moving.contains(&details.raw()));
         self.details_changes = kept;
         destination.details_changes.extend(moved);
         self.move_reaction_candidates_to(destination, &moving);
+        self.registries.hand_over(&mut destination.registries);
     }
 }
 

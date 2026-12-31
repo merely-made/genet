@@ -56,8 +56,12 @@ mod forms_directionality;
 pub use forms_directionality::{FormDirection, text_directionality};
 mod forms_directionality_data;
 pub mod parser;
+mod registries;
+pub use registries::ElementRegistry;
 mod serialize;
+pub use serialize::MarkupOptions;
 mod shadow;
+mod slots;
 mod top_layer;
 pub use shadow::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
@@ -200,6 +204,8 @@ struct Node {
     option_state: Option<SelectOptionState>,
     custom_validity_message: Option<String>,
     custom_state: CustomElementState,
+    is_value: Option<Box<str>>,
+    registry: ElementRegistry,
     internals: Option<Box<internals::Internals>>,
 }
 
@@ -228,6 +234,8 @@ impl Node {
             option_state: None,
             custom_validity_message: None,
             custom_state: CustomElementState::Uncustomized,
+            is_value: None,
+            registry: ElementRegistry::Global,
             internals: None,
         }
     }
@@ -303,9 +311,7 @@ pub struct ScriptedDom {
     shadow_hosts: std::collections::HashMap<u64, NodeId>,
     checked_radios: std::collections::HashSet<NodeId>,
     radio_scan_visits: std::cell::Cell<u64>,
-    assigned_slots: std::collections::HashMap<u64, NodeId>,
-    slot_assignments: std::collections::HashMap<u64, Vec<NodeId>>,
-    slot_changes: Vec<NodeId>,
+    slots: slots::Slots,
     template_contents: std::collections::HashMap<u64, NodeId>,
     template_content_owners: std::collections::HashMap<u64, NodeId>,
     template_document: Option<NodeId>,
@@ -313,6 +319,7 @@ pub struct ScriptedDom {
     document_formats: std::collections::HashMap<u64, document_format::DocumentFormat>,
     reaction_recording: bool,
     reaction_candidates: Vec<ReactionCandidate>,
+    registries: registries::Registries,
     handler_attribute_changes: Vec<HandlerAttributeChange>,
     arena_id: u32,
 }
@@ -425,11 +432,10 @@ impl ScriptedDom {
             shadow_hosts: std::collections::HashMap::new(),
             checked_radios: std::collections::HashSet::new(),
             radio_scan_visits: std::cell::Cell::new(0),
-            assigned_slots: std::collections::HashMap::new(),
-            slot_assignments: std::collections::HashMap::new(),
-            slot_changes: Vec::new(),
+            slots: slots::Slots::default(),
             reaction_recording: false,
             reaction_candidates: Vec::new(),
+            registries: registries::Registries::default(),
             handler_attribute_changes: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
@@ -594,6 +600,7 @@ impl ScriptedDom {
             }
         }
         node.set_name_key(name);
+        node.settle_custom_state();
         self.try_push(node)
     }
 
@@ -818,7 +825,7 @@ impl ScriptedDom {
                 former_parent,
             });
             self.record_child_list(former_parent, Vec::new(), vec![child], previous, next);
-            self.reassign_for_parent(former_parent, child);
+            self.slots_after_remove(former_parent, &[child]);
             self.form_control_children_changed(former_parent);
         }
         self.reconcile_radio_associations(&radio_before, &seeds);
@@ -902,8 +909,9 @@ impl ScriptedDom {
             added.push(text);
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
-        self.record_child_list(node, added, removed.clone(), None, None);
-        self.reassign_for(node);
+        self.record_child_list(node, added.clone(), removed.clone(), None, None);
+        self.slots_after_remove(node, &removed);
+        self.slots_after_insert(node, &added);
         self.form_control_children_changed(node);
         let seeds: Vec<_> = std::iter::once(node)
             .chain(removed.iter().copied())
@@ -1092,6 +1100,7 @@ impl ScriptedDom {
             dom.connect_autofocus(copied);
         }
         let root = dom.root;
+        dom.inherit_registries(root, ElementRegistry::Global);
         dom.nodes_arrived(&[root]);
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
         dom.set_document_format(root, format);
@@ -1212,7 +1221,8 @@ impl ScriptedDom {
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added.clone(), removed.clone(), None, None);
-        self.reassign_for(node);
+        self.slots_after_remove(node, &removed);
+        self.slots_after_insert(node, &added);
         self.form_control_children_changed(node);
         let seeds: Vec<_> = std::iter::once(node)
             .chain(removed.iter().copied())
@@ -1478,6 +1488,7 @@ impl ScriptedDom {
         self.checked_radios
             .retain(|id| nodes.contains_key(&id.raw()));
         self.own_controls.retain(|id| nodes.contains_key(&id.raw()));
+        self.registries.forget_dead(|id| nodes.contains_key(&id.raw()));
         pruned
     }
 
@@ -1633,6 +1644,9 @@ impl ScriptedDom {
                         key(attr.value),
                     ));
                 }
+                node.is_value = node.is_attribute();
+                let keeps_null = node.keeps_null_registry();
+                node.settle_custom_state();
                 if node.option_state.is_some() {
                     node.option_state.as_mut().unwrap().selected = node.attrs.iter().any(|entry| {
                         entry.name.ns == markup5ever::ns!()
@@ -1640,6 +1654,9 @@ impl ScriptedDom {
                     });
                 }
                 let id = self.push(node);
+                if keeps_null {
+                    self.set_registry(id, ElementRegistry::KeptNull);
+                }
                 self.record_handler_attributes_of(id);
                 id
             },
@@ -1679,7 +1696,7 @@ impl ScriptedDom {
                 self.attach_silent(dst_root, copied);
             }
             self.nodes_arrived(&[dst_root]);
-            self.reassign_slots(dst_root);
+            self.assign_tree(dst_root);
         }
         if self.node(new).form_control.is_some() {
             self.reset_form_control(new);
@@ -2108,7 +2125,7 @@ impl LayoutDomMut for ScriptedDom {
         self.record_child_list(parent, vec![child], Vec::new(), previous, None);
         self.form_control_option_subtree_inserted(child, former_select);
         self.form_control_children_changed(parent);
-        self.reassign_for_parent(parent, child);
+        self.slots_after_move(former_parent, parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
         self.nodes_arrived(&[child]);
     }
@@ -2163,7 +2180,7 @@ impl LayoutDomMut for ScriptedDom {
         }
         self.form_control_option_subtree_inserted(child, former_select);
         self.form_control_children_changed(parent);
-        self.reassign_for_parent(parent, child);
+        self.slots_after_move(former_parent, parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
         self.nodes_arrived(&[child]);
     }
@@ -2191,10 +2208,7 @@ impl LayoutDomMut for ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.attach_at(parent, child, reference);
         if was_connected {
-            self.record_disconnected(child);
-        }
-        if self.reaction_recording && self.is_connected(child) {
-            self.record_connected(child);
+            self.record_moved(child);
         }
         if let Some(from_parent) = from_parent {
             self.record_child_list(from_parent, Vec::new(), vec![child], was_previous, was_next);
@@ -2221,10 +2235,7 @@ impl LayoutDomMut for ScriptedDom {
             }),
         }
         self.own_controls_moved(child);
-        if let Some(from_parent) = from_parent {
-            self.reassign_for(from_parent);
-        }
-        self.reassign_for_parent(parent, child);
+        self.slots_after_move(from_parent, parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
     }
 
@@ -2246,7 +2257,7 @@ impl LayoutDomMut for ScriptedDom {
                 former_parent,
             });
             self.record_child_list(former_parent, Vec::new(), vec![node], previous, next);
-            self.reassign_for_parent(former_parent, node);
+            self.slots_after_remove(former_parent, &[node]);
             self.form_control_children_changed(former_parent);
         }
         self.release_subtree(node);

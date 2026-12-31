@@ -117,7 +117,7 @@ impl ElementState {
             Self::ReadOnly => !forms::is_alterable(dom, id, name),
             Self::PlaceholderShown => forms::shows_placeholder(dom, id, name),
             Self::Open => matches!(name, "details" | "dialog") && has(dom, id, "open"),
-            Self::Defined => !crate::is_valid_custom_element_local_name(name),
+            Self::Defined => !crate::is_custom_element_name(name),
             Self::Heading => rank(name).is_some(),
         }
     }

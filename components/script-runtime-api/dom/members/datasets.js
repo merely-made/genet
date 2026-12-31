@@ -14,6 +14,8 @@
     return value === null ? undefined : value;
   }
 
+  var setData = kit.scoped(kit.setAttribute), removeData = kit.scoped(kit.removeAttribute);
+
   defineClass('DOMStringMap');
   var datasetOf = once(function(element) {
     var ref = refOf(element);
@@ -27,7 +29,7 @@
         if (typeof key !== 'string') return Reflect.set(target, key, value, receiver);
         value = text(value);
         if (hasNoKey.test(key)) throw new DOMException('A hyphen before a small letter has no attribute', 'SyntaxError');
-        kit.setAttribute(element, dataAttribute(key), value);
+        setData(element, dataAttribute(key), value);
         return true;
       },
       defineProperty: function(target, key, descriptor) {
@@ -38,7 +40,7 @@
       },
       deleteProperty: function(target, key) {
         if (dataValue(ref, key) === undefined) return Reflect.deleteProperty(target, key);
-        kit.removeAttribute(ref, dataAttribute(key));
+        removeData(ref, dataAttribute(key));
         return true;
       },
       ownKeys: function(target) {

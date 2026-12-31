@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 pub struct FocusScope<'a> {
     dom: &'a ScriptedDom,
     root: NodeId,
+    focused: Option<NodeId>,
 }
 
 #[derive(Default)]
@@ -47,7 +48,17 @@ impl FocusCue {
 
 impl<'a> FocusScope<'a> {
     pub fn new(dom: &'a ScriptedDom, root: NodeId) -> Self {
-        Self { dom, root }
+        Self {
+            dom,
+            root,
+            focused: None,
+        }
+    }
+    /// A host that hands its focus on keeps it when something in its tree already has it.
+    #[must_use]
+    pub fn having(mut self, focused: Option<NodeId>) -> Self {
+        self.focused = focused;
+        self
     }
     fn tag(&self, id: NodeId) -> &str {
         self.dom
@@ -198,23 +209,34 @@ impl<'a> FocusScope<'a> {
             .is_some_and(|init| init.delegates_focus)
     }
     pub fn resolve(&self, id: NodeId) -> Option<NodeId> {
-        if self.dom.is_live(id) && self.tag(id) == "label" && !self.focusable(id) {
-            return self.dom.label_control(id).filter(|&c| self.focusable(c));
+        self.dom.is_live(id).then(|| self.meant(id)).flatten().and_then(|id| self.focus_area(id))
+    }
+    fn meant(&self, id: NodeId) -> Option<NodeId> {
+        if self.tag(id) == "label" && !self.focusable(id) {
+            return self.dom.label_control(id);
         }
-        if !self.available(id) {
-            return None;
+        Some(id)
+    }
+    pub fn held(&self, id: NodeId) -> Option<NodeId> {
+        self.delegates(id).then(|| self.focus_inside(id)).flatten()
+    }
+    fn focus_inside(&self, host: NodeId) -> Option<NodeId> {
+        let focused = self.focused.filter(|&id| self.dom.is_live(id))?;
+        let mut at = focused;
+        while let Some(root) = self.dom.tree_root(at) {
+            at = self.dom.shadow_host_of(root)?;
+            if at == host {
+                return Some(focused);
+            }
         }
-        if self.delegates(id) {
-            return self
-                .descendants(id)
-                .find(|&child| self.focusable(child) && !self.delegates(child));
-        }
-        (self.intrinsic(id) || self.explicit(id).is_some()).then_some(id)
+        None
     }
     pub fn pointer(&self, mut id: NodeId) -> Option<NodeId> {
         loop {
-            if let Some(found) = self.resolve(id) {
-                return Some(found);
+            if let Some(meant) = self.dom.is_live(id).then(|| self.meant(id)).flatten() {
+                if let Some(found) = self.held(meant).or_else(|| self.focus_area(meant)) {
+                    return Some(found);
+                }
             }
             if id == self.root {
                 return None;
@@ -240,6 +262,7 @@ impl<'a> FocusScope<'a> {
             return self.focusable(subject).then_some(subject);
         }
         let asked_only = asked_only && !is_wanted;
+        let is_dialog = self.tag(subject) == "dialog";
         let place = match self.dom.shadow_root_of(subject) {
             Some(root) if delegates && !asked_only => root,
             Some(_) if !asked_only => return None,
@@ -265,7 +288,7 @@ impl<'a> FocusScope<'a> {
             if is_asked {
                 return Some(found);
             }
-            if found != node || self.tab_index(node) >= 0 {
+            if !is_dialog || found != node || self.tab_index(node) >= 0 {
                 first = Some(found);
             }
         }
@@ -273,10 +296,10 @@ impl<'a> FocusScope<'a> {
     }
     fn focus_area(&self, node: NodeId) -> Option<NodeId> {
         if self.delegates(node) {
-            return self
-                .available(node)
-                .then(|| self.opened(node, false))
-                .flatten();
+            return match self.focus_inside(node) {
+                Some(_) => None,
+                None => self.opened(node, false),
+            };
         }
         self.focusable(node).then_some(node)
     }

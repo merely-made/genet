@@ -1,3 +1,5 @@
+use genet_scripted_dom::CustomElementState;
+
 use super::adoption::{current_host, owner_host};
 use super::markup_insertion::scripts_to_prepare;
 use super::*;
@@ -269,10 +271,12 @@ impl<E: ScriptEngine> NativeFn<E> for NodeFacts {
                 "http://www.w3.org/2000/svg" => 's',
                 _ => 'o',
             };
-            let is = dom
-                .attribute_key(id, &Namespace::from(""), &LocalName::from("is"))
-                .map_or('-', |_| 'i');
-            Some(format!("{kind}{is}{}", name.local.as_str()))
+            let state = match dom.custom_element_state(id) {
+                CustomElementState::Custom => 'c',
+                CustomElementState::Failed => 'f',
+                _ => '-',
+            };
+            Some(format!("{kind}{state}{}", name.local.as_str()))
         });
         match facts {
             Some(facts) => cx.key_to_value(&facts),

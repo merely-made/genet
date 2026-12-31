@@ -26,7 +26,7 @@
   define('HTMLElement', {
     attachInternals() {
       var ref = htmlRef(this), definition = kit.definition(this);
-      if (!definition || definition.customizedBuiltIn) notSupported('The element is no autonomous custom element');
+      if (!definition || kit.isValue(ref) !== null) notSupported('The element is no autonomous custom element');
       if (definition.disabledFeatures.indexOf('internals') >= 0) notSupported('The element has its internals disabled');
       var state = String(kit.customState(ref));
       if (get(internalsGiven, this) || state !== 'precustomized' && state !== 'custom') {

@@ -75,7 +75,11 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElement {
         } else {
             attr_qual(&tag)
         };
-        match with_dom::<E, _>(cx, |dom| dom.create_element_key(name)) {
+        let is_value = super::custom_elements::is_argument::<E>(cx, 2)?;
+        let create = |dom: &mut ScriptedDom| {
+            super::custom_elements::create_named(dom, name, is_value.as_deref())
+        };
+        match with_dom::<E, _>(cx, create) {
             Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -162,7 +166,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetInnerHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.inner_html_units(id.id(), false));
+        let options = super::registries::markup_options::<E>(cx, 1)?;
+        let html = id.with_dom(|dom| dom.inner_html_units(id.id(), &options));
         cx.make_dom_string(&html)
     }
 }
@@ -755,7 +760,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.outer_html_units(id.id()));
+        let options = super::registries::markup_options::<E>(cx, 1)?;
+        let html = id.with_dom(|dom| dom.outer_html_units(id.id(), &options));
         cx.make_dom_string(&html)
     }
 }

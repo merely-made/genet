@@ -883,11 +883,19 @@ fn process_testdriver_actions<E: ScriptEngine>(
 
 const LABEL_ABSENT: &str = "element not in accessibility projection";
 
-fn process_testdriver_labels<E: ScriptEngine>(
+fn role_name(role: genet_render::DocumentA11yRole) -> &'static str {
+    use genet_render::DocumentA11yRole as Role;
+    match role {
+        Role::Image => "image",
+        role => role.aria_token().unwrap_or("generic"),
+    }
+}
+
+fn answer_a11y_questions<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
 ) -> usize {
-    let json = match rt.eval("String(typeof __tdTakeLabels === 'function' ? __tdTakeLabels() : '')")
+    let json = match rt.eval("String(typeof __tdTakeQuestions === 'function' ? __tdTakeQuestions() : '')")
     {
         Ok(v) => rt.value_to_string(&v).unwrap_or_default(),
         Err(_) => return 0,
@@ -895,7 +903,7 @@ fn process_testdriver_labels<E: ScriptEngine>(
     if json.is_empty() {
         return 0;
     }
-    let batch: Vec<(u64, String)> = serde_json::from_str(&json).unwrap_or_default();
+    let batch: Vec<(u64, String, String)> = serde_json::from_str(&json).unwrap_or_default();
     let _ = render.cssom.frame(rt, VIEWPORT_W as u32, VIEWPORT_H as u32);
     let answers: Vec<(u64, Result<String, &str>)> = {
         let host = rt.host().borrow();
@@ -916,21 +924,24 @@ fn process_testdriver_labels<E: ScriptEngine>(
                 );
                 batch
                     .iter()
-                    .map(|(seq, id)| {
+                    .map(|(seq, id, asked)| {
                         let node = id.parse::<u64>().ok().and_then(|raw| {
                             projection.nodes().iter().find(|node| node.id.get() == raw)
                         });
-                        let name = node
-                            .map(|node| node.name.clone().unwrap_or_default())
-                            .ok_or(LABEL_ABSENT);
-                        (*seq, name)
+                        let answer = match asked.as_str() {
+                            "role" => Ok(node.map_or("none", |node| role_name(node.role)).to_owned()),
+                            _ => node
+                                .map(|node| node.name.clone().unwrap_or_default())
+                                .ok_or(LABEL_ABSENT),
+                        };
+                        (*seq, answer)
                     })
                     .collect()
             })
             .unwrap_or_else(|| {
                 batch
                     .iter()
-                    .map(|(seq, _)| (*seq, Err("no rendered frame")))
+                    .map(|(seq, ..)| (*seq, Err("no rendered frame")))
                     .collect()
             })
     };
@@ -940,7 +951,7 @@ fn process_testdriver_labels<E: ScriptEngine>(
             Err(message) => (false, *message),
         };
         let value = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into());
-        let _ = rt.eval(&format!("__tdSettleLabel({seq}, {ok}, {value})"));
+        let _ = rt.eval(&format!("__tdSettleQuestion({seq}, {ok}, {value})"));
     }
     rt.run_microtasks();
     answers.len()
@@ -1114,7 +1125,7 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
-        let labelled = process_testdriver_labels(rt, render);
+        let labelled = answer_a11y_questions(rt, render);
         let acted = match process_testdriver_actions(rt, render, Some(&mut now_ms)) {
             Ok(work) => work + labelled,
             Err(error) => return HarnessOutcome::Threw(error),
@@ -1245,7 +1256,7 @@ fn drive_wall<E: ScriptEngine>(
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
         let acted = match process_testdriver_actions(rt, render, None) {
-            Ok(work) => work + process_testdriver_labels(rt, render),
+            Ok(work) => work + answer_a11y_questions(rt, render),
             Err(error) => return HarnessOutcome::Threw(error),
         };
         let worked = rt.pump_workers() + rt.pump_canvas_loss();
@@ -1556,30 +1567,32 @@ const TESTDRIVER_VENDOR_JS: &str = r#"
       ]
     }]);
   };
-  globalThis.__tdLabelSeq = 0;
-  globalThis.__tdLabelQueue = [];
-  globalThis.__tdLabelPending = {};
-  globalThis.__tdTakeLabels = function() {
-    if (globalThis.__tdLabelQueue.length === 0) { return ''; }
-    var batch = globalThis.__tdLabelQueue;
-    globalThis.__tdLabelQueue = [];
+  var questions = [], asked = 0, waiting = {};
+  globalThis.__tdTakeQuestions = function() {
+    if (questions.length === 0) { return ''; }
+    var batch = questions;
+    questions = [];
     return JSON.stringify(batch);
   };
-  globalThis.__tdSettleLabel = function(seq, ok, value) {
-    var p = globalThis.__tdLabelPending[seq];
-    delete globalThis.__tdLabelPending[seq];
+  globalThis.__tdSettleQuestion = function(seq, ok, value) {
+    var p = waiting[seq];
+    delete waiting[seq];
     if (!p) { return; }
     if (ok) { p.resolve(value); } else { p.reject(new Error(value)); }
   };
-  window.test_driver_internal.get_computed_label = function(element) {
-    var ref = element && element.__ref;
-    var id = ref === undefined ? '' : String(__nodeRawId(ref));
-    return new Promise(function(resolve, reject) {
-      var seq = ++globalThis.__tdLabelSeq;
-      globalThis.__tdLabelPending[seq] = { resolve: resolve, reject: reject };
-      globalThis.__tdLabelQueue.push([seq, id]);
-    });
-  };
+  function ask(what) {
+    return function(element) {
+      var ref = element && element.__ref;
+      var id = ref === undefined ? '' : String(__nodeRawId(ref));
+      return new Promise(function(resolve, reject) {
+        var seq = ++asked;
+        waiting[seq] = { resolve: resolve, reject: reject };
+        questions.push([seq, id, what]);
+      });
+    };
+  }
+  window.test_driver_internal.get_computed_label = ask('name');
+  window.test_driver_internal.get_computed_role = ask('role');
 })();
 "#;
 
@@ -2106,6 +2119,12 @@ promise_test(async () => {
   try { await label('hidden'); } catch (e) { message = String(e && e.message); }
   assert_equals(message, 'element not in accessibility projection');
 }, 'absent element');
+promise_test(async () => {
+  const role = id => test_driver.get_computed_role(document.getElementById(id));
+  assert_equals(await role('content'), 'button');
+  assert_equals(await role('hidden'), 'none');
+  assert_equals(await test_driver.get_computed_role(document.body), 'generic');
+}, 'roles');
 </script>"#;
         let results = unwrap_ran(run_test(
             &testharness_js,
@@ -2125,6 +2144,7 @@ promise_test(async () => {
         assert!(outcome("aria-label").passed(), "{results:?}");
         assert!(outcome("name from content").passed(), "{results:?}");
         assert!(outcome("absent element").passed(), "{results:?}");
+        assert!(outcome("roles").passed(), "{results:?}");
         let wrong = outcome("wrong expectation");
         assert!(
             !wrong.passed(),

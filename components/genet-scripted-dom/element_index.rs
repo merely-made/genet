@@ -12,6 +12,7 @@ pub(crate) struct ElementIndex {
     names: Holders,
     open_details: Holders,
     frames: usize,
+    slots: usize,
 }
 
 fn html_name(node: &Node) -> Option<&str> {
@@ -74,8 +75,10 @@ impl ElementIndex {
             hold(&mut self.names, own_key(node, "name"), id);
         }
         hold(&mut self.open_details, group_key(node), id);
-        if html_name(node) == Some("iframe") {
-            self.frames += 1;
+        match html_name(node) {
+            Some("iframe") => self.frames += 1,
+            Some("slot") => self.slots += 1,
+            _ => {},
         }
     }
 
@@ -88,8 +91,10 @@ impl ElementIndex {
             release(&mut self.names, own_key(node, "name"), id);
         }
         release(&mut self.open_details, group_key(node), id);
-        if html_name(node) == Some("iframe") {
-            self.frames -= 1;
+        match html_name(node) {
+            Some("iframe") => self.frames -= 1,
+            Some("slot") => self.slots -= 1,
+            _ => {},
         }
     }
 }
@@ -134,6 +139,10 @@ impl ScriptedDom {
 
     pub fn has_frame_elements(&self) -> bool {
         self.element_index.frames > 0
+    }
+
+    pub(crate) fn has_slot_elements(&self) -> bool {
+        self.element_index.slots > 0
     }
 
     pub fn element_by_id(&self, root: NodeId, key: &str) -> Option<NodeId> {

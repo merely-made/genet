@@ -205,7 +205,7 @@ impl ScriptedDom {
         self.record_handler_attribute(element, &name);
         self.record_attribute(element, name.clone(), old_value);
         self.form_control_attribute_changed(element, &name, old_type.as_deref());
-        self.reassign_for_attribute(element, &name);
+        self.slots_after_attribute(element, &name);
         if let Some(before) = radio_before {
             self.reconcile_radio_associations(&before, &[element]);
         }

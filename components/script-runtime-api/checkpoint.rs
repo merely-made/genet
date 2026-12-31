@@ -31,7 +31,9 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
     }
     image_births(site);
     details_toggles(site);
-    let observing = realms_where(site, |host| host.dom.is_observing());
+    let observing = realms_where(site, |host| {
+        host.dom.is_observing() || host.dom.has_slot_changes()
+    });
     for realm in observing {
         if let Err(error) = site.call_hook(realm, "__moPump") {
             site.report(&format!("MutationObserver delivery: {error}"));
@@ -217,7 +219,7 @@ impl<'cx, E: ScriptEngine + 'cx> CheckpointSite for CallSite<'_, 'cx, E> {
         if let Err(error) = self.call(top, "__reportScriptException", &[message, ""]) {
             let host = self.agent.borrow().hosts.get(&top).cloned();
             if let Some(host) = host {
-                host.borrow_mut().console.push(format!(
+                host.borrow_mut().log_line(format!(
                     "Uncaught: {message} (error reporting failed: {error})"
                 ));
             }

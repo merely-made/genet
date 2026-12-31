@@ -109,7 +109,7 @@ fn moves_that_the_standard_refuses_throw<E: ScriptEngine>() {
             "NotFoundError",
             "TypeError",
             "HierarchyRequestError",
-            "HierarchyRequestError",
+            "done",
             "HierarchyRequestError",
             "HierarchyRequestError",
             "HierarchyRequestError",

@@ -11,6 +11,8 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
 mod form_controls;
+mod member_scripts;
+mod walk;
 
 trait DomKeyCx: CallCx {
     fn key_from_value(&mut self, value: &Self::Value) -> Result<String, Self::Error> {
@@ -52,6 +54,7 @@ pub(crate) fn clone_into<D: LayoutDom>(
                 for attr in src.attributes(child) {
                     dst.set_attribute(el, attr.name.clone(), attr.value);
                 }
+                dst.take_is_value_from_attributes(el);
                 dst.append_child(dst_parent, el);
                 clone_into(src, child, dst, el);
                 if let Some(state) = src.form_control_state(child) {
@@ -112,6 +115,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     shadow::install(engine)?;
     custom_elements::install(engine)?;
+    registries::install(engine)?;
     event_handlers::install(engine)?;
     markup_insertion::install(engine)?;
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
@@ -147,7 +151,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<SetAttribute<true>>("__setAttribute", 3)?;
     engine.set_function::<SetAttribute<false>>("__setContentAttribute", 3)?;
     engine.set_function::<SetTextContent>("__setTextContent", 2)?;
-    engine.set_function::<GetInnerHtml>("__getInnerHtml", 1)?;
+    engine.set_function::<GetInnerHtml>("__getInnerHtml", 2)?;
     engine.set_function::<SetInnerHtml>("__setInnerHtml", 2)?;
     engine.set_function::<GetElementById>("__getElementById", 2)?;
     engine.set_function::<NamedElement>("__namedElement", 2)?;
@@ -178,7 +182,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<DocumentCompatMode>("__documentCompatMode", 1)?;
     engine.set_function::<DocumentEncodingName>("__documentEncodingName", 1)?;
     engine.set_function::<CopyDocumentEncoding>("__copyDocumentEncoding", 2)?;
-    engine.set_function::<GetOuterHtml>("__getOuterHtml", 1)?;
+    engine.set_function::<GetOuterHtml>("__getOuterHtml", 2)?;
     engine.set_function::<ParseDocument>("__parseDocument", 2)?;
     engine.set_function::<AttributeRecords<false>>("__attributeRecords", 2)?;
     engine.set_function::<AttributeRecords<true>>("__hasAttributes", 1)?;
@@ -255,7 +259,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     let html_interfaces = html_interfaces::bootstrap_script();
     engine.eval(&html_interfaces)?;
     engine.eval(DOM_BOOTSTRAP)?;
-    engine.eval(MEMBERS)?;
+    member_scripts::install(engine)?;
     engine.eval(style_sheets::BOOTSTRAP)?;
     Ok(())
 }
@@ -742,6 +746,7 @@ mod internals;
 mod plain_content;
 mod plain_moves;
 mod query_traverse;
+pub(crate) mod registries;
 mod selection;
 mod shadow;
 pub(crate) mod style_block;
@@ -761,24 +766,6 @@ use tree::*;
 use xpath_eval::*;
 
 const DOM_BOOTSTRAP: &str = include_str!("bootstrap.js");
-const MEMBERS: &str = concat!(
-    include_str!("members/kit.js"),
-    include_str!("members/nodes.js"),
-    include_str!("members/tables.js"),
-    include_str!("members/forms.js"),
-    include_str!("members/values.js"),
-    include_str!("members/texts.js"),
-    include_str!("members/hints.js"),
-    include_str!("members/datasets.js"),
-    include_str!("members/close_watchers.js"),
-    include_str!("members/popovers.js"),
-    include_str!("members/dialogs.js"),
-    include_str!("members/commands.js"),
-    include_str!("members/internals.js"),
-    include_str!("members/aria.js"),
-    include_str!("members/end.js"),
-);
-
 struct DocumentEncodingName;
 impl<E: ScriptEngine> NativeFn<E> for DocumentEncodingName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

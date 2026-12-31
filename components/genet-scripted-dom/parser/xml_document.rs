@@ -76,9 +76,10 @@ impl<A: DomAccess> XmlDocumentParser<A> {
 
     fn apply(&self, event: XmlEvent) -> Option<ParsePause> {
         let parent = self.open.borrow().last().map(|element| element.children);
+        let parent = parent.map(|id| self.policy.element_of(id));
         match event {
             XmlEvent::StartElement { name, attributes } => {
-                return self.start_element(parent, name, &attributes);
+                return self.start_element(parent, name, attributes);
             },
             XmlEvent::EndElement => return self.end_element(),
             _ => {},
@@ -108,28 +109,24 @@ impl<A: DomAccess> XmlDocumentParser<A> {
         &self,
         parent: Option<NodeId>,
         name: QualName,
-        attributes: &[Attribute],
+        attributes: Vec<Attribute>,
     ) -> Option<ParsePause> {
         let template = name.ns == ns!(html) && name.local == local_name!("template");
         let node = create_parsed_element(&self.access, &self.policy, name, attributes);
-        let children = self.access.with(|dom| {
-            let parent = parent.unwrap_or_else(|| dom.document());
-            dom.append_child(parent, node);
-            if template {
-                dom.ensure_template_contents(node)
-            } else {
-                node
-            }
-        });
+        let parent = parent.unwrap_or_else(|| self.access.with(|dom| dom.document()));
+        insert_parsed_node(&self.access, &self.policy, parent, node, None);
+        let children = match template {
+            true => self.access.with(|dom| dom.ensure_template_contents(node)),
+            false => node,
+        };
         self.open.borrow_mut().push(OpenElement { node, children });
-        (self.policy.upgrade_at_creation() && self.policy.has_custom_candidates())
-            .then_some(ParsePause::Created)
+        self.policy.has_creations().then_some(ParsePause::Created)
     }
 
     fn end_element(&self) -> Option<ParsePause> {
         let element = self.open.borrow_mut().pop()?;
         let is_script = self.access.with(|dom| {
-            dom.element_name(element.node).is_some_and(|name| {
+            dom.element_name(self.policy.element_of(element.node)).is_some_and(|name| {
                 name.local == local_name!("script") && (name.ns == ns!(html) || name.ns == ns!(svg))
             })
         });
@@ -138,9 +135,8 @@ impl<A: DomAccess> XmlDocumentParser<A> {
 
     pub(super) fn parser_guard(&self) -> (Vec<NodeId>, Option<NodeId>, Option<NodeId>) {
         let open = self.open.borrow();
-        let nodes: Vec<NodeId> = open.iter().map(|element| element.node).collect();
         let anchor = open.last().map(|element| element.children);
-        (nodes, anchor, None)
+        guarded(&self.policy, open.iter().map(|element| element.node), anchor, None)
     }
 }
 

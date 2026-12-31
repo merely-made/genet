@@ -35,6 +35,7 @@ impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 mod agent_cluster;
 mod autofocus;
 mod checkpoint;
+mod console;
 mod source_capture;
 mod crypto;
 mod document_load;
@@ -1056,7 +1057,7 @@ impl<E: ScriptEngine> Runtime<E> {
     pub fn report_script_exception(&mut self, message: &str, source: Option<&str>) {
         let _task = crate::checkpoint::EventTask::enter(&self.agent);
         if let Err(error) = self.call_task_top("__reportScriptException", &[message, source.unwrap_or("")]) {
-            self.host.borrow_mut().console.push(format!(
+            self.host.borrow_mut().log_line(format!(
                 "Uncaught: {message} (error reporting failed: {})",
                 self.engine.describe_error(&error)
             ));
@@ -2393,9 +2394,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
         GlobalScopeKind::Worker => SELF_WORKER_BOOTSTRAP,
     })?;
 
-    engine.set_function::<ConsoleLog>("__console_log", 1)?;
-    engine.set_function::<ConsoleError>("__console_error", 1)?;
-    engine.eval("globalThis.console = { log: __console_log, error: __console_error };")?;
+    console::install(engine)?;
 
     engine.set_function::<ScrollTo>("__scrollTo", 2)?;
     engine.set_function::<ScrollBy>("__scrollBy", 2)?;
@@ -2592,17 +2591,6 @@ fn js_str(s: &str) -> String {
     out
 }
 
-fn record_console<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-    let arg = cx.arg(0);
-    let line = cx.value_to_string(&arg)?;
-    if let Some(data) = cx.host_data() {
-        if let Some(host) = data.downcast_ref::<RefCell<HostState>>() {
-            host.borrow_mut().console.push(line);
-        }
-    }
-    Ok(cx.undefined())
-}
-
 fn trace_arg<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<String, E::Error> {
     let value = cx.arg(i);
     cx.value_to_string(&value)
@@ -2634,20 +2622,6 @@ impl<E: ScriptEngine> NativeFn<E> for TraceProtocol {
             }
         }
         Ok(cx.undefined())
-    }
-}
-
-struct ConsoleLog;
-impl<E: ScriptEngine> NativeFn<E> for ConsoleLog {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        record_console::<E>(cx)
-    }
-}
-
-struct ConsoleError;
-impl<E: ScriptEngine> NativeFn<E> for ConsoleError {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        record_console::<E>(cx)
     }
 }
 

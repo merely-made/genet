@@ -17,6 +17,7 @@
   }
 
   function findNamespace(node, prefix) {
+    if (!namespaceHolder(node)) return null;
     if (prefix === 'xml') return XML_NS;
     if (prefix === 'xmlns') return XMLNS_NS;
     for (var at = namespaceHolder(node); at; at = at.parentElement) {

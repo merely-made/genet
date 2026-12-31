@@ -337,7 +337,7 @@ fn transfer_churn_keeps_live_store_bounded_and_never_reuses_ids() {
 }
 
 #[test]
-fn detached_manual_slot_request_is_still_associated_state() {
+fn a_node_chosen_by_hand_changes_arenas_and_comes_back() {
     let mut a = ScriptedDom::new();
     let mut b = ScriptedDom::new();
     let host = a.create_element(qual("div"));
@@ -353,11 +353,14 @@ fn detached_manual_slot_request_is_still_associated_state() {
     let slot = a.create_element(qual("slot"));
     a.append_child(root, slot);
     let node = a.create_element(qual("p"));
-    a.set_manual_assignment(slot, vec![node]);
+    a.choose_slottables(slot, vec![node]);
     assert_eq!(a.assigned_slot_of(node), None);
     drain(&mut a);
-    assert_refused(&mut a, &mut b, node, SubtreeTransferError::AssociatedState);
-    assert!(a.is_live(node));
+    a.transfer_detached_subtree_to(&mut b, node).unwrap();
+    assert!(b.is_live(node));
+    b.transfer_detached_subtree_to(&mut a, node).unwrap();
+    a.append_child(host, node);
+    assert_eq!(a.assigned_nodes_of(slot), [node]);
 }
 
 #[test]

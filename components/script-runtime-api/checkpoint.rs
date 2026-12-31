@@ -31,7 +31,9 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
     }
     image_births(site);
     details_toggles(site);
-    let observing = realms_where(site, |host| host.dom.is_observing());
+    let observing = realms_where(site, |host| {
+        host.dom.is_observing() || host.dom.has_slot_changes()
+    });
     for realm in observing {
         if let Err(error) = site.call_hook(realm, "__moPump") {
             site.report(&format!("MutationObserver delivery: {error}"));

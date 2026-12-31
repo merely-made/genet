@@ -554,6 +554,48 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 }
                 Ok(cx.undefined())
             },
+            "slotSignals" => {
+                let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
+                    return Ok(cx.undefined());
+                };
+                let stores = super::retained::all_stores(&agent.borrow());
+                for (source, host) in &stores {
+                    if !host.borrow_mut().dom.announce_slot_changes() {
+                        continue;
+                    }
+                    let current = cx.current_realm();
+                    let reader = {
+                        let agent = agent.borrow();
+                        let others = agent.hosts.keys().copied();
+                        [*source, current].into_iter().chain(others).find(|realm| {
+                            agent.dom_adoption.hooks.contains_key(realm)
+                                && agent.frames.same_origin(*source, *realm)
+                        })
+                    };
+                    let Some(realm) = reader else {
+                        host.borrow_mut().dom.take_slot_changes();
+                        continue;
+                    };
+                    let source = cx.make_string(&source.to_string())?;
+                    call_hook::<E>(cx, realm, "slotSignals", vec![source])?;
+                }
+                Ok(cx.undefined())
+            },
+            "slotChanges" => {
+                let source = cx.arg(1);
+                let source = cx.value_to_string(&source)?;
+                let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
+                    return cx.make_string("");
+                };
+                let stores = super::retained::all_stores(&agent.borrow());
+                let slots = stores
+                    .iter()
+                    .find(|(realm, _)| realm.to_string() == source)
+                    .map(|(_, host)| host.borrow_mut().dom.take_slot_changes())
+                    .unwrap_or_default();
+                let slots: Vec<String> = slots.iter().map(|id| id.raw().to_string()).collect();
+                cx.make_string(&slots.join(","))
+            },
             "moFlush" => {
                 let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
                     return Ok(cx.undefined());

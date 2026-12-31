@@ -4160,15 +4160,34 @@
   function moEnqueue(observer, record) {
     observer.__queue.push(record);
     if (moNotifySet.indexOf(observer) < 0) moNotifySet.push(observer);
+    moQueueNotify();
+  }
+
+  var moSlotSources = [];
+  function moQueueNotify() {
     if (moNotifyQueued) return;
     moNotifyQueued = true;
     Promise.resolve().then(moNotify);
+  }
+  function signalSlots() { domAgentDispatch('slotSignals'); }
+  function moSlotSignals(source) {
+    moSlotSources.push(source);
+    moQueueNotify();
+  }
+  function moTakeSlots() {
+    var sources = moSlotSources, slots = [];
+    moSlotSources = [];
+    for (var i = 0; i < sources.length; i++) {
+      var ids = String(domAgentDispatch('slotChanges', sources[i]));
+      if (ids) slots.push(ids);
+    }
+    return slots.length ? slots.join(',').split(',').map(nodeByRawId) : slots;
   }
 
   function moNotify() {
     moNotifyQueued = false;
     moFlush();
-    var list = moNotifySet;
+    var list = moNotifySet, slots = moTakeSlots();
     moNotifySet = [];
     for (var i = 0; i < list.length; i++) {
       var ob = list[i];
@@ -4181,6 +4200,9 @@
       } catch (e) {
         if (typeof globalThis.reportError === 'function') globalThis.reportError(e);
       }
+    }
+    for (var s = 0; s < slots.length; s++) {
+      if (slots[s]) fireAt(slots[s], 'Event', 'slotchange', { __proto__: null, bubbles: true });
     }
     moFlush();
   }
@@ -4308,7 +4330,7 @@
       if (platform) platform.bodyLoadState('capture');
     }
     if ((domAgentDispatch || moActive) && !moGroupDepth) moFlush();
-    if (!moGroupDepth) flushSlotChanges();
+    if (!moGroupDepth) signalSlots();
   }
   var moGroupTargets = [];
   function moBeginGroup(parent) {
@@ -4439,7 +4461,7 @@
   }
   globalThis.__frameElementById = function(raw) { return wrapNode(__reflectNode(String(raw))); };
 
-  globalThis.__moPump = function() { moFlush(); };
+  globalThis.__moPump = function() { moFlush(); signalSlots(); };
 
   var rangeIndex = Object.create(null);
   var liveRangeCount = 0;
@@ -7069,7 +7091,6 @@
     set: function(value) {
       moSetInnerHtml(this.__ref, value === null ? '' : `${value}`);
       if (ceShared.active && !nativeIsConnected(this.__ref)) upgradeWithin(this);
-      flushSlotChanges();
     }
   });
   Object.defineProperty(ShadowRoot.prototype, 'customElementRegistry', Object.getOwnPropertyDescriptor({
@@ -7125,7 +7146,7 @@
     var root = wrapNode(result);
     privateSet(ownerDocuments, root, doc);
     if (!isReused) setRegistry(root, doc, registry);
-    flushSlotChanges();
+    signalSlots();
     return root;
   }
   Object.defineProperty(Element.prototype, 'shadowRoot', {
@@ -7149,60 +7170,40 @@
     }
   });
 
-  function slotAssignedNodes(slot) {
-    var raw = String(__assignedNodes(slot.__ref));
-    if (!raw) return [];
-    var out = [];
-    var parts = raw.split(',');
-    for (var i = 0; i < parts.length; i++) {
-      var node = nodeByRawId(parts[i]);
-      if (node) out.push(node);
+  var nativeAssignedNodes = globalThis.__assignedNodes, nativeSlotAssign = globalThis.__slotAssign;
+  function slotAssignedNodes(slot, options) {
+    options = markupIdl.dictionary(options, 'assignedNodes') || {};
+    var raw = String(nativeAssignedNodes(slotRef(slot), options.flatten ? 'flat' : ''));
+    return raw ? raw.split(',').map(nodeByRawId).filter(Boolean) : [];
+  }
+  function slotRef(slot) {
+    var ref = privateSetHas(domNodes, slot) ? privateGet(formRefs, slot) : undefined;
+    if (ref === undefined || nativeBodyLoadLocalName(ref) !== 'slot' || formNamespace(ref) !== XHTML_NS) {
+      throw new TypeError('Illegal invocation');
     }
-    return out;
+    return ref;
   }
   function installSlotInterface() {
     var Slot = globalThis.HTMLSlotElement;
     if (!Slot || !Slot.prototype) return;
-    Slot.prototype.assignedNodes = function(options) {
-      var nodes = slotAssignedNodes(this);
-      if (!options || !options.flatten) return nodes;
-      if (!nodes.length) nodes = rawChildNodes(this);
-      var out = [];
-      for (var i = 0; i < nodes.length; i++) {
-        var node = nodes[i];
-        if (node.nodeType === 1 && node.localName === 'slot') {
-          var inner = node.assignedNodes({ flatten: true });
-          for (var j = 0; j < inner.length; j++) out.push(inner[j]);
-        } else {
-          out.push(node);
+    var members = {
+      assignedNodes() { return slotAssignedNodes(this, arguments[0]); },
+      assignedElements() {
+        return slotAssignedNodes(this, arguments[0]).filter(function(node) { return node.nodeType === 1; });
+      },
+      assign() {
+        var ref = slotRef(this), chosen = [];
+        for (var i = 0; i < arguments.length; i++) {
+          var node = arguments[i], type = privateSetHas(domNodes, node) ? node.nodeType : 0;
+          if (type !== 1 && type !== 3 && type !== 4) throw new TypeError('assign takes elements and texts');
+          chosen.push(__nodeRawId(node.__ref));
         }
+        nativeSlotAssign(ref, chosen.join(','));
+        signalSlots();
       }
-      return out;
     };
-    Slot.prototype.assignedElements = function(options) {
-      return this.assignedNodes(options).filter(function(n) { return n.nodeType === 1; });
-    };
-    Slot.prototype.assign = function() {
-      var refs = [];
-      for (var i = 0; i < arguments.length; i++) {
-        var node = arguments[i];
-        if (node && node.__ref !== undefined) refs.push(String(__nodeRawId(node.__ref)));
-      }
-      __slotAssign(this.__ref, refs.join(','));
-      flushSlotChanges();
-    };
+    for (var name in members) Object.defineProperty(Slot.prototype, name, Object.getOwnPropertyDescriptor(members, name));
   }
-
-  function flushSlotChanges() {
-    var raw = String(__takeSlotChanges());
-    if (!raw) return;
-    var parts = raw.split(',');
-    for (var i = 0; i < parts.length; i++) {
-      var slot = nodeByRawId(parts[i]);
-      if (slot) fireAt(slot, 'Event', 'slotchange', { __proto__: null, bubbles: true });
-    }
-  }
-  globalThis.__flushSlotChanges = flushSlotChanges;
 
   function installTemplateInterface() {
     var Template = globalThis.HTMLTemplateElement;
@@ -7248,7 +7249,7 @@
     this.innerHTML = String(html);
     __realizeDeclarativeShadow(this.__ref);
     if (ceShared.active && !nativeIsConnected(this.__ref)) upgradeWithin(this);
-    flushSlotChanges();
+    signalSlots();
   };
   ShadowRoot.prototype.setHTMLUnsafe = Element.prototype.setHTMLUnsafe;
 
@@ -7618,6 +7619,7 @@
         case 'rangeSplit': return rangeDidSplitLocal(a, b, c);
         case 'rangeMerge': return rangeMergeLocal(a, b, c, d);
         case 'moRecords': return moRecords(a);
+        case 'slotSignals': return moSlotSignals(a);
         case 'gcPolicy': return gcPolicy(a, b);
         case 'prepareScripts': return prepareScriptsAfterInsertionLocal(a, b);
       }

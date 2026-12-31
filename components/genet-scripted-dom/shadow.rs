@@ -1,4 +1,4 @@
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, QualName};
+use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
 use crate::{CustomElementState, NodeId, ScriptedDom};
 
@@ -10,8 +10,6 @@ pub use layout_dom_api::{
 pub(crate) struct ShadowRootData {
     pub(crate) host: NodeId,
     pub(crate) init: ShadowRootInit,
-    pub(crate) slots: Vec<(NodeId, Vec<NodeId>)>,
-    pub(crate) manual: Vec<(NodeId, Vec<NodeId>)>,
     pub(crate) declarative: bool,
     is_shown_to_internals: bool,
 }
@@ -62,7 +60,6 @@ impl ScriptedDom {
                 data.declarative = false;
                 data.init = init;
             }
-            self.reassign_slots(existing);
             return Ok(existing);
         }
         Ok(self.install_shadow_root(host, init, false))
@@ -92,8 +89,6 @@ impl ScriptedDom {
             ShadowRootData {
                 host,
                 init,
-                slots: Vec::new(),
-                manual: Vec::new(),
                 declarative,
                 is_shown_to_internals: declarative
                     || matches!(
@@ -104,7 +99,6 @@ impl ScriptedDom {
         );
         self.shadow_hosts.insert(host_key, root);
         self.structure_epoch += 1;
-        self.reassign_slots(root);
         root
     }
 
@@ -164,34 +158,6 @@ impl ScriptedDom {
         self.shadow_roots.len()
     }
 
-    pub fn assigned_slot_of(&self, node: NodeId) -> Option<NodeId> {
-        if self.shadow_hosts.is_empty() {
-            return None;
-        }
-        self.try_index(node)
-            .and_then(|key| self.assigned_slots.get(&key))
-            .copied()
-    }
-
-    pub fn assigned_nodes_of(&self, slot: NodeId) -> Vec<NodeId> {
-        if self.slot_assignments.is_empty() {
-            return Vec::new();
-        }
-        self.try_index(slot)
-            .and_then(|key| self.slot_assignments.get(&key))
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn assigned_nodes_slice(&self, slot: NodeId) -> Option<&[NodeId]> {
-        if self.slot_assignments.is_empty() {
-            return None;
-        }
-        self.try_index(slot)
-            .and_then(|key| self.slot_assignments.get(&key))
-            .map(Vec::as_slice)
-    }
-
     pub fn containing_shadow_root_of(&self, node: NodeId) -> Option<NodeId> {
         if self.shadow_roots.is_empty() {
             return None;
@@ -205,26 +171,6 @@ impl ScriptedDom {
             }
         }
         (self.node(current).kind == NodeKind::ShadowRoot).then_some(current)
-    }
-
-    pub fn set_manual_assignment(&mut self, slot: NodeId, nodes: Vec<NodeId>) {
-        let Some(root) = self.containing_shadow_root_of(slot) else {
-            return;
-        };
-        let key = self.index(root);
-        if let Some(data) = self.shadow_roots.get_mut(&key) {
-            data.manual.retain(|(id, _)| *id != slot);
-            data.manual.push((slot, nodes));
-        }
-        self.reassign_slots(root);
-    }
-
-    pub fn has_slot_changes(&self) -> bool {
-        !self.slot_changes.is_empty()
-    }
-
-    pub fn take_slot_changes(&mut self) -> Vec<NodeId> {
-        std::mem::take(&mut self.slot_changes)
     }
 
     pub(crate) fn flat_children_of(&self, id: NodeId) -> FlatChildren<'_> {
@@ -243,188 +189,13 @@ impl ScriptedDom {
     }
 
     pub(crate) fn is_slot_element(&self, id: NodeId) -> bool {
-        self.node(id).kind == NodeKind::Element
-            && self
-                .node(id)
-                .name
-                .as_ref()
-                .is_some_and(|name| name.local.as_str() == "slot")
-    }
-
-    pub(crate) fn reassign_for(&mut self, node: NodeId) {
-        if self.shadow_hosts.is_empty() {
-            return;
-        }
-        if let Some(root) = self.shadow_root_of(node) {
-            self.reassign_slots(root);
-        }
-        if let Some(root) = self.containing_shadow_root_of(node) {
-            self.reassign_slots(root);
-        }
-    }
-
-    pub(crate) fn reassign_for_attribute(&mut self, node: NodeId, name: &QualName) {
-        if self.shadow_hosts.is_empty() || !name.ns.as_str().is_empty() {
-            return;
-        }
-        match name.local.as_str() {
-            "slot" => {
-                if let Some(parent) = self.node(node).parent {
-                    self.reassign_for(parent);
-                }
-            },
-            "name" => self.reassign_for(node),
-            _ => {},
-        }
-    }
-
-    pub(crate) fn reassign_for_parent(&mut self, parent: NodeId, child: NodeId) {
-        if self.shadow_hosts.is_empty() {
-            return;
-        }
-        self.reassign_for(parent);
-        if let Some(key) = self.try_index(child) {
-            if self.assigned_slots.contains_key(&key) && self.node(child).parent.is_none() {
-                self.assigned_slots.remove(&key);
-            }
-        }
-    }
-
-    pub(crate) fn reassign_slots(&mut self, root: NodeId) {
-        let Some(key) = self.try_index(root) else {
-            return;
-        };
-        let Some(data) = self.shadow_roots.get(&key) else {
-            return;
-        };
-        let host = data.host;
-        let mode = data.init.slot_assignment;
-        let manual = data.manual.clone();
-        let previous = data.slots.clone();
-
-        let mut slots = Vec::new();
-        self.collect_slots(root, &mut slots);
-
-        let mut table: Vec<(NodeId, Vec<NodeId>)> =
-            slots.iter().map(|slot| (*slot, Vec::new())).collect();
-
-        match mode {
-            SlotAssignmentMode::Named => {
-                let children: Vec<NodeId> = self.node(host).children.clone();
-                for child in children {
-                    if !self.is_slottable(child) {
-                        continue;
-                    }
-                    let name = self.slot_attribute(child);
-                    if let Some(entry) = table
-                        .iter_mut()
-                        .find(|(slot, _)| self.slot_name(*slot) == name)
-                    {
-                        entry.1.push(child);
-                    }
-                }
-            },
-            SlotAssignmentMode::Manual => {
-                for (slot, nodes) in &manual {
-                    let Some(entry) = table.iter_mut().find(|(id, _)| id == slot) else {
-                        continue;
-                    };
-                    for node in nodes {
-                        if self.is_live(*node)
-                            && self.node(*node).parent == Some(host)
-                            && self.is_slottable(*node)
-                        {
-                            entry.1.push(*node);
-                        }
-                    }
-                }
-            },
-        }
-
-        let host_children: Vec<NodeId> = self.node(host).children.clone();
-        for child in host_children {
-            if let Some(k) = self.try_index(child) {
-                self.assigned_slots.remove(&k);
-            }
-        }
-        for (slot, _) in &previous {
-            if let Some(k) = self.try_index(*slot) {
-                self.slot_assignments.remove(&k);
-            }
-        }
-        for (slot, nodes) in &table {
-            for node in nodes {
-                if let Some(k) = self.try_index(*node) {
-                    self.assigned_slots.insert(k, *slot);
-                }
-            }
-            if let Some(k) = self.try_index(*slot) {
-                if nodes.is_empty() {
-                    self.slot_assignments.remove(&k);
-                } else {
-                    self.slot_assignments.insert(k, nodes.clone());
-                }
-            }
-        }
-
-        for (slot, nodes) in &table {
-            let before = previous
-                .iter()
-                .find(|(id, _)| id == slot)
-                .map(|(_, nodes)| nodes.as_slice());
-            match before {
-                Some(before) if before == nodes.as_slice() => {},
-                None if nodes.is_empty() => {},
-                _ => self.slot_changes.push(*slot),
-            }
-        }
-        for (slot, nodes) in &previous {
-            if !nodes.is_empty() && !table.iter().any(|(id, _)| id == slot) {
-                self.slot_changes.push(*slot);
-            }
-        }
-
-        if let Some(data) = self.shadow_roots.get_mut(&key) {
-            data.slots = table;
-        }
-    }
-
-    fn collect_slots(&self, root: NodeId, out: &mut Vec<NodeId>) {
-        let children: Vec<NodeId> = self.node(root).children.clone();
-        for child in children {
-            if self.node(child).kind != NodeKind::Element {
-                continue;
-            }
-            if self.is_slot_element(child) {
-                out.push(child);
-            }
-            self.collect_slots(child, out);
-        }
-    }
-
-    fn is_slottable(&self, node: NodeId) -> bool {
-        matches!(
-            self.node(node).kind,
-            NodeKind::Element | NodeKind::Text | NodeKind::CdataSection
-        )
-    }
-
-    fn slot_attribute(&self, node: NodeId) -> String {
-        self.attribute(node, &Namespace::from(""), &LocalName::from("slot"))
-            .unwrap_or("")
-            .to_owned()
-    }
-
-    fn slot_name(&self, slot: NodeId) -> String {
-        self.attribute(slot, &Namespace::from(""), &LocalName::from("name"))
-            .unwrap_or("")
-            .to_owned()
+        self.html_name(id) == Some("slot")
     }
 
     fn replace_shadow_children(&mut self, root: NodeId, new_children: Vec<NodeId>) {
         let was_connected = self.reaction_recording && self.is_connected(root);
         let existing = std::mem::take(&mut self.node_mut(root).children);
-        for child in existing {
+        for child in existing.iter().copied() {
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -438,11 +209,15 @@ impl ScriptedDom {
                 self.record_connected(*child);
             }
         }
+        self.slots_after_remove(root, &existing);
+        self.slots_after_insert(root, &new_children);
         self.nodes_arrived(&new_children);
     }
 
     pub(crate) fn prune_shadow_tables(&mut self) {
-        if self.shadow_roots.is_empty() && self.assigned_slots.is_empty() {
+        let nodes = &self.nodes;
+        self.slots.forget_dead(|key| nodes.contains_key(key));
+        if self.shadow_roots.is_empty() {
             return;
         }
         let dead_roots: Vec<u64> = self
@@ -466,21 +241,7 @@ impl ScriptedDom {
         let live_keys = std::mem::take(&mut self.nodes);
         self.shadow_hosts
             .retain(|host, _| live_keys.contains_key(host));
-        self.assigned_slots
-            .retain(|node, _| live_keys.contains_key(node));
-        self.slot_assignments
-            .retain(|slot, _| live_keys.contains_key(slot));
         self.nodes = live_keys;
-        let live: Vec<NodeId> = self
-            .slot_changes
-            .iter()
-            .copied()
-            .filter(|slot| {
-                self.try_index(*slot)
-                    .is_some_and(|k| self.nodes.contains_key(&k))
-            })
-            .collect();
-        self.slot_changes = live;
     }
 }
 
@@ -574,7 +335,7 @@ impl ScriptedDom {
             }
         }
         for root in &roots {
-            self.reassign_slots(*root);
+            self.assign_tree(*root);
         }
         roots
     }
@@ -663,7 +424,7 @@ impl ScriptedDom {
 #[cfg(test)]
 mod template_collection_tests {
     use super::*;
-    use layout_dom_api::LayoutDomMut;
+    use layout_dom_api::{LayoutDomMut, QualName};
 
     #[test]
     fn template_bookkeeping_returns_to_baseline_after_collection() {

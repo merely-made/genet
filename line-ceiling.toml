@@ -197,10 +197,6 @@ path = "components/genet-scripted-dom/parser.rs"
 reason = "The HTML parser over the live arena, driven one pause at a time. Existing source-size debt; a responsibility split must preserve DomAccess, ParserPolicy, PolicyState and existing module visibility."
 
 [[exception]]
-path = "components/genet-scripted-dom/shadow.rs"
-reason = "Shadow trees over the scripted arena: the shadow-root records, the per-host slot assignment table, and the flat-tree children built from it. Existing source-size debt; a responsibility split must preserve ShadowRootData, AttachShadowError, FlatChildren and existing module visibility."
-
-[[exception]]
 path = "components/genet-scripted/capture.rs"
 reason = "Env-gated DOM mutation capture for the scripted tier. Existing source-size debt; a responsibility split must preserve DomCaptureRecord, DomCaptureRecorder, RecordedMutation and existing module visibility."
 

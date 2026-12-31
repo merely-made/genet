@@ -157,7 +157,12 @@ impl<E: ScriptEngine> NativeFn<E> for AssignedNodesOf {
         let Some(raw) = cx.owned_node(&slot)? else {
             return cx.make_string("");
         };
-        let ids = raw.with_dom(|dom| dom.assigned_nodes_of(raw.id()));
+        let how = cx.arg(1);
+        let is_flat = cx.value_to_string(&how)? == "flat";
+        let ids = raw.with_dom(|dom| match is_flat {
+            true => dom.flattened_slottables(raw.id()),
+            false => dom.assigned_nodes_of(raw.id()),
+        });
         let text = join_raw_ids(&ids);
         cx.make_string(&text)
     }
@@ -173,17 +178,8 @@ impl<E: ScriptEngine> NativeFn<E> for SlotAssign {
         let list_v = cx.arg(1);
         let list = cx.value_to_string(&list_v)?;
         let nodes = parse_raw_ids(&list);
-        raw.with_dom(|dom| dom.set_manual_assignment(raw.id(), nodes));
+        raw.with_dom(|dom| dom.choose_slottables(raw.id(), nodes));
         Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct TakeSlotChanges;
-impl<E: ScriptEngine> NativeFn<E> for TakeSlotChanges {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ids = with_dom::<E, _>(cx, |dom| dom.take_slot_changes()).unwrap_or_default();
-        let text = join_raw_ids(&ids);
-        cx.make_string(&text)
     }
 }
 
@@ -282,9 +278,8 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<ShadowHostOf>("__shadowHost", 1)?;
     engine.set_function::<ShadowInitOf>("__shadowInit", 1)?;
     engine.set_function::<AssignedSlotOf>("__assignedSlot", 1)?;
-    engine.set_function::<AssignedNodesOf>("__assignedNodes", 1)?;
+    engine.set_function::<AssignedNodesOf>("__assignedNodes", 2)?;
     engine.set_function::<SlotAssign>("__slotAssign", 2)?;
-    engine.set_function::<TakeSlotChanges>("__takeSlotChanges", 0)?;
     engine.set_function::<TemplateContent>("__templateContent", 1)?;
     engine.set_function::<TemplateHostOf>("__templateHost", 1)?;
     engine.set_function::<TemplateOwnerDocument>("__templateOwnerDocument", 1)?;

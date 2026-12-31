@@ -135,6 +135,8 @@ fn named_slot_assignment<E: ScriptEngine>() {
     .expect("listener");
     rt.eval("document.getElementById('b').setAttribute('slot', 's');")
         .expect("reassign");
+    assert_eq!(read(&mut rt, "fired.length"), "0");
+    rt.run_microtasks();
     assert_eq!(
         read(
             &mut rt,

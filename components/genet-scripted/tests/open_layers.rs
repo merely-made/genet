@@ -148,6 +148,40 @@ fn scrolling_to_an_element_happens_at_once<E: ScriptEngine>() {
     assert_eq!(page.read("top_()"), "180");
 }
 
+fn unstyled_modal_dialog_centers_short_and_wrapped_content<E: ScriptEngine>() {
+    let mut page = LiveryScriptedDocument::<E>::parse(
+        "<!doctype html><dialog id=modal><span id=copy></span><button>Close</button></dialog>",
+    )
+    .unwrap();
+    page.frame(1000, 700);
+    for (copy, expected) in [
+        ("Short".to_owned(), "true,true,false"),
+        (
+            "A long unstyled dialog with enough words to wrap across the viewport. ".repeat(16),
+            "true,true,true",
+        ),
+    ] {
+        page.evaluate(&format!(
+            "document.getElementById('copy').textContent = {copy:?};
+             var modal = document.getElementById('modal'); modal.showModal()"
+        ))
+        .unwrap();
+        page.pump(0.0);
+        page.frame(1000, 700);
+        assert_eq!(
+            page.evaluate_to_string(
+                "var r = modal.getBoundingClientRect();
+             [Math.abs(r.left + r.width/2 - 500) <= 1,
+              Math.abs(r.top + r.height/2 - 350) <= 1,
+              r.width > 500].join()"
+            )
+            .unwrap(),
+            expected
+        );
+        page.evaluate("modal.close()").unwrap();
+    }
+}
+
 macro_rules! both_engines {
     ($($name:ident),* $(,)?) => {
         $(mod $name {
@@ -165,6 +199,7 @@ macro_rules! both_engines {
 }
 
 both_engines!(
+    unstyled_modal_dialog_centers_short_and_wrapped_content,
     a_dialog_keeps_the_page_from_being_clicked,
     a_click_beside_a_dialog_can_close_it,
     a_click_beside_a_popover_closes_it,

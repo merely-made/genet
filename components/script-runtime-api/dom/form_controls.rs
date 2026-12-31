@@ -52,14 +52,17 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
             return Ok(cx.make_null());
         }
         if let Some(action) = key.strip_prefix("focus:") {
-            let target = node.with_dom(|dom| {
-                let scope = genet_events::focus::FocusScope::new(dom, dom.document());
+            let target = node.with_host(|host| {
+                let dom = &host.dom;
+                let scope = genet_events::focus::FocusScope::new(dom, dom.document())
+                    .having(host.focused_node);
                 let id = node.id();
                 match action {
                     "resolve" => scope.resolve(id),
                     "pointer" => scope.pointer(id),
                     "available" => scope.available(id).then_some(id),
                     "current" => scope.focusable(id).then_some(id),
+                    "holds" => scope.held_in_shadow(id),
                     "next" | "previous" => scope.sequential(
                         (id != dom.document()).then_some(id), action == "previous", true
                     ),

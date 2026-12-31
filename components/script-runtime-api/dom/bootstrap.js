@@ -7424,7 +7424,9 @@
     return owner && privateGet(documentPlatforms, owner);
   }
   function blurElement(ref, element) {
-    if (currentFocus() === ref || projectedFocus(docRef) === element) changeFocus(null, 'script');
+    var focused = currentFocus();
+    if (focused === ref || projectedFocus(docRef) === element ||
+        focused && nativeControlGet(ref, 'focus:holds')) changeFocus(null, 'script');
   }
   function changeFocus(next, source, force, child, shows) {
     var platform = privateGet(documentPlatforms, document);

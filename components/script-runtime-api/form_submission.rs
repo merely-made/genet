@@ -452,7 +452,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     pub fn note_focus_press(&mut self, node: NodeId) {
         let Some((_, host)) = adoption::owner_host(&self.host, node) else { return };
         let mut host = host.borrow_mut();
-        let target = FocusScope::new(&host.dom, host.dom.document()).pointer(node);
+        let target = FocusScope::new(&host.dom, host.dom.document()).having(host.focused_node).pointer(node);
         if target != host.focused_node {
             host.focus_cue.press(target.is_some());
         }

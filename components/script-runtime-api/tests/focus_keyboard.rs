@@ -369,6 +369,110 @@ fn cue<E: ScriptEngineLive>() {
     assert_eq!(shown(&mut rt), "c+");
 }
 
+fn delegated_focus_stays_on_the_inner_control<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+            var root = h.attachShadow({mode: 'open', delegatesFocus: true});
+            root.innerHTML = '<input id=first><input id=second><span id=copy>plain text</span>';
+            var first = root.getElementById('first'), second = root.getElementById('second');
+            h.focus();
+            var choseFirst = root.activeElement === first;
+            second.autofocus = true;
+            a.focus();
+            h.focus();
+            choseFirst && root.activeElement === second
+        "#
+        ),
+        "true"
+    );
+    eval(
+        &mut rt,
+        "first.focus(); first.addEventListener('blur', () => log.push('blur')); h.focus()",
+    );
+    press(&mut rt, "h");
+    let text = {
+        let host = rt.host().borrow();
+        let dom = &host.dom;
+        let name = LocalName::from("id");
+        let mut open = vec![dom.document()];
+        loop {
+            let node = open.pop().expect("shadow text");
+            if dom.attribute(node, &Namespace::default(), &name) == Some("copy") {
+                break dom.dom_children(node).next().unwrap().raw();
+            }
+            open.extend(dom.dom_children(node));
+            open.extend(dom.shadow_root_of(node));
+        }
+    };
+    rt.dispatch_pointer_focus(text).unwrap();
+    assert_eq!(
+        eval(&mut rt, "root.activeElement === first && log.length === 0"),
+        "true"
+    );
+}
+
+fn delegated_blur_only_reaches_the_shadow_tree<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+            var shadow = h.attachShadow({mode: "open", delegatesFocus: true});
+            shadow.innerHTML = "<input><slot></slot>";
+            var light = document.createElement("input");
+            h.appendChild(light);
+            h.focus();
+            var inside = shadow.activeElement === shadow.querySelector("input");
+            h.blur();
+            var cleared = document.activeElement === document.body && shadow.activeElement === null;
+            light.focus();
+            light.onblur = () => log.push("blur");
+            h.focus();
+            h.blur();
+            inside && cleared && document.activeElement === light &&
+                shadow.activeElement === null && log.length === 0
+        "#
+        ),
+        "true"
+    );
+}
+
+fn nested_delegation_in_a_modal<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+            var modal = document.createElement('dialog');
+            document.body.appendChild(modal);
+            modal.append(h, l);
+            var tag = 'focus-control';
+            customElements.define(tag, class extends HTMLElement {
+                static formAssociated = true;
+            });
+            var outer = document.createElement(tag);
+            outer.id = 'outer';
+            l.htmlFor = 'outer';
+            modal.appendChild(outer);
+            var root = outer.attachShadow({mode: 'open', delegatesFocus: true});
+            root.appendChild(h);
+            var nested = h.attachShadow({mode: 'open', delegatesFocus: true});
+            nested.innerHTML = '<button id=inside autofocus>inside</button>';
+            modal.showModal();
+            document.activeElement === outer && root.activeElement === h &&
+                nested.activeElement === nested.getElementById('inside')
+        "#
+        ),
+        "true"
+    );
+    eval(&mut rt, "nested.activeElement.blur()");
+    press(&mut rt, "l");
+    assert_eq!(eval(&mut rt, "nested.activeElement?.id"), "inside");
+}
+
 macro_rules! cases {
     ($engine:ty) => {
         #[test]
@@ -410,6 +514,18 @@ macro_rules! cases {
         #[test]
         fn removal_disable_and_reentrancy() {
             fixup::<$engine>()
+        }
+        #[test]
+        fn delegated_focus_stays() {
+            delegated_focus_stays_on_the_inner_control::<$engine>()
+        }
+        #[test]
+        fn delegated_blur_preserves_slotted_focus() {
+            delegated_blur_only_reaches_the_shadow_tree::<$engine>()
+        }
+        #[test]
+        fn delegated_focus_through_label_and_modal() {
+            nested_delegation_in_a_modal::<$engine>()
         }
         #[test]
         fn shadow_delegation() {

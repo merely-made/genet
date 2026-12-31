@@ -1331,8 +1331,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     /// A press on `node`: what can have the focus there gets it, and otherwise nothing has it.
     pub fn focus_host_node(&mut self, node: NodeId) -> bool {
         self.rt.note_focus_press(node);
+        let focused = self.rt.focused_node();
         let target = self.with_dom(|dom| {
-            genet_events::focus::FocusScope::new(dom, dom.document()).pointer(node)
+            genet_events::focus::FocusScope::new(dom, dom.document()).having(focused).pointer(node)
         });
         if target.is_none() {
             self.clear_host_focus();

@@ -1,6 +1,7 @@
 # Members that scripts expect
 
-**Status (2026-12-26).** Phases 1 to 6 are built. Phase 7 is open.
+**Status (2026-12-30).** Phases 1 to 6 are built. Phase 7 is open.
+The console, document creation, token lists and traversal passed both engines and the paired web tests.
 
 A script that calls `row.closest('table')` or reads `form.elements.name` fails on the first line in
 an engine that lacks them, and with it the rest of the page. On 2026-12-26 a comparison of Genet
@@ -153,6 +154,14 @@ internals say.
 Media elements that support no format, constructable style sheets, `EventSource`, `PromiseRejectionEvent`, `Location`, compression streams, `URLPattern` and the
 others that the comparison lists.
 
+### Console and DOM members in the browser standards handoff
+
+The window and worker share the console implementation. The host keeps a bounded
+list of lines and drops its oldest tenth when full. Document creation, token lists,
+writable `nodeValue` and traversal live with the other DOM members. The tests
+cover missing arguments and removal of a node that an iterator in another
+same-origin frame has reached.
+
 ## Not here
 
 - The `SVG…` interfaces belong to the conformance work on Genet.
@@ -210,6 +219,10 @@ others that the comparison lists.
   element upgraded it before the constructor that was already running had finished. Found because
   the second run may not attach internals again.
 
+- 2026-12-30. The first realm's removal hooks called its native traversal code
+  after navigation. `dom/members/traversal.js` now installs hooks in each realm
+  while sharing iterator state across the agent. Origin checks stay in place.
+
 ## Progress
 
 - 2026-12-26: plan, phases 1 to 3, then phases 4 and 5. In Turnstone's window a popover, a modal
@@ -220,3 +233,5 @@ others that the comparison lists.
   order, `autofocus`, inert parts, listeners with a `signal`, fragments, `scrollIntoView`, the parts
   of `location` and `CSS.escape`.
 - 2026-12-26: phase 6.
+
+- 2026-12-30. Focused console, worker, document, token list and traversal tests passed on both engines. The paired web tests gained passes in all four relevant subsets and lost none.

@@ -1,8 +1,8 @@
 # The component model: custom elements, ElementInternals and shadow trees
 
-**Status (2026-12-26).** P1 (reactions), P2 (definition and upgrade), P3
-(ARIA and ElementInternals) and P5 (scoped registries) are built. P4, P6 and
-P7 are open; [what P2 and P5 leave](#what-p2-and-p5-leave) lists the known
+**Status (2026-12-30).** P1 (reactions), P2 (definition and upgrade), P3
+(ARIA and ElementInternals) and P5 (scoped registries) are built. The P4 slot assignment and focus delegation changes passed both engines and the paired web tests.
+The other P4 checks, P6 and P7 are open. [what P2 and P5 leave](#what-p2-and-p5-leave) lists the known
 gaps. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
 moved `CustomElementRegistry.html` from 39/46 to 44/46 on both engines with
 zero lost passes across the four selected files. The two remaining assertions
@@ -135,11 +135,15 @@ elements as a native listed-control kind, then CustomStateSet with `:state()`.
 
 **P4. Shadow defects and focus delegation.**
 - Declarative attachment checks the shadow-host element names.
-- `slotchange` is queued as a signal-slot task.
+- Signal affected slots once at the mutation observer microtask checkpoint.
+  Manual assignment filters each previous slot once, preserving the order of the remaining nodes.
 - Event paths for targets with a `relatedTarget` climb through the shadow
   roots.
 - `elementFromPoint` on Document and ShadowRoot.
-- `delegatesFocus`.
+- `delegatesFocus` keeps existing focus inside the host and follows autofocus on entry.
+  [Unfocusing](https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps)
+  checks the shadow root instead. Calling `blur()` on the host leaves a focused
+  light-DOM child in its slot.
 
 **P5. Scoped registries.** Per Mark's scope ruling. Built 2026-12-26.
 [Registries](#registries) says how.
@@ -392,6 +396,12 @@ until the first definition anywhere in the agent (`ceShared.active`). After
 that it costs one native drain per call. The fast path matters because the
 large reflection files already sit near the 120 s budget on Vano.
 
+- 2026-12-30. `FocusScope::focus_inside` follows the DOM parent or the shadow host at
+  each step. Starting at the shadow-including root would skip the host whose focus
+  is being tested. The two-engine tests cover nested hosts, labels and modal dialogs.
+- 2026-12-30. In `genet-scripted-dom/slots.rs`, moving a group of manually assigned
+  nodes formerly scanned the same slot once for each node.
+
 ## Progress
 
 - 2026-10-20: worktree `Code/worktrees/genet-component-model` on branch
@@ -491,6 +501,9 @@ large reflection files already sit near the 120 s budget on Vano.
   14,930, on Nova. The web test driver answers questions about roles and names
   from the accessibility tree. Counts and lost tests are in the
   [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-20_component_model_plan_receipts.md).
+
+- 2026-12-30. Recovered the slot and focus work. Both engines passed the focused tests.
+  In the paired web tests, the slotted blur regression was fixed and the repeat run lost no passing case.
 
 ### Matched custom element registry check, 2026-11-18
 

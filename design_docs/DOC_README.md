@@ -79,14 +79,14 @@ landing notes and the Realms status history, is archived whole as
 
 ### DOM, scripting and the event model
 
-- [Browser standards, continuation for Codex](2026-12-27_browser_standards_continuation_plan.md): finish and land slots, the console, basic page functions and focus in shadow trees, then `window.open` and three open checks; planned.
+- [Browser standards, continuation for Codex](2026-12-27_browser_standards_continuation_plan.md): slots, console, DOM members and shadow focus qualified in paired web tests, with `window.open` and host checks in progress.
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
 - [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 in progress, 4 and 5 open; per-listener microtask checkpoint for task-dispatched events (§8); one table for all event classes (§10).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Fast changes to a page from a script](2026-12-26_script_dom_speed_plan.md): one call into the host per plain move, an index of ids and names, named elements behind the window, built; `insertAdjacentHTML`, `cloneNode` and `querySelectorAll` open.
-- [Members that scripts expect](2026-12-26_everyday_members_plan.md): `closest`, tables, form lists, numbers and dates, navigator, idle callbacks, `ResizeObserver`, history, dialogs, popovers, `innerText`, `ElementInternals` and the ARIA members, built; the rarer interfaces open.
+- [Members that scripts expect](2026-12-26_everyday_members_plan.md): `closest`, tables, form lists, numbers and dates, navigator, idle callbacks, `ResizeObserver`, history, dialogs, popovers, `innerText`, `ElementInternals` and the ARIA members, built; console, document creation, token lists and traversal tested on both engines. The rarer interfaces remain open.
 - [Windows that pages open](2026-12-26_opened_windows_plan.md): `window.open`, links and forms with a new target, names, openers and closing, several top windows, those of one site in one agent; planned.
-- [Component model](2026-10-20_component_model_plan.md): reactions, creation and upgrade by the standard, customized built-ins, `ElementInternals`, form-associated elements and scoped registries landed; `slotchange`, declarative attachment and focus delegation open.
+- [Component model](2026-10-20_component_model_plan.md): reactions, creation and upgrade by the standard, customized built-ins, `ElementInternals`, form-associated elements and scoped registries landed; `slotchange` and focus delegation tested on both engines. Declarative attachment remains open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): headed integration (P3) open. Async timing (P1) landed with the page modules plan; XML and foreign scripts (P2) are in the XML documents plan.
 - [Page modules](2026-12-23_page_modules_plan.md): `import()`, import maps, JSON, text and WebAssembly modules, script elements in the standard's order, module workers, all landed. CSS modules, preloading and `import()` in text that timers run are open.

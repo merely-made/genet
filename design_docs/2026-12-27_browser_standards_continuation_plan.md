@@ -1,12 +1,19 @@
 # Browser standards: continuation plan for Codex
 
-**Status (2026-12-27): plan, nothing started.** For a Codex session on O-PC that has not seen the earlier
-chats. Mark paused this work on 2026-12-26 for budget. Claude reviews the result afterwards.
+**Status (2026-12-30). In progress.** The recovered DOM and runtime work passed
+the focused tests on both engines. The paired web tests retained every
+previous pass, and moving elements was faster. Creation and removal were
+slower. The nine-package run reproduced only the RTL list and range width
+failures from the base. Knot passed before a later upstream change to its
+clip interfaces. The newer revision is under test.
+Turnstone passed its three configuration checks on Windows. Its workspace,
+headed interaction and Companion checks remain open. Claude reviews the result afterwards.
 
-This plan finishes four pieces that are written but not on `main` (slots, the console, basic page functions,
-focus in shadow trees), builds `window.open`, and closes three open checks. It was written from the saved code
-and from `main` at `e249984df47`. Nothing was compiled or run for it. What comes only from the last agent's
-notes is marked *(reported)*.
+The plan started at `e249984df47` with four pieces of saved work, the
+opened-window design and three outstanding checks. The phase instructions
+below describe that starting point. See Findings and Progress for what
+has been verified since then. Earlier unverified claims are marked
+*(reported)*.
 
 Layout, text, tables and CSS values are not part of it. They have
 [their own handoff](2026-12-26_standards_conformance_handoff.md).
@@ -168,7 +175,7 @@ not slower; and the work and its records are on `main`.
 ## Phase 5. `window.open`
 
 The design is in [Windows that pages open](2026-12-26_opened_windows_plan.md), already on `main`. Follow its four
-phases and their done-conditions; they are not repeated here. Nothing is built.
+phases and their done-conditions. See that plan for current progress.
 
 - Its phase 3 changes Turnstone and is bound by Mark's D11 there: a real child tile for a verified gesture,
   otherwise the link's actions, nothing opened by itself.
@@ -237,6 +244,50 @@ not run and why, and every place where the work departed from this plan.
   too; tests and the scripted build are still open.
 - 2026-12-27: the saved documents would undo two entries on `main` if they were merged with the code.
 
+- 2026-12-28: the saved delta applied to current Genet main after excluding its two documents.
+  The active host-events stack shares source paths and remains separate.
+- 2026-12-28: iterator removal reused the first realm's traversal function after navigation
+  and in same-origin frames. Realm-local removal hooks now use the shared iterator list with
+  the active realm's native traversal function and existing origin checks.
+- 2026-12-28: bulk manual slot reassignment scanned the old slot on each moved node. Filtering
+  once per affected slot preserves order and makes the measured reassignment cost proportional
+  to the child count over the tested range.
+- 2026-12-28: the focus check now follows DOM parents and shadow hosts. The previous root
+  lookup crossed the shadow boundary before the code could identify the host.
+- 2026-12-28: both engines center short and wrapped default modals in the new
+  `genet-scripted/tests/open_layers.rs` regression. Firefox on T-PC confirms the reference
+  geometry. Headed Ortet on T-PC opened both forms and confirmed the custom element through
+  the modal button on both engines at 1.25 scale. The headed Turnstone check is still open.
+
+- 2026-12-30. The static RTL list marker assertion and the range width after
+  a margin change also fail in an unchanged checkout. The WebGL multisample
+  check passed on both engines in the first run.
+
+- 2026-12-30. The first paired web run found that a delegating host cleared
+  focus from a slotted child. The host contains that child, but its shadow
+  root does not. The unfocusing steps test the latter relationship.
+
+- 2026-12-30. Checking the argument count only when the first argument is
+  undefined keeps the missing-argument exception in `createElement`. Appending
+  an ordinary node takes the direct path. Custom element reactions still
+  run when required. Repeated release measurements favored the changed
+  build for append and move in the aggregate.
+
 ## Progress
 
 - 2026-12-27: plan.
+- 2026-12-28: recovered and compiled the source delta on T-PC. The focused console, traversal,
+  documents, token lists, slots, focus, frame realms and dialog suites passed. Run evidence is
+  under `Code/testing/genet/browser-standards-1228/`.
+
+- 2026-12-30. Pulled current main into both qualification worktrees and confirmed that the recovered patch kept its identity. Repeated the failing layout checks on the clean base.
+
+- 2026-12-30. Finished the nine-package rerun and compared both failure
+  signatures with the clean base. The repeated paired web tests retained
+  every pass. Pulling the Ortet source-owner change left the source patch,
+  dependency trees and features of the tested packages and web runner
+  unchanged. Rebuilt Ortet and the worker together.
+- 2026-12-30. The Windows workspace's two blocked targets passed separately.
+  The fixture needed its Git line endings and the library executable needed
+  the CEF runtime on its search path. A fresh Windows resolution includes
+  the newer Genet and Turnstone revisions.

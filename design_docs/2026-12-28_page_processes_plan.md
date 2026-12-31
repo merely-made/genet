@@ -1,7 +1,7 @@
 # Page processes plan: pages and the GPU outside the browser's process
 
 **Status (2026-12-31): plan, nothing built.** Every document moves into a sandboxed process, shared only by pages of one
-site in one subgraph. People see which nodes are running and can put them to sleep. The wgpu device that draws pages and
+site in one subgraph. People see which nodes are running, what they cost, and can put them to sleep. The wgpu device that draws pages and
 interface moves into a drawing process. The browser's process keeps files, keys, the network, storage, windows and input.
 
 Written from Genet `ff99fbb`, Netrender `5296b44` and Turnstone `9856259`; the changes of 2026-12-31 from Genet `03e0c9c`,
@@ -131,6 +131,21 @@ proposed are this plan's.
   inactive in order to manage processes." On a limit: "maybe like 10 or whatever", so it is a setting. Outcome: new.
 
   Links: area web platform · draws on page-processes D6 · plans page-processes P7 · summary Hosts show which nodes are running, let people wake and sleep them, and set a process limit.
+
+- **D9. The limit is a setting, and its memory cost is shown (Mark, 2026-12-31).** Asked whether his limit of 10 means page
+  processes in total or pages in one process: "That's configurable but the memory costs should be communicated clearly".
+  So this plan makes both numbers settings. The total starts at 10, and pages in one process start without a limit.
+  Outcome: refines D8.
+
+  Links: area web platform · amends page-processes D8 · plans page-processes P7 · summary Process limits are settings, and hosts show clearly what memory they cost.
+
+- **D10. Whole pages may run as wasm (Mark, 2026-12-31).** Told that Graphshell's component plan keeps the DOM and JS engines
+  native, and asked to allow wasm for them, as the default only after he has seen the timings: "Sure." This departs from
+  one line of Graphshell's stack components plan
+  (`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`, P8's table), which
+  keeps "page isolation, DOM, JS engines and paint native to the engine". For Genet's pages this decision holds. Outcome: new.
+
+  Links: area web platform · draws on page-processes D5 · plans page-processes P1, page-processes P8 · summary Whole pages may run as wasm inside their process; it becomes the default only after Mark has seen the timings.
 
 ### Direction, not ruled
 
@@ -324,12 +339,15 @@ stated. Mark sees those figures before it becomes the default.
 ### P7. Nodes that sleep
 
 Genet reports each page's state and does what it is told. The host shows it and chooses. Turnstone draws the marks on its
-nodes and offers wake and sleep for a node or a whole subgraph (D8).
+nodes and offers wake and sleep for a node or a whole subgraph (D8). The limits are settings with their cost beside them
+(D9). How both work is proposed here.
 
-The rules below are proposed:
+**When pages sleep:**
 
-- **A soft limit.** `page_process_limit` starts at 10. Past it the browser puts pages to sleep. If none can sleep, it goes
-  over the limit rather than mixing sites or subgraphs.
+- **A soft limit.** `page_process_limit` counts all page processes and starts at 10. Past it the browser puts pages to sleep.
+  If none can sleep, it goes over the limit rather than mixing sites or subgraphs.
+- **A second, optional limit.** `pages_per_process` starts a new process for the same site and subgraph past its number.
+  It is off at first, since more processes cost more memory. Pages that can reach each other are never split.
 - **Which go first.** Whole subgraphs that aren't on screen, the least recently used first. A process ends only when all its
   pages sleep, so sleeping a subgraph frees memory and sleeping one page of a shared process may not.
 - **Which stay.** Never a page on screen, nor one marked to stay awake. Pages with sound, a call or edits that aren't sent go
@@ -340,20 +358,46 @@ The rules below are proposed:
 - **Waking reloads,** then restores the scroll position and the entries. A page that came from a sent form asks before
   sending it again.
 
+**What the memory costs, as people see it:**
+
+| Where | What it shows |
+|---|---|
+| A node with a process of its own | what that process uses now |
+| Nodes that share a process | one figure for the process, with the nodes that share it: "340 MB, shared by 4 pages". It is never divided among them, because the engine's heap, styles and fonts have no exact split |
+| A subgraph | the sum of its processes, each counted once |
+| Sleep, on a node or subgraph | what the process uses now, as what would come free. For one page of a shared process it says that little comes free until the others sleep, and offers to sleep them together |
+| The limit, beside the setting | how many processes run and what they use together, the machine's memory, and what a higher limit is likely to add |
+
+- **Only measured figures are shown as fact.** Each is the process's private memory as the system reports it, with its time
+  of reading. Memory shared between processes, such as fonts, is one line of its own. What a page holds in the drawing
+  process and the GPU helper is counted by its channel and added on a line of its own.
+- **What a higher limit adds is a forecast and says so.** It is a range from the page processes measured on that machine,
+  with their number: "likely 150 to 400 MB each, from 23 pages on this computer". Before there are enough, it says that
+  nothing has been measured yet and gives no number.
+- **After a sleep** the host shows what really came free, so a wrong expectation corrects itself.
+- **With P8 a page's own share becomes exact:** each guest has its own memory, whose size is known. The process's figure
+  stays beside it.
+
+The figures in quotes are examples of the wording, not measurements.
+
 Chrome and Firefox do much of this (Findings). The rules of Graphshell's `forme/pressure.rs` come along too: a budget for
 active and warm nodes, a smaller one per origin, and exempt origins. Turnstone's dead code verdicts brief (2026-12-20, G1)
 deletes that code and keeps its policy.
 
 **Done when** 30 nodes over three subgraphs settle at the limit in Turnstone, and no page on screen is put to sleep; the marks
 on the nodes match the processes that run; a person can wake and sleep a node and a subgraph; a woken page has its scroll
-position and form text back; a page with sound outlasts one without; and memory before and after is recorded on O-PC
-and the M4 iMac.
+position and form text back; a page with sound outlasts one without; changing either limit takes effect without a restart;
+the figure for each process matches the system's own tool within 5%, on Windows, macOS and Linux; a shared process shows
+one figure and names its pages; a subgraph's sum counts no process twice; the setting shows its forecast as a forecast, and
+none before there are measurements; and what sleeping a subgraph was said to free is recorded against what came free, on
+O-PC and the M4 iMac.
 
-### P8. Wasm inside the page's process (proposed)
+### P8. Wasm inside the page's process
 
-The page's engine, compiled to wasm, runs under Wasmtime in the sandboxed process. A bug in the engine then stays in that
-page's own memory, and pages that share a process no longer share an address space. It is a second wall and never the only
-one where a process can be had: Wasmtime fixed two critical sandbox escapes in April 2026 (Findings).
+Allowed by D10, and off until Mark has seen the timings. The page's engine, compiled to wasm, runs under Wasmtime in the
+sandboxed process. A bug in the engine then stays in that page's own memory, and pages that share a process no longer
+share an address space. It is a second wall and never the only one where a process can be had: Wasmtime fixed two critical
+sandbox escapes in April 2026 (Findings).
 
 | Where | Walls |
 |---|---|
@@ -386,14 +430,8 @@ the M4 iMac. Mark sees those figures before wasm becomes the default.
 
 - **WebAssembly.** wasmi stays the default for pages until P3. Wasmtime's compiler needs executable memory, which
   the sandbox would then have to allow.
-- **What the limit of 10 counts.** This plan reads it as all page processes together. Mark's words can also mean pages in one
-  process, with a second one started past that number.
 - **Which subgraph counts.** A node can be in several subgraphs or in none, because a subgraph is a selection and not a
   container. Proposed: the one the page was opened in, else the window's.
-- **A page as wasm against the stack plan.** Graphshell's stack components plan (`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`,
-  P8's table) says to keep "page isolation, DOM, JS engines and paint native to the engine", and its portable
-  application components note counts Genet's page processes as native. The WIT contract in P1 fits both. P8 here
-  doesn't. Mark hasn't ruled on it.
 - **A page's own WebAssembly inside a wasm guest.** wasmi inside the guest is slow twice over. The other way is a second
   instance beside the guest, which puts calls across the seam.
 - **Resume instead of reload.** A wasm guest's memory could be saved whole and brought back after P8. Sockets, timers and
@@ -402,7 +440,8 @@ the M4 iMac. Mark sees those figures before wasm becomes the default.
 - **Compute on the shared device**, such as Burn through CubeCL: which process it belongs in is not worked out.
 
 Settings: `page_processes` (shared by site and subgraph, or one per page; in-process as the developer switch),
-`page_process_limit`, sites that stay awake, the paths that name a user, `drawing_process`.
+`page_process_limit`, `pages_per_process`, `page_wasm` (off until D10's timings), sites that stay awake, the paths that
+name a user, `drawing_process`.
 
 ## Findings
 
@@ -438,3 +477,4 @@ Settings: `page_processes` (shared by site and subgraph, or one per page; in-pro
 - 2026-12-28: WebGL goes to the helper (D4), and P4 says how.
 - 2026-12-31: everything sandboxed by default (D5), processes shared by domain and subgraph (D6, D7), active and sleeping
   nodes (D8, P7), the page contract in P1, and wasm inside the process as a proposal (P8).
+- 2026-12-31: limits are settings with their memory cost shown (D9, P7), and whole pages may run as wasm (D10, P8).

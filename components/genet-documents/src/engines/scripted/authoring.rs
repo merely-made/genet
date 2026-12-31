@@ -132,7 +132,6 @@ impl<E: script_engine_api::ScriptEngine> ScriptedDocumentSession<E> {
             pending_key_text: None,
             collection_stats: (0, 0),
             external_textures: Vec::new(),
-            a11y_revision: std::cell::Cell::new(0),
             a11y_cache: std::cell::RefCell::new(None),
             validation_alert_id: std::cell::Cell::new(None),
         }

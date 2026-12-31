@@ -368,13 +368,14 @@ pub(crate) struct Wake {
 pub(crate) struct AgentModules {
     pub(crate) origins: Origins,
     pub(crate) wakes: Vec<Wake>,
-    steps: u64,
+    pub(crate) steps: Rc<std::cell::Cell<u64>>,
 }
 
 impl AgentModules {
     fn next_step(&mut self) -> StepId {
-        self.steps += 1;
-        FIRST_STEP + self.steps
+        let step = self.steps.get() + 1;
+        self.steps.set(step);
+        FIRST_STEP + step
     }
 
     pub(crate) fn remove_realm(&mut self, realm: RealmId) {

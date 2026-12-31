@@ -3,8 +3,9 @@
 **Status (2026-12-31).** Partial. Both engines passed the focused tests for
 opening, naming, closing, sharing storage at creation, links, forms, policy
 callbacks and exchanging messages across sites. The default answer is still
-`Refuse`. The web tests include failures and timeouts. Turnstone still needs
-a live child session and a verified gesture.
+`Refuse`. The web tests include failures and timeouts. A host can take a
+live child session. A sign-in form accepted text and sent the result
+back across sites on both engines.
 
 About 460 files of the web platform tests open a window, and
 sign-in and payment pages depend on it. This plan gives Genet several top windows, those of one
@@ -17,7 +18,9 @@ What binds it:
   doesn't choose the container.
 - Mark's ruling D11 in Turnstone's taxonomy plan (2026-12-12): "Host a real child tile for verified user
   gestures when supported; otherwise offer the link actions without opening anything automatically." An
-  address alone is not a live child.
+  address alone is not a live child. D28 (2026-12-31) specifies that
+  Ask offers link actions, Open them admits a verified click and Block
+  suppresses the request.
 - [Page processes](2026-12-28_page_processes_plan.md) D2 (2026-12-28), Mark's yes to changing this plan: pages of
   different sites don't share a runtime. A site is the scheme and the registrable domain.
 
@@ -118,11 +121,10 @@ leftovers.
 
 ## What remains
 
-1. The remote runtime belongs to a single opened window. A group of
-   windows needs an agent per site so that two windows of that site can
-   share direct access. The current message route knows the opener and
-   the child count. It lacks a synchronized copy of the whole tree for
-   indexed and named children, other senders, and focus and blur.
+1. The two ends of an opener relation now mirror the frame trees they
+   can address. They still need routes for unrelated senders, focus and
+   blur and for changing a nested remote frame's location. Keys for
+   remote frames live within the connection to their top window.
    When another top window still runs locally, the host window refuses
    a change of site. Moving either window to a new runtime while preserving
    its live state needs explicit ownership transfer. The host can change
@@ -132,12 +134,16 @@ leftovers.
 2. In the served web tests, the forced cross-site reload still fails.
    [Cross-origin Location](https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossoriginproperties)
    permits the href setter and replace. Exposing reload would change
-   the access rule. Trace the failing request and message order before
-   changing the implementation.
-3. A session can report a request, but the host still needs a separate
-   presentable session tied to the opened context. Turnstone receives
-   only the address. D11 requires link actions for that event. A host
-   preference cannot provide the missing gesture or opener.
+   the access rule. In the separate trace the sixth window replied
+   first, with the expected cross-site metadata. Reading reload then
+   raised SecurityError. The test counts messages before it checks the
+   sender, so a different order can skip this branch.
+3. The opener owns the site agents and pumps the child sessions. Leaving
+   the opener session retires those presentations. Independent survival,
+   moving a running page to another owner and opening a further child
+   from a remote guest need a host that owns the whole group. The
+   [page processes plan](2026-12-28_page_processes_plan.md) covers the
+   process boundary. A URL-only surface event still takes the link path.
 4. The host can receive navigation policy reports. Sending them to
    reporting endpoints and reporting cross-window property access remain
    open. The policy suite also contains load errors and deadlines. Its
@@ -163,6 +169,20 @@ leftovers.
   the branch it just visited. Other windows in the group follow in creation
   order, subject to familiarity. Reusing a storage slot cannot change that order.
 
+- 2026-12-31. One agent can have several live guests. Attach the opener
+  before any of them can run the next task. Otherwise a sibling can run
+  the new guest's load before its opener exists. A site match alone is
+  insufficient. A new browsing group requires a separate agent.
+- 2026-12-31. The owning context must decide a guest's next navigation.
+  A nested runtime would leave the owner with the old address and origin.
+  A timer deadline also belongs to the agent running the page. A host
+  asking when to wake needs the earliest deadline across the group.
+
+- 2026-12-31. A fetch completion arrives with a request number. Two agents
+  using the same host must allocate those numbers together. Otherwise
+  their first requests collide and a popup waiting for an external script
+  may never run. The same applies to module loads and streamed responses.
+
 ## Progress
 
 - 2026-12-26: plan.
@@ -181,3 +201,24 @@ leftovers.
   local window. The new test checks that the original page and child
   survive the refused navigation and that the host can move after close.
   The check runs against the response URL before unloading the old page.
+
+- 2026-12-31. Two windows of a second site shared direct access in one
+  agent. Both engines kept distinct browsing groups apart, followed a
+  child through a third site and back, and exchanged messages with
+  a named frame across sites. The tests cover renaming, cross-origin
+  denials, source identity, the destination origin and a sibling closing.
+- 2026-12-31. A session can take an opened window by its storage identity.
+  Its view follows the active document. The tests press Continue, find
+  Approve through the accessibility tree, enter text and press Approve.
+  The opener must recognize the sender and the text before showing Welcome.
+
+- 2026-12-31. Under Turnstone's Open them setting, both scripted viewers
+  displayed a sign-in tile of a second site. One press approved access,
+  returned to the original tile and showed Welcome. Ask displayed the
+  link actions and Block left the page alone. See Turnstone's user-agent
+  taxonomy plan for the desktop checks and the startup deadline misses.
+- 2026-12-31. The asynchronous request repair recovered the window-name
+  results and improved opener-policy coverage. Two same-origin policy
+  files and the generated anchor and area metadata files hit the drive
+  deadline. All four passed with a longer deadline. This leaves a timing
+  regression under the ordinary limits.

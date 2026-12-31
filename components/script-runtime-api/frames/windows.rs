@@ -12,6 +12,7 @@ type Policy = Rc<dyn Fn(&WindowRequest) -> WindowAnswer>;
 #[derive(Default)]
 pub(super) struct Windows {
     policy: Option<Policy>,
+    created: Option<std::collections::VecDeque<(WindowId, WindowRequest)>>,
     storage: BTreeMap<BrowsingContextId, WindowId>,
     host_close: bool,
     pub(super) closing: std::collections::VecDeque<RealmId>,
@@ -23,6 +24,91 @@ pub(super) struct Windows {
 impl<E: ScriptEngine> crate::Runtime<E> {
     pub fn set_window_policy(&mut self, policy: impl Fn(&WindowRequest) -> WindowAnswer + 'static) {
         self.agent.borrow_mut().frames.windows.policy = Some(Rc::new(policy));
+    }
+
+    pub fn collect_opened_windows(&mut self) {
+        self.agent
+            .borrow_mut()
+            .frames
+            .windows
+            .created
+            .get_or_insert_with(Default::default);
+    }
+
+    pub fn take_opened_window(&mut self) -> Option<(WindowId, WindowRequest)> {
+        self.agent
+            .borrow_mut()
+            .frames
+            .windows
+            .created
+            .as_mut()?
+            .pop_front()
+    }
+
+    fn window_realm(&self, id: WindowId) -> Option<RealmId> {
+        let state = self.agent.borrow();
+        let frames = &state.frames;
+        let context = frames
+            .windows
+            .storage
+            .iter()
+            .find_map(|(&context, &window)| (window == id).then_some(context))?;
+        frames
+            .realm_of(context)
+            .filter(|&realm| frames.window_open(realm))
+    }
+
+    pub fn presented_window(&self, id: WindowId) -> Option<(Option<RealmId>, SharedHost, String)> {
+        let realm = self.window_realm(id)?;
+        let (local, host) = if let Some(page) = self.remote_pages.get(&realm) {
+            let remote = page.borrow();
+            let guest = remote.agent.borrow().frames.guest_realm(realm)?;
+            (None, remote.host_in_realm(guest).ok()?)
+        } else {
+            (Some(realm), self.host_in_realm(realm).ok()?)
+        };
+        let url = host
+            .borrow()
+            .shown_address()
+            .unwrap_or("about:blank")
+            .to_owned();
+        Some((local, host, url))
+    }
+
+    pub fn with_window_input(
+        &mut self,
+        id: WindowId,
+        expected: &SharedHost,
+        node: NodeId,
+        dispatch: impl FnOnce(&mut Self, NodeId) -> Result<(), E::Error>,
+    ) -> Result<(), E::Error> {
+        let Some(realm) = self.window_realm(id) else {
+            return Ok(());
+        };
+        let Some((_, host, _)) = self.presented_window(id) else {
+            return Ok(());
+        };
+        if !Rc::ptr_eq(expected, &host) || !host.borrow().dom.is_live(node) {
+            return Ok(());
+        }
+        if let Some(page) = self.remote_pages.get(&realm) {
+            dispatch(&mut page.borrow_mut(), node)
+        } else {
+            dispatch(self, node)
+        }
+    }
+
+    pub fn dismiss_window(&mut self, id: WindowId) -> Result<(), E::Error> {
+        if let Some(realm) = self.window_realm(id) {
+            self.agent
+                .borrow_mut()
+                .frames
+                .windows
+                .closing
+                .push_back(realm);
+            self.call_task_top("__queueFrameStep", &["closeWindow"])?;
+        }
+        Ok(())
     }
 
     pub fn take_window_close_request(&mut self) -> bool {
@@ -225,7 +311,7 @@ pub(crate) fn choose<E: ScriptEngine>(
             scripts,
             lazy: false,
             initial_blank: true,
-            referrer_policy: ask.asker.referrer_policy,
+            referrer_policy: ask.asker.referrer_policy.clone(),
             response_headers: Vec::new(),
             viewport_size: host.viewport_size,
             seams: HostSeams {
@@ -239,7 +325,14 @@ pub(crate) fn choose<E: ScriptEngine>(
         }
     };
     match open_document_realm::<E>(cx, &agent, plan) {
-        Ok(realm) => Ok(Some(realm)),
+        Ok(realm) => {
+            let mut a = agent.borrow_mut();
+            let windows = &mut a.frames.windows;
+            if let Some(queue) = windows.created.as_mut() {
+                queue.push_back((windows.storage[&context], ask));
+            }
+            Ok(Some(realm))
+        },
         Err(error) => {
             let mut a = agent.borrow_mut();
             if let Some(id) = a.frames.retire_window(context) {
@@ -413,4 +506,10 @@ pub(super) fn local_site(frames: &FrameState, url: &str) -> bool {
         return false;
     };
     Some(owner) == site(&Origin::of_url(url, 0))
+}
+
+impl crate::HostState {
+    pub fn active_focus(&self) -> Option<NodeId> {
+        self.focused_node.filter(|&id| genet_events::focus::FocusScope::new(&self.dom,self.dom.document()).available(id))
+    }
 }

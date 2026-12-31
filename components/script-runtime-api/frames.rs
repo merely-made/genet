@@ -1268,6 +1268,12 @@ fn open_document_realm<E: ScriptEngine>(
         secure_context,
         ..HostState::default()
     };
+    if let Some(root) = agent.borrow().hosts.get(&MAIN_REALM) {
+        let root = root.borrow();
+        fresh.worker_policy = root.worker_policy;
+        #[cfg(not(target_arch = "wasm32"))]
+        { fresh.worker_process_launcher = root.worker_process_launcher.clone(); }
+    }
     let document = fresh.dom.document();
     fresh.markup.body_load_scripting_disabled = !scripts;
     fresh.markup.body_load_inline_blocked = inherited_body_load_policy;
@@ -1593,6 +1599,9 @@ fn window_property<E: ScriptEngine>(
         return eval::<E>(cx, &n.to_string());
     }
     if let Ok(index) = key.parse::<usize>() {
+        if agent.borrow().frames.routes.contains(target) {
+            return windows::remote::tree::child::<E>(cx, viewer, target, key);
+        }
         let child = agent
             .borrow()
             .frames
@@ -1701,6 +1710,10 @@ impl<E: ScriptEngine> NativeFn<E> for WindowProxyHost {
                 let key = cx.arg(2);
                 let key = cx.value_to_string(&key)?;
                 let from = realm_arg(cx, 3)?;
+                if host::<E>(cx).and_then(|h| h.borrow().agent.upgrade())
+                    .is_some_and(|a| a.borrow().frames.routes.contains(target)) {
+                    return windows::remote::tree::child::<E>(cx, from, target, &key);
+                }
                 match named_child::<E>(cx, target, &key) {
                     Some(child) => view_from::<E>(cx, from, child),
                     None => Ok(cx.make_null()),
@@ -2321,14 +2334,19 @@ fn perform_navigation<E: ScriptEngine>(
             return Ok(());
         }
     }
-    let remote = off_site && agent.borrow().frames.opened(target);
-    if remote && (!asker::is_web(&url) || !scripts) {
-        return Ok(());
-    }
     let referrer = shown_referrer.unwrap_or_else(|| asker.document_referrer(&url));
     let split = container.is_none() && !blank && windows::reports::enforce(
         &agent.borrow(), target, &url, &response_headers, &referrer, self_navigation,
     );
+    let remote = {
+        let a = agent.borrow();
+        let frames = &a.frames;
+        let isolated = frames.tree.as_ref().is_some_and(|tree| !tree.same_group(context, tree.top()));
+        frames.opened(target) && (off_site || (!blank && (split || isolated)))
+    };
+    if remote && (!asker::is_web(&url) || !scripts) {
+        return Ok(());
+    }
     let unload_group = notify_navigation_unload::<E>(cx, agent, target);
     let custody =
         crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group, !top_level)?;
@@ -2444,7 +2462,10 @@ impl<E: ScriptEngine> NativeFn<E> for RunNavigations {
             let Some(navigation) = agent.borrow_mut().frames.pending_navigations.pop() else {
                 return Ok(cx.undefined());
             };
-            perform_navigation::<E>(cx, &agent, navigation)?;
+            let navigation = windows::remote::route_load(&mut agent.borrow_mut().frames, navigation);
+            if let Some(navigation) = navigation {
+                perform_navigation::<E>(cx, &agent, navigation)?;
+            }
         }
     }
 }

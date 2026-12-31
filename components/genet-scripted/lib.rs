@@ -12,7 +12,7 @@ mod resource_bridge;
 mod script_fetch;
 
 #[cfg(feature = "livery")]
-pub use document::{LiveryScriptedDocument, ScriptedValidationNotice};
+pub use document::{LiveryScriptedDocument, LiveWindow, ScriptedValidationNotice};
 pub use document::{ScriptedDocument, ScriptedEngine, ScrollKey};
 pub use host::ScriptedDocumentOptions;
 #[cfg(feature = "livery")]

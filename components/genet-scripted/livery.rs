@@ -956,7 +956,11 @@ impl LiveryCssom {
         x: f32,
         y: f32,
     ) -> Option<NodeId> {
-        let host = runtime.host().borrow();
+        self.hit_test_host(runtime.host(), x, y)
+    }
+
+    pub(crate) fn hit_test_host(&self, shared: &SharedHost, x: f32, y: f32) -> Option<NodeId> {
+        let host = shared.borrow();
         let state = self.state.borrow();
         let frame = state.frame.as_ref()?;
         hit_test_with_scroll(

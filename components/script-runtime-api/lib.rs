@@ -523,7 +523,8 @@ pub struct Runtime<E: ScriptEngine> {
     scheduler_trace: Vec<SchedulerTraceEvent>,
     next_trace_seq: u64,
     opaque_roots: OpaqueRootState,
-    remote_pages: std::collections::BTreeMap<RealmId, Runtime<E>>,
+    remote_pages: std::collections::BTreeMap<RealmId, Rc<RefCell<Runtime<E>>>>,
+    surviving_agents: Vec<Rc<RefCell<Runtime<E>>>>,
 }
 
 const REALM_TASK_HOOKS: &[&str] = &[
@@ -697,6 +698,7 @@ pub(crate) struct AgentState {
     pub(crate) hosts: std::collections::BTreeMap<RealmId, SharedHost>,
     pub(crate) retired_hosts: std::collections::BTreeMap<RealmId, dom::retained::RetiredStore>,
     host_lifetimes: Vec<std::rc::Weak<RefCell<HostState>>>,
+    pub(crate) fetch_serial: Rc<std::cell::Cell<u64>>,
     pub(crate) fetch_realms: std::collections::HashMap<u64, RealmId>,
     pending_trace: Vec<PendingTraceEvent>,
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
@@ -926,6 +928,7 @@ impl<E: ScriptEngine> Runtime<E> {
             next_trace_seq: 0,
             opaque_roots: OpaqueRootState::default(),
             remote_pages: Default::default(),
+            surviving_agents: Vec::new(),
         };
         if scope == GlobalScopeKind::Window {
             runtime.open_top_realm()?;
@@ -1776,6 +1779,9 @@ impl<E: ScriptEngine> Runtime<E> {
         self.flush_autofocus()?;
         self.publish_webgl_completions();
         let mut ran = 0usize;
+        for agent in self.site_agents() {
+            ran += agent.borrow_mut().run_animation_frame_callbacks(now_ms)?;
+        }
         loop {
             let v = match self.call_task(MAIN_REALM, "__runOneAnimationFrameCallback", &[&now_ms.to_string()]) {
                 Ok(value) => value,
@@ -1829,6 +1835,11 @@ impl<E: ScriptEngine> Runtime<E> {
         if self.autofocus_pending() {
             return Ok(true);
         }
+        for agent in self.site_agents() {
+            if agent.borrow_mut().has_animation_frame_callbacks()? {
+                return Ok(true);
+            }
+        }
         let value = self
             .call_task(MAIN_REALM, "__hasAnimationFrameCallbacks", &[])
             .map_err(|error| self.engine_error(&error.to_string()))?;
@@ -1837,8 +1848,8 @@ impl<E: ScriptEngine> Runtime<E> {
 
     fn run_one_timer_task(&mut self, now_ms: Option<f64>) -> Result<usize, E::Error> {
         let mut remote_work = 0;
-        if !self.remote_pages.is_empty() || self.agent.borrow().frames.has_pending_pages() {
-            remote_work = self.drive_pages()?;
+        if !self.remote_pages.is_empty() || !self.surviving_agents.is_empty() || self.agent.borrow().frames.has_pending_pages() {
+            remote_work = self.drive_pages(now_ms)?;
         }
         if self.worker_closing() {
             return Ok(0);
@@ -1876,7 +1887,16 @@ impl<E: ScriptEngine> Runtime<E> {
         if !delay.is_finite() {
             return Err(self.engine_error("invalid timer delay"));
         }
-        Ok(if delay < 0.0 { None } else { Some(delay) })
+        if self.agent.borrow().frames.has_pending_pages() {
+            return Ok(Some(0.0));
+        }
+        let mut next = (delay >= 0.0).then_some(delay);
+        for agent in self.site_agents() {
+            if let Some(delay) = agent.borrow_mut().next_timer_delay()? {
+                next = Some(next.map_or(delay, |old| old.min(delay)));
+            }
+        }
+        Ok(next)
     }
 
     pub fn results(&self) -> Vec<TestResult> {
@@ -1990,6 +2010,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn pump_workers(&mut self) -> usize {
         let mut work = worker::pump(self);
+        for site in self.site_agents() { work += site.borrow_mut().pump_workers(); }
         for realm in self.child_hosts().keys().copied().collect::<Vec<_>>() {
             work += worker::pump_in_realm(self, realm);
         }
@@ -2001,6 +2022,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn has_worker_work(&self) -> bool {
         worker::has_work(&self.host) || self.child_hosts().values().any(worker::has_work)
+            || self.site_agents().any(|site| site.borrow().has_worker_work())
     }
 
     pub fn set_webgl_factory(&mut self, factory: WebGlFactory) {
@@ -2035,6 +2057,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn settle_fetch(&mut self, id: u64, outcome: FetchOutcome) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().settle_fetch(id, outcome);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::Outcome(outcome));
         }
@@ -2043,6 +2068,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn fail_fetch(&mut self, id: u64, message: &str) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().fail_fetch(id, message);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
         }
@@ -2050,6 +2078,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn start_stream(&mut self, id: u64, meta: FetchOutcome) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().start_stream(id, meta);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::Head(meta));
         }
@@ -2058,6 +2089,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn push_chunk(&mut self, id: u64, bytes: &[u8]) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().push_chunk(id, bytes);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::Bytes(bytes));
         }
@@ -2066,6 +2100,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn close_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().close_stream(id);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::End);
         }
@@ -2073,6 +2110,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn error_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if let Some(site) = self.fetch_site(id) {
+            return site.borrow_mut().error_stream(id);
+        }
         if modules::owns_fetch(id) {
             return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
         }
@@ -2080,6 +2120,9 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn fail_all_pending(&mut self, message: &str) {
+        for agent in self.site_agents() {
+            agent.borrow_mut().fail_all_pending(message);
+        }
         let realms = std::iter::once(self.top_realm())
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
@@ -2099,7 +2142,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let realms = std::iter::once(self.top_realm())
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
-        let mut total = 0;
+        let mut total: usize = self.site_agents().map(|site| site.borrow_mut().pending_fetches()).sum();
         for realm in realms {
             match self.pending_fetches_in_realm(realm) {
                 Ok(count) => total += count,
@@ -2379,6 +2422,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             next_trace_seq: 0,
             opaque_roots: OpaqueRootState::default(),
             remote_pages: Default::default(),
+            surviving_agents: Vec::new(),
         };
         clone.eval_top("globalThis.__rebindDocument()")?;
         Ok(clone)

@@ -202,6 +202,18 @@ struct Pages;
 impl script_runtime_api::ScriptResourceLoader for Pages {
     fn load(&self, address: &str) -> Option<String> {
         match address {
+            "https://other.test/continue" => Some(
+                r#"<script>location.href = 'https://third.test/finish'</script>"#.into()),
+            "https://third.test/finish" => Some(
+                r#"<script>opener.postMessage('third','*');
+                onmessage = () => location.replace('https://parent.example.org/return')</script>"#.into()),
+            "https://other.test/first" => Some(
+                r#"<title>one</title><script>name = 'first'; window.token = 42;
+                onmessage = () => opener.postMessage(document.title, '*');</script>"#.into()),
+            "https://other.test/second" => Some(
+                r#"<script>const other = open('', 'first');
+                if (other) other.document.title = 'shared';
+                opener.postMessage(other ? other.token : 'missing', '*');</script>"#.into()),
             "https://other.test/move" => Some("<!doctype html><title>moved</title>".into()),
             "https://other.test/sign-in" => Some(
                 r#"<!doctype html><body><script>
@@ -550,3 +562,35 @@ fn remote_location<E: ScriptEngine>() {
 }
 
 engines!(remote_location);
+
+fn same_site_peers<E: ScriptEngine>() {
+    let mut rt = runtime::<E>();
+    rt.set_script_resource_loader(Box::new(Pages));
+    rt.set_window_policy(|_| WindowAnswer::Open);
+    rt.eval("var replies = [], a = open('https://other.test/first'); onmessage=e=>replies.push([e.source===a,e.data].join(':'))").unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(&mut rt,"open('', 'first') === a");
+    rt.eval("var b = open('https://other.test/second')").unwrap();
+    rt.run_event_loop(100).unwrap();
+    let result = rt.eval("JSON.stringify(replies)").unwrap();
+    assert_eq!(rt.remote_agent_count(),1);
+    assert_eq!(rt.value_to_string(&result).unwrap(),r#"["false:42"]"#);
+    rt.eval("b.close(); a.postMessage('read','*')").unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(&mut rt, "b.closed && !a.closed && replies.join() === 'false:42,true:shared'");
+}
+engines!(same_site_peers);
+
+fn separate_groups<E: ScriptEngine>() {
+    let mut rt = runtime::<E>();
+    rt.set_script_resource_loader(Box::new(Pages));
+    rt.set_window_policy(|_| WindowAnswer::Open);
+    rt.eval("open('/return','_blank','noopener');open('https://other.test/move');open('https://other.test/move','_blank','noopener')").unwrap();
+    rt.run_event_loop(200).unwrap();
+    assert_eq!(rt.remote_window_count(), 3);
+    assert_eq!(rt.remote_agent_count(), 3);
+}
+engines!(separate_groups);
+
+#[path = "opened_windows/agents.rs"]
+mod agents;

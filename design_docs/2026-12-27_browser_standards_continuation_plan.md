@@ -8,8 +8,8 @@ reproduced only the RTL list and range width failures from the base. Knot passed
 clip interfaces.
 Turnstone passed all three Windows checks. The one failed workspace
 case passed on its own. Both engines passed the headed dialog checks at 2x.
-Companion met the timing targets but did not finish a page write in the
-default run. The extended run passed. Review the remaining window work
+Companion now completes the page write in the default run and under
+profiling on O-PC. Review the remaining window work
 in the [opened windows plan](2026-12-26_opened_windows_plan.md#what-remains).
 
 The plan started at `e249984df47` with four pieces of saved work, the
@@ -313,3 +313,10 @@ not run and why, and every place where the work departed from this plan.
   A later regression check found that moving the host could leave a local
   child in a runtime of the wrong site. The host now refuses the move until
   the local window closes. Both engines passed the check.
+
+- 2026-12-31. Companion reached the frame limit before scheduling the
+  first write. Moving the first attempt earlier let both default-length
+  runs exercise it. See Turnstone's large graphs plan and its receipt.
+- 2026-12-31. The opened-window tests now cover shared site agents and
+  live child sessions on both engines. Turnstone's D28 settles what a
+  verified click means for each site setting.

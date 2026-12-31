@@ -89,6 +89,19 @@ fn host_handler<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<std::rc::Rc<d
     h
 }
 
+struct NextFetch;
+impl<E: ScriptEngine> NativeFn<E> for NextFetch {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let Some(agent) = shared_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
+            return Err(cx.error("missing fetch agent"));
+        };
+        let agent = agent.borrow();
+        let next = agent.fetch_serial.get() + 1;
+        agent.fetch_serial.set(next);
+        cx.make_string(&next.to_string())
+    }
+}
+
 pub(crate) struct FetchStart;
 
 fn read_request<E: ScriptEngine>(
@@ -446,6 +459,7 @@ fn push_json_str(out: &mut String, s: &str) {
 pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
+    engine.set_function::<NextFetch>("__nextFetch", 0)?;
     engine.set_function::<FetchStart>("__fetch_start", 13)?;
     engine.set_function::<FetchSync>("__fetch_sync", 12)?;
     engine.set_function::<FetchAbort>("__fetch_abort", 1)?;
@@ -527,6 +541,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var nativeJsonParse = JSON.parse;
   var nativeUrlParse = globalThis.__url_parse;
   var queueTask = globalThis.__queueTask, cancelTask = globalThis.__cancelTask;
+  var nextFetch = globalThis.__nextFetch;
+  delete globalThis.__nextFetch;
   var nativeFetchStart = globalThis.__fetch_start, nativeFetchSync = globalThis.__fetch_sync;
   var nativeFetchAbort = globalThis.__fetch_abort, nativeFetchPull = globalThis.__fetch_pull;
   var nativeRequestReferrer = globalThis.__request_referrer;
@@ -1620,7 +1636,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
   };
   var fetchIds = globalThis.__agentTimers;
-  if (!fetchIds.nextFetchId) fetchIds.nextFetchId = 1;
 
   function finishPull(entry) {
     if (entry.pull !== undefined) {
@@ -1684,7 +1699,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (body.stream !== null) Core.handled(ReadableOps.cancel(body.stream, pre));
       return Core.reject(pre);
     }
-    var id = fetchIds.nextFetchId++, result = Core.deferred(), entry = Core.record();
+    var id = +nextFetch(), result = Core.deferred(), entry = Core.record();
     entry.resolve = result.resolve; entry.reject = result.reject;
     entry.signal = signal; entry.stream = null;
     entry.pull = undefined; entry.uploadReader = undefined;
@@ -1717,7 +1732,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var req;
     try { req = new Request(url, init); } catch (_) { done(null); return; }
     var body = bodyRecord(req);
-    var id = fetchIds.nextFetchId++, entry = Core.record();
+    var id = +nextFetch(), entry = Core.record();
     entry.resolve = function () {};
     entry.reject = function () { done(null); };
     entry.signal = body.signal; entry.stream = null;

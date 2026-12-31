@@ -701,12 +701,19 @@ pub trait SessionEngine<F>: Send + Sync {
     }
 }
 
+pub struct OpenedWindow<F> {
+    pub id: WindowId,
+    pub request: genet_host_api::WindowRequest,
+    pub session: Box<dyn DocumentSession<F>>,
+}
+
 pub trait DocumentSession<F>: Any {
     fn source_revision_editing(&mut self) -> Option<&mut dyn crate::source_revisions::SourceRevisionEditing> { None }
     fn author_stylesheet_editing(&mut self) -> Option<&mut dyn crate::authoring_stylesheet::AuthorStylesheetEditing> { None }
     fn authoring_reads(&self) -> Option<&dyn crate::authoring_reads::AuthoringReads> { None }
     fn take_encoded_form_submission(&mut self) -> Option<SessionEncodedFormSubmission> { None }
     fn set_window_policy(&mut self, _policy: genet_host_api::WindowPolicy) {}
+    fn take_opened_window(&mut self) -> Option<OpenedWindow<F>> { None }
     fn take_window_close_request(&mut self) -> bool { false }
     fn take_asker(&mut self) -> Option<Asker> { None }
     fn link_asker_at(&self, _x: f32, _y: f32) -> Option<Asker> { None }

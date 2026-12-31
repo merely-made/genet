@@ -4582,3 +4582,6 @@ fn session_reports_window_request_bole() {
 fn session_reports_window_request_vano() {
     session_reports_window_request::<script_engine_nova::NovaEngine>();
 }
+
+#[cfg(feature = "scripted")]
+mod opened_windows;

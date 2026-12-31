@@ -599,12 +599,18 @@ impl ResourceFetcher for EmptyResourceFetcher {
 #[cfg(feature = "livery")]
 mod authoring;
 #[cfg(feature = "livery")]
+mod windows;
+#[cfg(feature = "livery")]
+pub use windows::LiveWindow;
+#[cfg(feature = "livery")]
 pub struct LiveryScriptedDocument<E: ScriptEngine> {
     rt: Box<Runtime<E>>,
     host_edit_node: Option<NodeId>,
     host_preedit: Option<String>,
     bridge: ScriptResourceBridge,
     cssom: Box<LiveryCssom>,
+    windows: windows::Presentations,
+    received_window_input: bool,
     child_cssoms: std::rc::Rc<
         std::cell::RefCell<std::collections::BTreeMap<script_engine_api::RealmId, LiveryCssom>>,
     >,
@@ -1021,6 +1027,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             bridge: fetcher,
             cssom: Box::new(cssom),
             child_cssoms,
+            windows: Default::default(),
+            received_window_input: false,
             pending_fragment: None,
             capture,
             lifecycle: DocumentLifecycle::default(),
@@ -1145,6 +1153,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
         let mut reachable = std::collections::HashSet::new();
         let mut pending = vec![self.rt.top_realm()];
+        for id in self.windows.keys() {
+            if let Some((Some(realm), _, _)) = self.rt.presented_window(*id) {
+                reachable.insert(realm);
+                pending.push(realm);
+            }
+        }
         while let Some(parent) = pending.pop() {
             for (_, realm) in self.rt.frame_realms(parent) {
                 if reachable.insert(realm) {
@@ -1482,6 +1496,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn set_window_policy(&mut self, policy: genet_host_api::WindowPolicy) {
+        self.rt.collect_opened_windows();
         self.rt.set_window_policy(policy);
     }
 
@@ -1577,6 +1592,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let Some(now_ms) = self.lifecycle.admitted_time(now_ms, elapsed_ms) else {
             return (0, 0);
         };
+        self.received_window_input = self.window_input_pending();
+        self.dispatch_window_input();
         let external = match self.bridge.pump(&mut self.rt) {
             Ok(count) => count,
             Err(error) => {
@@ -1606,6 +1623,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
         self.flush_dom_capture();
         let (unpinned, collected) = self.rt.collect_garbage();
+        self.refresh_presentations();
         self.drain_validation_reports();
         (external + workers + unpinned, collected)
     }
@@ -1618,6 +1636,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn next_wake_delay(&mut self) -> Option<f64> {
+        if !self.lifecycle.frozen && (self.received_window_input || self.window_input_pending()) {
+            return Some(0.0);
+        }
         let external_pending = self.bridge.has_pending()
             || self.rt.has_worker_work()
             || self.rt.pending_webrtc() != 0;
@@ -1752,6 +1773,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 #[cfg(feature = "livery")]
 impl<E: ScriptEngine> Drop for LiveryScriptedDocument<E> {
     fn drop(&mut self) {
+        self.retire_presentations();
         self.bridge.close();
     }
 }

@@ -1,6 +1,9 @@
 use super::*;
 use crate::Runtime;
 use std::collections::VecDeque;
+mod sites;
+pub(crate) mod tree;
+use sites::{Guest, Mount};
 
 pub(crate) struct Document {
     pub(crate) source: String,
@@ -10,6 +13,8 @@ pub(crate) struct Document {
 }
 
 struct Packet {
+    sender: Option<ContextKey>,
+    recipient: Option<ContextKey>,
     origin: String,
     target: String,
     data: String,
@@ -27,6 +32,7 @@ impl Packet {
 
 enum Reply {
     Message(Packet),
+    Load(Box<PendingNavigation>),
     Navigate { address: String, replace: bool },
     Disown,
     Close,
@@ -36,18 +42,26 @@ enum Reply {
 pub(crate) struct Routes {
     pub(crate) pending: BTreeMap<RealmId, Document>,
     to_page: BTreeMap<RealmId, VecDeque<Packet>>,
-    replies: VecDeque<Reply>,
+    guests: BTreeMap<RealmId, Guest>,
+    mount: Option<Mount>,
     pub(crate) guest: bool,
-    opener_length: Option<usize>,
-    remote_lengths: BTreeMap<RealmId, usize>,
+
+    remote_trees: BTreeMap<RealmId, tree::Tree>,
 }
 
 impl FrameState {
     pub(crate) fn child_count(&self, realm: RealmId) -> usize {
         self.routes
-            .remote_lengths
+            .remote_trees
             .get(&realm)
-            .copied()
+            .map(|copy| {
+                copy.rows.first().map_or(0, |(root, _, _)| {
+                    copy.rows
+                        .iter()
+                        .filter(|(_, parent, _)| parent.as_ref() == Some(root))
+                        .count()
+                })
+            })
             .unwrap_or_else(|| {
                 self.records
                     .values()
@@ -58,6 +72,12 @@ impl FrameState {
 
     pub(crate) fn has_pending_pages(&self) -> bool {
         !self.routes.pending.is_empty()
+            || self.routes.to_page.values().any(|queue| !queue.is_empty())
+            || self
+                .routes
+                .guests
+                .values()
+                .any(|guest| !guest.replies.is_empty())
     }
 }
 
@@ -74,8 +94,34 @@ impl Routes {
     pub(crate) fn retire(&mut self, realm: RealmId) {
         self.pending.remove(&realm);
         self.to_page.remove(&realm);
-        self.remote_lengths.remove(&realm);
+        self.remote_trees.remove(&realm);
     }
+}
+
+pub(crate) fn route_load(
+    frames: &mut FrameState,
+    mut load: PendingNavigation,
+) -> Option<PendingNavigation> {
+    let Some(owner) = frames.guest_owner(load.target) else {
+        return Some(load);
+    };
+    if !asker::is_web(&load.request.url) || load.history_traversal.is_some() {
+        return None;
+    }
+    if let Some((source, form)) = load.source_form {
+        if !frames.form_submission_allowed(source) {
+            return None;
+        }
+        load.source_form = Some((owner, form));
+    }
+    load.target = owner;
+    frames
+        .routes
+        .guests
+        .get_mut(&owner)?
+        .replies
+        .push_back(Reply::Load(Box::new(load)));
+    None
 }
 
 pub(crate) struct Source;
@@ -88,7 +134,7 @@ impl<E: ScriptEngine> NativeFn<E> for Source {
             return Ok(cx.make_null());
         };
         let viewer = cx.current_realm();
-        if agent.borrow().frames.opener(sender) != Some(viewer) {
+        if !agent.borrow().frames.from_opener(viewer, sender) {
             return Ok(cx.make_null());
         }
         view_from::<E>(cx, viewer, sender)
@@ -137,12 +183,21 @@ impl<E: ScriptEngine> NativeFn<E> for Respond {
             return Ok(cx.undefined());
         };
         let sender = cx.current_realm();
-        if !agent.borrow().frames.routes.guest || sender != agent.borrow().frames.top_realm() {
+        let action = text::<E>(cx, 0)?;
+        if action == "frame" {
+            return tree::frame_action::<E>(cx, &agent);
+        }
+        if action == "mount" {
+            sites::mount::<E>(cx, &agent)?;
             return Ok(cx.undefined());
         }
-        let action = text::<E>(cx, 0)?;
+        let Some(owner) = agent.borrow().frames.guest_owner(sender) else {
+            return Ok(cx.undefined());
+        };
         let reply = match action.as_str() {
             "post" => Reply::Message(Packet {
+                sender: None,
+                recipient: None,
                 origin: agent.borrow().frames.origin(sender),
                 data: text::<E>(cx, 1)?,
                 target: text::<E>(cx, 2)?,
@@ -167,7 +222,9 @@ impl<E: ScriptEngine> NativeFn<E> for Respond {
             "close" => Reply::Close,
             _ => return Ok(cx.undefined()),
         };
-        agent.borrow_mut().frames.routes.replies.push_back(reply);
+        if let Some(guest) = agent.borrow_mut().frames.routes.guests.get_mut(&owner) {
+            guest.replies.push_back(reply);
+        }
         Ok(cx.undefined())
     }
 }
@@ -182,7 +239,7 @@ pub(crate) fn post<E: ScriptEngine>(
 ) -> Result<E::Value, E::Error> {
     let hook = {
         let a = agent.borrow();
-        if a.frames.opener(target) != Some(source) {
+        if !a.frames.from_opener(source, target) {
             return Ok(cx.undefined());
         }
         a.task_hooks.get(&(source, "__remoteWire")).cloned()
@@ -198,8 +255,11 @@ pub(crate) fn post<E: ScriptEngine>(
     let data = cx.value_to_string(&wire)?;
     let mut a = agent.borrow_mut();
     let origin = a.frames.origin(source);
+    let sender = Some(a.frames.frame_key(source));
     if let Some(queue) = a.frames.routes.to_page.get_mut(&target) {
         queue.push_back(Packet {
+            sender,
+            recipient: None,
             origin,
             target: requested,
             data,
@@ -213,59 +273,38 @@ impl<E: ScriptEngine> Runtime<E> {
         self.remote_pages.len()
     }
 
-    fn spawn_page(&mut self, realm: RealmId, document: Document) -> Result<(), E::Error> {
-        let mut remote = Runtime::<E>::new()?;
-        let (connected, window, storage, host) = {
-            let a = self.agent.borrow();
-            let Some(host) = a.hosts.get(&realm) else {
-                return Ok(());
-            };
-            (
-                a.frames
-                    .opener(realm)
-                    .map(|viewer| a.frames.child_count(viewer)),
-                a.frames.storage_window(realm, a.window),
-                a.page_storage.clone(),
-                host.clone(),
-            )
-        };
-        remote.set_page_storage(storage, window);
-        remote.set_base_url(&document.url)?;
-        remote.set_document_response_headers(document.headers);
-        {
-            let mut a = remote.agent.borrow_mut();
-            a.frames.initialize(&document.url);
-            a.frames.routes.guest = true;
-        }
-        {
-            let source = host.borrow();
-            let mut dest = remote.host.borrow_mut();
-            dest.fetch = source.fetch.clone();
-            dest.script_loader = source.script_loader.clone();
-            dest.document_referrer = document.referrer;
-            dest.viewport_size = source.viewport_size;
-        }
-        if let Some(count) = connected {
-            remote.agent.borrow_mut().frames.routes.opener_length = Some(count);
-            remote.call_task_top("__remoteEvent", &["connect", &count.to_string()])?;
-        }
-        remote.parse_document_interleaved(&document.source, &crate::NoScriptLoader);
-        remote.perform_microtask_checkpoint();
-        self.remote_pages.insert(realm, remote);
-        Ok(())
+    pub(crate) fn site_agents(&self) -> impl Iterator<Item = &Rc<RefCell<Runtime<E>>>> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.remote_pages
+            .values()
+            .chain(self.surviving_agents.iter())
+            .filter(move |handle| seen.insert(Rc::as_ptr(handle)))
     }
 
-    pub(crate) fn drive_pages(&mut self) -> Result<usize, E::Error> {
+    pub(crate) fn drive_pages(&mut self, now_ms: Option<f64>) -> Result<usize, E::Error> {
         let mut work = 0;
+        for site in &self.surviving_agents {
+            let mut agent = site.borrow_mut();
+            work += agent.deliver_storage_news() + agent.deliver_indexeddb_events();
+            let n = agent.run_one_timer_task(now_ms)?;
+            if n != 0 {
+                agent.perform_microtask_checkpoint();
+            }
+            work += n;
+        }
+        self.surviving_agents
+            .retain(|site| site.borrow().has_live_windows());
         let pending = std::mem::take(&mut self.agent.borrow_mut().frames.routes.pending);
         for (realm, document) in pending {
             self.spawn_page(realm, document)?;
             work += 1;
         }
         let mut closing = Vec::new();
+        let mut driven = std::collections::BTreeSet::new();
         let realms: Vec<_> = self.remote_pages.keys().copied().collect();
         for realm in realms {
-            let remote = self.remote_pages.get_mut(&realm).expect("active page");
+            let handle = self.remote_pages.get(&realm).expect("active page").clone();
+            let mut remote = handle.borrow_mut();
             let (mut inbox, expected, opener) = {
                 let mut a = self.agent.borrow_mut();
                 let Some(queue) = a.frames.routes.to_page.get_mut(&realm) else {
@@ -278,62 +317,73 @@ impl<E: ScriptEngine> Runtime<E> {
                     a.frames.opener(realm),
                 )
             };
-            let top = remote.top_realm();
+            let Some(top) = remote.agent.borrow().frames.guest_realm(realm) else {
+                closing.push(realm);
+                continue;
+            };
             let actual = remote.agent.borrow().frames.origin(top);
             if expected != actual || actual == "null" {
                 closing.push(realm);
                 continue;
             }
-            let count = opener.map(|viewer| self.agent.borrow().frames.child_count(viewer));
-            let previous = remote.agent.borrow().frames.routes.opener_length;
-            if count != previous {
-                remote.agent.borrow_mut().frames.routes.opener_length = count;
-                if let Some(n) = count {
-                    remote.call_task_top("__remoteEvent", &["length", &n.to_string()])?;
-                } else {
-                    remote.call_task_top("__remoteEvent", &["disconnect"])?;
-                }
-            }
+            self.connect_guest(&mut remote, realm, top, opener)?;
             while let Some(message) = inbox.pop_front() {
-                if message.accepts(&actual) && opener.is_some() {
-                    remote.call_task_top(
-                        "__remoteEvent",
-                        &["message", "", &message.origin, &message.data],
-                    )?;
-                    work += 1;
+                if let Some(viewer) = opener {
+                    work +=
+                        remote.deliver(top, "", &self.agent.borrow().frames, viewer, message)?;
                 }
             }
-            let fired = remote.run_one_timer_task(None)?;
+            let fired = if driven.insert(Rc::as_ptr(&handle)) {
+                let events = remote.deliver_storage_news() + remote.deliver_indexeddb_events();
+                events + remote.run_one_timer_task(now_ms)?
+            } else {
+                0
+            };
             if fired != 0 {
                 remote.perform_microtask_checkpoint();
                 work += 1;
             }
-            let replies = std::mem::take(&mut remote.agent.borrow_mut().frames.routes.replies);
+            let replies = std::mem::take(
+                &mut remote
+                    .agent
+                    .borrow_mut()
+                    .frames
+                    .routes
+                    .guests
+                    .get_mut(&realm)
+                    .unwrap()
+                    .replies,
+            );
             let mut replies = replies;
-            let length = remote.agent.borrow().frames.child_count(top);
-            self.agent
-                .borrow_mut()
-                .frames
-                .routes
-                .remote_lengths
-                .insert(realm, length);
-            let requested_close = remote.take_window_close_request();
+            self.reflect_guest(&remote, realm, top, opener)?;
+            let requested_close = !remote.agent.borrow().frames.window_open(top);
             while let Some(reply) = replies.pop_front() {
+                if let Reply::Load(load) = reply {
+                    let allow = self.agent.borrow().top_level_navigation_policy.clone();
+                    if allow.is_none_or(|policy| policy(&load.request.url)) {
+                        self.agent
+                            .borrow_mut()
+                            .frames
+                            .pending_navigations
+                            .push(*load);
+                        self.call_task_top("__queueFrameStep", &["navigate"])?;
+                        work += 1;
+                    }
+                    continue;
+                }
                 let Some(viewer) = self.agent.borrow().frames.opener(realm) else {
-                    break;
+                    continue;
                 };
                 match reply {
+                    Reply::Load(_) => unreachable!(),
                     Reply::Message(packet) => {
-                        let origin = self.agent.borrow().frames.origin(viewer);
-                        if packet.origin == expected && packet.accepts(&origin) {
-                            self.call_task(
-                                viewer,
-                                "__remoteEvent",
-                                &["message", &realm.to_string(), &packet.origin, &packet.data],
-                            )
-                            .map_err(|e| self.engine_error(&e.to_string()))?;
-                            work += 1;
-                        }
+                        work += self.deliver(
+                            viewer,
+                            &realm.to_string(),
+                            &remote.agent.borrow().frames,
+                            top,
+                            packet,
+                        )?;
                     },
                     Reply::Navigate { address, replace } => {
                         let mode = if replace { "replace" } else { "assign" };
@@ -368,13 +418,23 @@ impl<E: ScriptEngine> Runtime<E> {
             }
             if requested_close {
                 closing.push(realm);
-                if self.agent.borrow_mut().frames.detach_subtree(realm) {
-                    self.call_task_top("__queueFrameStep", &["teardown"])?;
-                }
             }
         }
         for realm in closing {
-            self.remote_pages.remove(&realm);
+            if let Some(handle) = self.remote_pages.remove(&realm) {
+                handle.borrow_mut().remove_guest(realm)?;
+                if !self
+                    .remote_pages
+                    .values()
+                    .any(|other| Rc::ptr_eq(other, &handle))
+                    && handle.borrow().has_live_windows()
+                {
+                    self.surviving_agents.push(handle);
+                }
+            }
+            if self.agent.borrow_mut().frames.detach_subtree(realm) {
+                self.call_task_top("__queueFrameStep", &["teardown"])?;
+            }
         }
         Ok(work)
     }

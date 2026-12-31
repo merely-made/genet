@@ -11,6 +11,7 @@ use netrender::Scene;
 
 use super::*;
 mod authoring;
+mod windows;
 #[cfg(feature = "scripted")]
 mod authored_events;
 pub use authored_events::{AuthoredScriptedCallback, DeferredDomWork};
@@ -159,7 +160,6 @@ pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
     pending_key_text: Option<bool>,
     collection_stats: (usize, usize),
     external_textures: Vec<document_session_api::SessionExternalTextureDraw>,
-    a11y_revision: std::cell::Cell<u64>,
     a11y_cache: std::cell::RefCell<Option<document_session_api::DocumentA11yProjection>>,
     validation_alert_id: std::cell::Cell<Option<(u64, document_session_api::DocumentA11yNodeId)>>,
 }
@@ -177,57 +177,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> ScriptedDocumentSession<E> {
     fn unrevisioned_accessibility_projection(
         &self,
     ) -> Option<document_session_api::DocumentA11yProjection> {
-        use document_session_api::{DocumentA11yAction, DocumentA11yProjection};
-
-        let projection = self.doc.with_retained_styled_frame_and_dom(
-            |dom, styles, fragments, scroll, viewport| {
-                let projection = genet_render::document_a11y_projection_with_style(
-                    dom,
-                    fragments,
-                    None,
-                    0,
-                    Some(&std::collections::HashMap::new()),
-                    &genet_render::A11yStyleQueries {
-                        generated: &|node| genet_livery::rendered_generated_text(dom, styles, node),
-                        rendered: &|node| genet_livery::rendered_visible(dom, styles, node),
-                    },
-                );
-                let (scroll_x, scroll_y) = scroll;
-                let (view_w, view_h) = (viewport.0 as f32, viewport.1 as f32);
-                let nodes = projection
-                    .nodes()
-                    .iter()
-                    .cloned()
-                    .map(|mut node| {
-                        let on_screen = node.bounds.as_ref().is_some_and(|bounds| {
-                            let x = bounds.x - scroll_x;
-                            let y = bounds.y - scroll_y;
-                            bounds.width > 0.0
-                                && bounds.height > 0.0
-                                && x < view_w
-                                && y < view_h
-                                && x + bounds.width > 0.0
-                                && y + bounds.height > 0.0
-                        });
-                        if node.state.disabled || node.state.hidden || !on_screen {
-                            node.actions
-                                .retain(|action| *action != DocumentA11yAction::Click);
-                        }
-                        if let Some(bounds) = node.bounds.as_mut() {
-                            bounds.x -= scroll_x;
-                            bounds.y -= scroll_y;
-                        }
-                        node
-                    })
-                    .collect();
-                DocumentA11yProjection::new(
-                    0,
-                    projection.support().clone(),
-                    projection.root(),
-                    nodes,
-                )
-            },
-        )?;
+        let projection = self.doc.with_retained_styled_frame_and_dom(windows::project)?;
         Some(self.with_validation_alert(projection))
     }
 
@@ -243,24 +193,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> ScriptedDocumentSession<E> {
         &self,
     ) -> Option<document_session_api::DocumentA11yProjection> {
         let fresh = self.unrevisioned_accessibility_projection()?;
-        let unchanged = self.a11y_cache.borrow().as_ref().is_some_and(|cached| {
-            cached.root() == fresh.root()
-                && cached.support() == fresh.support()
-                && cached.nodes() == fresh.nodes()
-        });
-        if unchanged {
-            return self.a11y_cache.borrow().clone();
-        }
-        let revision = self.a11y_revision.get().saturating_add(1).max(1);
-        let current = document_session_api::DocumentA11yProjection::new(
-            revision,
-            fresh.support().clone(),
-            fresh.root(),
-            fresh.nodes().to_vec(),
-        );
-        self.a11y_revision.set(revision);
-        *self.a11y_cache.borrow_mut() = Some(current.clone());
-        Some(current)
+        windows::revisioned(fresh, &self.a11y_cache)
     }
 }
 
@@ -299,6 +232,14 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     }
     fn set_window_policy(&mut self, policy: genet_host_api::WindowPolicy) {
         self.doc.set_window_policy(policy);
+    }
+    fn take_opened_window(&mut self) -> Option<document_session_api::session_engine::OpenedWindow<Scene>> {
+        let (id, request, view) = self.doc.take_opened_window()?;
+        Some(document_session_api::session_engine::OpenedWindow {
+            id,
+            request,
+            session: Box::new(windows::Child::new(view)),
+        })
     }
     fn take_window_close_request(&mut self) -> bool {
         self.doc.take_window_close_request()
@@ -374,14 +315,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         repeat: bool,
     ) -> document_session_api::SessionEffect {
         use document_session_api::{SessionButtonState, SessionEffect, SessionKey};
-        let name = match &key {
-            SessionKey::Character(value) => value.as_str(), SessionKey::Enter => "Enter",
-            SessionKey::Space => " ", SessionKey::Escape => "Escape", SessionKey::Backspace => "Backspace",
-            SessionKey::Delete => "Delete", SessionKey::ArrowLeft => "ArrowLeft", SessionKey::ArrowRight => "ArrowRight",
-            SessionKey::ArrowUp => "ArrowUp", SessionKey::ArrowDown => "ArrowDown", SessionKey::Home => "Home",
-            SessionKey::End => "End", SessionKey::PageUp => "PageUp", SessionKey::PageDown => "PageDown",
-            SessionKey::Tab => "Tab", SessionKey::Unidentified => "Unidentified",
-        };
+        let name = windows::key_name(&key);
         let had_focus = self.doc.host_has_focus();
         if state == SessionButtonState::Released { self.pending_key_text = None; }
         let cancelled = self.doc.dispatch_host_key(name, state == SessionButtonState::Pressed, repeat,

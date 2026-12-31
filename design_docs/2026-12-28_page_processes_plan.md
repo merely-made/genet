@@ -1,22 +1,26 @@
 # Page processes plan: pages and the GPU outside the browser's process
 
-**Status (2026-12-28): plan, nothing built.** Web pages move into sandboxed processes of their own, split by
-site. The wgpu device that draws pages and interface moves into a drawing process. The browser's process keeps
-files, keys, the network, storage, windows and input.
+**Status (2026-12-31): plan, nothing built.** Every document moves into a sandboxed process, shared only by pages of one
+site in one subgraph. People see which nodes are running and can put them to sleep. The wgpu device that draws pages and
+interface moves into a drawing process. The browser's process keeps files, keys, the network, storage, windows and input.
 
-Written from Genet `ff99fbb`, Netrender `5296b44` and Turnstone `9856259`. Facts are **measured** (run), **read**
-(seen in code or a source) or **inferred**.
+Written from Genet `ff99fbb`, Netrender `5296b44` and Turnstone `9856259`; the changes of 2026-12-31 from Genet `03e0c9c`,
+Turnstone `89e4ca8`, Vano `98a627d` and Graphshell `ae46ace`. Facts are **measured** (run), **read** (seen in code or a
+source) or **inferred**.
 
 **Where the device is today:** in the browser's process. One `RenderCore` in the host owns it, and Netrender,
 WebGL, GPU canvases, the Map and imported frames share it (**read**). Pages run in that process too. Only
 dedicated workers can have a process, and it has no OS sandbox (`script-runtime-api/worker_process.rs`, **read**).
+In Turnstone pages also run on the window's thread: the shell holds their sessions (`src/shell/content_pool.rs`),
+`DocumentSession` isn't `Send`, and no thread or `catch_unwind` around them was found (**read**, not run). A page that
+hangs or panics takes the window with it.
 
 ## 1. The processes
 
 | Process | How many | Holds | Never holds |
 |---|---|---|---|
-| Browser | one | windows, input, files, keys, network, cookies, storage, which site each page is | page code; in the end, a wgpu device |
-| Page | one per profile, window group and site | script engine, DOM, style, layout, its dedicated workers | device handles, files, sockets, another site's data |
+| Browser | one | windows, input, files, keys, network, cookies, storage, Cambium's own panels, which site and subgraph each page is in | page code; in the end, a wgpu device |
+| Page | one per profile, subgraph and site | script engine, DOM, style, layout, its dedicated workers | device handles, files, sockets, another site's data |
 | Drawing | one | the shared wgpu device, Netrender, page fonts and images, the finished window | cookies, keys, page script |
 | Page GPU (`genet-gpu-process`) | one, started on first use | everything that runs a page's shaders: WebGL 1, WebGL 2 and WebGPU, each on devices of its own | the device that draws the interface |
 
@@ -24,19 +28,41 @@ A page sends its `Scene` straight to the drawing process over a channel the brow
 sends its own scene the same way, with a place for each page. The browser never reads a page's scene, so page
 fonts and images aren't parsed beside files and keys.
 
-**What shares a page process.** A site is the scheme and the registrable domain, or the host where there is none. A window
-group is the windows that can reach each other through `opener` and frames. So in a page A that frames B that frames A,
-both As share one process and reach each other, and B has its own.
+**What shares a page process (D6).** Pages of one profile, one site and one subgraph. Nothing else shares, whatever the
+limit says.
+
+- A **site** is the scheme and the registrable domain, or the host where there is none. The public suffix list decides, as
+  it does in netfetcher today, so `alice.github.io` and `bob.github.io` are two sites.
+- A **subgraph** is the host's to name. Each page arrives with an opaque key: Turnstone fills it, and a host without
+  subgraphs gives one per tab. Mark also said "graphlet", which Mere's `TERMINOLOGY.md` retired for this word.
+
+**Pages that can reach each other stay together (proposed).** A window group is the windows that can reach each other
+through `opener` and frames. Its pages of one site need one runtime (D2), so this comes before the subgraph:
+
+- In a page A that frames B that frames A, both As share one process and reach each other, and B has its own.
+- A popup of the opener's site stays in the opener's process, even if its node lands in another subgraph.
+- A running page never changes process. A node moved to another subgraph changes at its next load or wake, once no
+  running page can reach it.
 
 | Document | Process |
 |---|---|
+| Web page, capsule, note, reader view, scripted or not | by the rules above |
 | `about:blank`, `srcdoc`, `blob:` | that of the origin it inherits or was made by |
 | Opaque origin: sandboxed frame, `data:` | its own |
-| `file:` | its own per file, unless local documents are set to run in-process |
-| The same site in unrelated tabs | separate, until the process limit is reached; then they share |
-| Different sites at the limit | still separate. The limit is exceeded, or a background page is unloaded |
+| `file:` | its own per file |
+| The same site in two subgraphs | two, unless the pages can reach each other |
+| Two users of one host, `/~alice/` and `/~bob/` | two, as far as they can be split (D7) |
+| Different sites | always separate. At the limit a page is put to sleep, or the limit is exceeded (P7) |
+
+**How far users can be split.** A capsule has no scripts, so the split by path is complete there. On the web an origin has
+no path: `~alice` and `~bob` share cookies and storage and may script each other's frames. Pages that do reach each other
+stay together. For the rest, two processes keep their memory apart, and their storage stays shared.
+
+**In-process pages become a developer switch (proposed),** for debugging and as the baseline to time against. No kind of
+document gets it by default.
 
 Shared and service workers need a process for their profile and site that outlives one window. Their plans own that.
+One site can now run in several processes, so the browser carries `storage` events and `BroadcastChannel` between them.
 
 ### Next to the WebGPU plan
 
@@ -54,8 +80,8 @@ would remove the drawing device too. These parts of it change once P6 here lands
 
 ## 2. Decisions
 
-The quotes are Mark's. The choices of mechanism, the wording by site, the order of work and the gates are this plan's
-proposals.
+The quotes are Mark's. The choices of mechanism, the wording by site, the order of work, the gates and whatever is marked
+proposed are this plan's.
 
 - **D1. Pages don't run in the browser's process (Mark, 2026-12-28).** "I don't think that pages should run in process.
   I think that pages should run in their own processes or threads. Or they should be sandboxed in some way." Threads
@@ -81,6 +107,43 @@ proposals.
   the interface. Outcome: new.
 
   Links: area web platform · draws on page-processes D1 · draws on page-processes D3 · plans page-processes P4 · summary WebGL 1 and 2 run in the page GPU helper beside WebGPU, away from the device that draws the interface.
+
+- **D5. Everything is sandboxed by default (Mark, 2026-12-31).** Offered an in-process tier for a person's own pages, he
+  asked: "Why wouldn't we just sandbox it all? By default?" So local files, notes and capsules get a sandboxed process as
+  web pages do, and the setting that kept `file:` documents in-process goes. Outcome: refines D1.
+
+  Links: area web platform · amends page-processes D1 · plans page-processes P1, page-processes P3 · summary Every document runs in a sandboxed process by default, whatever its kind or origin.
+
+- **D6. One domain in one subgraph shares a process (Mark, 2026-12-31).** "What if domains within a graphlet or domains
+  within a subgraph, right? What if those share a process?" And, when the answer mixed up two domains: "things that share a
+  domain within the subgraph, right?" Outcome: refines D1. It replaces this plan's grouping by window group and site,
+  which let unrelated tabs of one site share at the limit.
+
+  Links: area web platform · amends page-processes D1 · draws on page-processes D2 · plans page-processes P2, page-processes P5 · summary Pages share a process only when they share both a domain and a subgraph.
+
+- **D7. Users of one host are split where they can be (Mark, 2026-12-31).** Asked about splitting `~alice` and `~bob` on one
+  tilde by path: "Yeah, to the extent that we can split." Outcome: refines D6.
+
+  Links: area web platform · amends page-processes D6 · plans page-processes P2 · summary Users on one host are split by path as far as the web's origin rules allow.
+
+- **D8. People see which nodes are active, and wake or sleep them (Mark, 2026-12-31).** "definitely we should communicate to
+  people like what nodes are active and what nodes are not active, and allow people to make nodes active or make them
+  inactive in order to manage processes." On a limit: "maybe like 10 or whatever", so it is a setting. Outcome: new.
+
+  Links: area web platform · draws on page-processes D6 · plans page-processes P7 · summary Hosts show which nodes are running, let people wake and sleep them, and set a process limit.
+
+### Direction, not ruled
+
+Mark, 2026-12-31, thinking aloud: "if we control the platform, then why wouldn't we just use Vano? But I don't know." He
+also asked for thought on wasm64, threads, the GPU and the range of Vello renderers. The answers here are proposals.
+
+| Subject | Direction |
+|---|---|
+| Engine | Vano wherever we control the platform, natively and as a wasm64 guest (P8). Bole's part is smaller: a second opinion in tests, and browsers without 64-bit memory. Safari got it in 27.3, on 2026-12-14, so that leaves older versions |
+| Processor | The system spreads processes and threads over the cores. The browser adds what the system can't know: what is on screen, and so which pages come first. A wasm guest runs on one thread, so the gain comes from many pages at once, not from one page split up |
+| GPU | One shared device in the drawing process. Pages send scenes and never hold a device |
+| Vello | Classic draws windows, as today. Netrender already has optional `vello-cpu` and `vello-hybrid` (**read**). The CPU renderer could draw thumbnails, the last pictures of sleeping nodes, and everything on a machine without a usable GPU |
+| Xilem's model | Stays with Cambium's panels in the browser's process |
 
 ## 3. What the drawing process costs
 
@@ -120,7 +183,7 @@ Costs of page processes, none measured yet. P1 measures them before its design i
 
 | Cost | What decides it |
 |---|---|
-| Memory per page process | engine heap, style data and fonts. A page with ten frames from ten sites has ten more |
+| Memory per page process | engine heap, style data and fonts. A page with ten frames from ten sites has ten more, and a site open in two subgraphs has two. The limit in P7 answers this |
 | Starting one | paid when a navigation changes site. A spare process kept ready can hide it, at the price of its memory |
 | Calls that must wait | `document.cookie`, `localStorage`, synchronous XHR and canvas reads become round trips, unless a copy is kept in the page |
 
@@ -164,29 +227,45 @@ handles. It doesn't prove window presentation.
 
 ## 5. Order of work
 
-P1 first. P2, P4 and P6 can then run side by side. P3 needs P2, and P5 needs P2 and P3.
+P1 first. P2, P4 and P6 can then run side by side. P3 needs P2, and P5 needs P2 and P3. P7 needs P2. P8 needs P3 to be a
+second wall, and its guest can be timed in Ortet as soon as P1's contract stands.
 
 ### P1. A page in another process
 
-The channel, `Scene` with fonts and images sent once, input and answers as messages. The receiving end is named and
+**The contract comes first (proposed).** The unit is one whole page, with the frames and windows of its site that can
+reach it. Script, DOM, style and layout stay together, because they call each other all the time. The seam is the page's
+edge: input, sizes, fetched bytes and answers go in; scenes, requests and state come out. It is written in WIT, and names
+the calls that must wait. Scenes cross as bytes in changed parts, since section 3 shows that encoding is the cost.
+In-process, child process and wasm guest (P8) are three routes under one contract.
+
+Then the channel, `Scene` with fonts and images sent once, input and answers as messages. The receiving end is named and
 written as the drawing owner, in the browser's process at first, so P6 moves it without changing pages. Dedicated
 workers are started by the browser once P3 forbids pages to start programs.
 
-**Done when** Ortet shows a scripted page from a child process, killing the child leaves Ortet running, and web test
-results match the in-process route, and memory, start time and waiting calls are recorded on O-PC and the M4 iMac.
+**Done when** Ortet shows a scripted page from a child process; the in-process route runs through the same WIT contract;
+killing the child leaves Ortet running, and so does a page that loops forever; web test results match the in-process
+route; and memory, start time and waiting calls are recorded on O-PC and the M4 iMac.
 
 ### P2. The browser decides who the page is
 
+It also decides which process a page goes to, by D6, D7 and the rules in section 1. The path that names a user is a list in
+the settings that starts with `/~name/`, since some hosts use another form.
+
 **Done when** a test child that lies about its site, storage key or image ids gets nothing that belongs to another
-site; the web platform tests for opaque response blocking (`fetch/orb`) pass or name what is left; and HttpOnly cookies
-never reach a child.
+site; tests show that one site in one subgraph shares a process, that two subgraphs, two sites and two users' capsules
+don't, and that a node moved while it runs keeps its process and the pages it can reach; the web platform tests for
+opaque response blocking (`fetch/orb`) pass or name what is left; and HttpOnly cookies never reach a child.
 
 ### P3. The OS sandbox
 
-Unscripted remote pages move out as well as scripted ones. The mechanisms to start from are in Mere's custody hardening
+Every kind of document moves out, scripted or not (D5). In Turnstone that includes capsules (`SmolwebDocumentSession`, from
+Inker) and notes, which implement the same `DocumentSession`. `KnotDocumentSession` opens its own file today
+(`src/knot_document_surface.rs`, **read**), so reading and saving have to move to the browser's side first. Turnstone
+and Inker own those moves. The mechanisms to start from are in Mere's custody hardening
 plan (`mere/design_docs/archive_docs/2026-10-28/2026-10-21_custody_isolation_and_security_hardening_plan.md`).
 
-**Done when** a test child on Windows, macOS and Linux fails to open a file, open a socket or start a program.
+**Done when** a test child on Windows, macOS and Linux fails to open a file, open a socket or start a program, and Ortet
+runs no document in its own process, local files included, unless the developer switch is on.
 
 ### P4. WebGL in the helper, canvas in batches
 
@@ -242,6 +321,58 @@ process opens no wgpu device in this mode; a test client in the drawing process 
 on both machines the recorded windows miss no more frames than in-process drawing, with the added time per changed frame
 stated. Mark sees those figures before it becomes the default.
 
+### P7. Nodes that sleep
+
+Genet reports each page's state and does what it is told. The host shows it and chooses. Turnstone draws the marks on its
+nodes and offers wake and sleep for a node or a whole subgraph (D8).
+
+The rules below are proposed:
+
+- **A soft limit.** `page_process_limit` starts at 10. Past it the browser puts pages to sleep. If none can sleep, it goes
+  over the limit rather than mixing sites or subgraphs.
+- **Which go first.** Whole subgraphs that aren't on screen, the least recently used first. A process ends only when all its
+  pages sleep, so sleeping a subgraph frees memory and sleeping one page of a shared process may not.
+- **Which stay.** Never a page on screen, nor one marked to stay awake. Pages with sound, a call or edits that aren't sent go
+  last. Pages that can reach each other sleep together.
+- **Hidden isn't asleep.** A hidden page keeps running at low priority and stops drawing.
+- **One spare process** is kept started, with no site yet, so a new page or a wake needn't wait for one.
+- **What a sleeping node keeps:** its last picture, address, scroll position and form entries, but no passwords.
+- **Waking reloads,** then restores the scroll position and the entries. A page that came from a sent form asks before
+  sending it again.
+
+Chrome and Firefox do much of this (Findings). The rules of Graphshell's `forme/pressure.rs` come along too: a budget for
+active and warm nodes, a smaller one per origin, and exempt origins. Turnstone's dead code verdicts brief (2026-12-20, G1)
+deletes that code and keeps its policy.
+
+**Done when** 30 nodes over three subgraphs settle at the limit in Turnstone, and no page on screen is put to sleep; the marks
+on the nodes match the processes that run; a person can wake and sleep a node and a subgraph; a woken page has its scroll
+position and form text back; a page with sound outlasts one without; and memory before and after is recorded on O-PC
+and the M4 iMac.
+
+### P8. Wasm inside the page's process (proposed)
+
+The page's engine, compiled to wasm, runs under Wasmtime in the sandboxed process. A bug in the engine then stays in that
+page's own memory, and pages that share a process no longer share an address space. It is a second wall and never the only
+one where a process can be had: Wasmtime fixed two critical sandbox escapes in April 2026 (Findings).
+
+| Where | Walls |
+|---|---|
+| Windows, macOS, Linux | process with an OS sandbox, then wasm if its cost is acceptable |
+| iOS with Apple's browser engine entitlement (EU, Japan) | a content process per page from the system, then wasm |
+| iOS otherwise, and the web build | wasm is the main wall, because a page can't get a process of its own. Without compiled code on iOS, Wasmtime's interpreter costs 8 to 32 times as much by the stack plan's D28 |
+
+- **The first guest is Vano on wasm64,** as a plain module with bindings written by hand. Wasmtime supports 64-bit memory, but
+  its 64-bit components are unfinished and off by default, so WIT describes the seam before it can generate it.
+- **What exists is smaller than a page.** `genet-scripted-worker` builds Vano for wasm64 with script and DOM only, without
+  layout or scenes, over browser glue (`wasm-bindgen`). Its build script still asks for the package by an old name
+  (`support/build-scripted-workers.ps1`, **read**), so it has to be mended first.
+- **Compiled code needs executable memory.** Building it ahead of time keeps the compiler out of the page's process, but the
+  sandbox must still allow the finished code (**inferred**).
+
+**Done when** Ortet shows the P1 page from a Vano guest through the same contract; web test results match the native child; a
+trap in the guest ends only its page; and script, layout, start time and memory are recorded for native and wasm on O-PC and
+the M4 iMac. Mark sees those figures before wasm becomes the default.
+
 ### Gates (proposed)
 
 - **WebGL on by default for the open web:** after P4, by the same reasoning as the WebGPU plan's D2.
@@ -255,10 +386,23 @@ stated. Mark sees those figures before it becomes the default.
 
 - **WebAssembly.** wasmi stays the default for pages until P3. Wasmtime's compiler needs executable memory, which
   the sandbox would then have to allow.
+- **What the limit of 10 counts.** This plan reads it as all page processes together. Mark's words can also mean pages in one
+  process, with a second one started past that number.
+- **Which subgraph counts.** A node can be in several subgraphs or in none, because a subgraph is a selection and not a
+  container. Proposed: the one the page was opened in, else the window's.
+- **A page as wasm against the stack plan.** Graphshell's stack components plan (`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-29_stack_components_plan.md`,
+  P8's table) says to keep "page isolation, DOM, JS engines and paint native to the engine", and its portable
+  application components note counts Genet's page processes as native. The WIT contract in P1 fits both. P8 here
+  doesn't. Mark hasn't ruled on it.
+- **A page's own WebAssembly inside a wasm guest.** wasmi inside the guest is slow twice over. The other way is a second
+  instance beside the guest, which puts calls across the seam.
+- **Resume instead of reload.** A wasm guest's memory could be saved whole and brought back after P8. Sockets, timers and
+  GPU handles would not come with it.
 - **System fonts.** Layout needs them, so the sandbox allows the files or the browser hands them over.
 - **Compute on the shared device**, such as Burn through CubeCL: which process it belongs in is not worked out.
 
-Settings: `page_processes` (per site, per tab, off for local documents), a process limit, `drawing_process`.
+Settings: `page_processes` (shared by site and subgraph, or one per page; in-process as the developer switch),
+`page_process_limit`, sites that stay awake, the paths that name a user, `drawing_process`.
 
 ## Findings
 
@@ -267,8 +411,30 @@ Settings: `page_processes` (per site, per tab, off for local documents), a proce
   [receipts](archive_docs/receipts/2026-12-28_page_processes_plan_receipts.md).
 - 2026-12-28, **read:** WebGL commands already cross from worker processes, each waiting for its reply
   (`script-runtime-api/worker/webgl.rs`). At about 0.03 ms a trip, 1,000 commands would take longer than a 60 Hz frame.
+- 2026-12-31, **read:** the wasm64 path. `genet-scripted-worker` takes Vano on 64-bit targets only, and Vano's
+  `ecmascript_atomics` has a single-threaded form for "Genet's first wasm64 content worker". Rust's
+  [`wasm64-unknown-unknown`](https://doc.rust-lang.org/rustc/platform-support/wasm64-unknown-unknown.html) is tier 3 without a
+  prebuilt `std`. [Wasmtime](https://docs.wasmtime.dev/stability-wasm-proposals.html) has 64-bit memory in tier 1, 64-bit
+  components off by default and unfinished, and known problems with shared memory.
+- 2026-12-31, **read:** 64-bit memory in browsers. Chrome 133 and Firefox 134 have it
+  ([MDN](https://github.com/mdn/browser-compat-data/blob/main/webassembly/memory64.json)), and now Safari 27.3
+  ([Apple](https://developer.apple.com/documentation/safari-release-notes/safari-27_3-release-notes)). The archived worker
+  plan of 2026-06-24 still names Safari as the platform without it.
+- 2026-12-31, **read:** Wasmtime's [advisories of 2026-04-09](https://bytecodealliance.org/articles/wasmtime-security-advisories) include two
+  critical sandbox escapes, one in Winch and one in Cranelift on aarch64.
+- 2026-12-31, **read:** other browsers under load. [Chromium](https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/docs/process_model_and_site_isolation.md)
+  has a soft process limit, reuses processes for one site and often keeps a spare. [Firefox](https://hacks.mozilla.org/2021/10/tab-unloading-in-firefox-93/)
+  unloads the least recently used tabs when memory is critically low, never the one in front, spares sound and calls where
+  it can, and restores scroll position and form data.
+- 2026-12-31, **read:** Apple's [BrowserEngineKit](https://developer.apple.com/documentation/browserenginekit/designing-your-browser-architecture) gives a
+  browser as many sandboxed content processes as it needs, one rendering and one networking process. It takes an
+  entitlement, offered for the [EU and Japan](https://developer.apple.com/documentation/browserenginekit/developing-a-browser-app-that-uses-an-alternative-browser-engine).
+- 2026-12-31, **read:** `forme/pressure.rs` defaults to 100 active and warm nodes and 20 per origin, and advises instead of
+  forcing.
 
 ## Progress
 
 - 2026-12-28: plan.
 - 2026-12-28: WebGL goes to the helper (D4), and P4 says how.
+- 2026-12-31: everything sandboxed by default (D5), processes shared by domain and subgraph (D6, D7), active and sleeping
+  nodes (D8, P7), the page contract in P1, and wasm inside the process as a proposal (P8).

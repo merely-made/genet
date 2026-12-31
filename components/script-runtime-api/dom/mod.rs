@@ -11,6 +11,8 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
 mod form_controls;
+mod member_scripts;
+mod walk;
 
 trait DomKeyCx: CallCx {
     fn key_from_value(&mut self, value: &Self::Value) -> Result<String, Self::Error> {
@@ -257,7 +259,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     let html_interfaces = html_interfaces::bootstrap_script();
     engine.eval(&html_interfaces)?;
     engine.eval(DOM_BOOTSTRAP)?;
-    engine.eval(MEMBERS)?;
+    member_scripts::install(engine)?;
     engine.eval(style_sheets::BOOTSTRAP)?;
     Ok(())
 }
@@ -764,24 +766,6 @@ use tree::*;
 use xpath_eval::*;
 
 const DOM_BOOTSTRAP: &str = include_str!("bootstrap.js");
-const MEMBERS: &str = concat!(
-    include_str!("members/kit.js"),
-    include_str!("members/nodes.js"),
-    include_str!("members/tables.js"),
-    include_str!("members/forms.js"),
-    include_str!("members/values.js"),
-    include_str!("members/texts.js"),
-    include_str!("members/hints.js"),
-    include_str!("members/datasets.js"),
-    include_str!("members/close_watchers.js"),
-    include_str!("members/popovers.js"),
-    include_str!("members/dialogs.js"),
-    include_str!("members/commands.js"),
-    include_str!("members/internals.js"),
-    include_str!("members/aria.js"),
-    include_str!("members/end.js"),
-);
-
 struct DocumentEncodingName;
 impl<E: ScriptEngine> NativeFn<E> for DocumentEncodingName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

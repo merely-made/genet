@@ -884,7 +884,7 @@ fn dom_reflection_ns_works<E: ScriptEngine>() {
             "a,http://www.w3.org/1999/xhtml,A",
             "rect,http://www.w3.org/2000/svg,svg,svg:rect",
             "Hi there",
-            "object,1",
+            "function,1",
             "a",
         ],
     );

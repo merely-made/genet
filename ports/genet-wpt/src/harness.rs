@@ -720,6 +720,7 @@ fn prepare_runtime<E: ScriptEngine>(
     if let Some(route) = route {
         rt.set_script_resource_loader(route);
     }
+    rt.set_window_policy(|_| script_runtime_api::WindowAnswer::Open);
     rt.set_media_query_handler(Box::new(WptMediaQueries(MediaDevice::screen(
         VIEWPORT_W, VIEWPORT_H,
     ))));

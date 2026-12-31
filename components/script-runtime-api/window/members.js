@@ -60,7 +60,7 @@
 
   class BarProp {
     constructor() { idl.illegal(); }
-    get visible() { brand(this, BarProp); return globalThis.closed !== true; }
+    get visible() { brand(this, BarProp); return globalThis.closed !== true && core.windowBarsVisible(); }
   }
   idl.expose(BarProp);
   ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar'].forEach(function(name) {

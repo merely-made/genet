@@ -18,3 +18,32 @@ impl Default for WindowId {
         Self::next()
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowPlace {
+    pub left: Option<i32>,
+    pub top: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowRequest {
+    pub address: String,
+    pub name: String,
+    pub asker: crate::Asker,
+    pub has_activation: bool,
+    pub is_popup: bool,
+    pub place: WindowPlace,
+    pub has_opener: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowAnswer {
+    #[default]
+    Refuse,
+    Open,
+    HandOver,
+}
+
+pub type WindowPolicy = Box<dyn Fn(&WindowRequest) -> WindowAnswer>;

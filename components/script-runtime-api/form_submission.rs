@@ -306,10 +306,9 @@ impl<E: ScriptEngine> NativeFn<E> for FormSubmissionPlan {
             (Some(bytes), vec![("content-type".into(), content_type)])
         };
         let from = form.owner_realm();
-        let Some(target) = crate::frames::navigation_target::<E>(cx, from, &o.target) else {
-            return Ok(cx.undefined());
-        };
-        let request = crate::FetchRequest {
+        let rel = form.with_dom(|dom| attr(dom, form.id(), "rel"));
+        let features = crate::frames::windows::Features::link(&o.target, rel.as_deref());
+        let mut request = crate::FetchRequest {
             method: o.method,
             headers,
             body,
@@ -317,6 +316,9 @@ impl<E: ScriptEngine> NativeFn<E> for FormSubmissionPlan {
             referrer_policy: o.policy.into(),
             credentials: "include".into(),
             ..crate::FetchRequest::plain_get(url)
+        };
+        let Some(target) = crate::frames::windows::choose::<E>(cx, from, &o.target, &mut request, &features)? else {
+            return Ok(cx.undefined());
         };
         crate::frames::navigate_form_request::<E>(cx, from, target, request, false, form.id())
     }

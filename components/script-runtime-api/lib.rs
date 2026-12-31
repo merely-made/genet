@@ -49,6 +49,8 @@ mod form_data;
 mod form_submission;
 pub use form_submission::FormKeyModifiers;
 mod frames;
+pub use frames::windows::reports::{OpenerReport, OpenerReportBody, ReportDisposition};
+pub use frames::windows::{WindowAnswer, WindowPlace, WindowRequest};
 mod harness;
 mod indexeddb;
 pub use indexeddb::{FileStorage, StoragePartitioning};
@@ -521,6 +523,7 @@ pub struct Runtime<E: ScriptEngine> {
     scheduler_trace: Vec<SchedulerTraceEvent>,
     next_trace_seq: u64,
     opaque_roots: OpaqueRootState,
+    remote_pages: std::collections::BTreeMap<RealmId, Runtime<E>>,
 }
 
 const REALM_TASK_HOOKS: &[&str] = &[
@@ -579,6 +582,9 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__detailsToggles",
     "__toFragment",
     "__queueFrameStep",
+    "__windowActivation",
+    "__remoteEvent",
+    "__remoteWire",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -919,6 +925,7 @@ impl<E: ScriptEngine> Runtime<E> {
             scheduler_trace: Vec::new(),
             next_trace_seq: 0,
             opaque_roots: OpaqueRootState::default(),
+            remote_pages: Default::default(),
         };
         if scope == GlobalScopeKind::Window {
             runtime.open_top_realm()?;
@@ -1795,6 +1802,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     fn document_realms(&self) -> Vec<RealmId> {
         let mut realms = vec![self.top_realm()];
+        realms.extend(self.agent.borrow().frames.opened_roots());
         let mut next = 0;
         while next < realms.len() {
             let parent = realms[next];
@@ -1828,6 +1836,10 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     fn run_one_timer_task(&mut self, now_ms: Option<f64>) -> Result<usize, E::Error> {
+        let mut remote_work = 0;
+        if !self.remote_pages.is_empty() || self.agent.borrow().frames.has_pending_pages() {
+            remote_work = self.drive_pages()?;
+        }
         if self.worker_closing() {
             return Ok(0);
         }
@@ -1852,7 +1864,7 @@ impl<E: ScriptEngine> Runtime<E> {
         if fired > 0 {
             self.trace_scheduler("timer_task", "performed", Some(format!("fired={fired}")));
         }
-        Ok(fired)
+        Ok(fired + remote_work)
     }
 
     pub fn next_timer_delay(&mut self) -> Result<Option<f64>, E::Error> {
@@ -2366,6 +2378,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             scheduler_trace: Vec::new(),
             next_trace_seq: 0,
             opaque_roots: OpaqueRootState::default(),
+            remote_pages: Default::default(),
         };
         clone.eval_top("globalThis.__rebindDocument()")?;
         Ok(clone)

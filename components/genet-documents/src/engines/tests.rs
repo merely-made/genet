@@ -4538,3 +4538,47 @@ fn scripted_session_selected_text_serves_copy() {
         &ScriptedSessionEngine::<script_engine_boa::BoaEngine, _>::new("genet.scripted", NoFetch),
     );
 }
+
+#[cfg(feature = "scripted")]
+fn session_reports_window_request<E: script_engine_api::ScriptEngine + 'static>() {
+    let engine = ScriptedSessionEngine::<E, _>::new("genet.scripted", NoFetch);
+    let request = SessionSpawnRequest::new("https://parent.example.org/start")
+        .with_body(r#"<!doctype html><body style="margin:0">
+            <button onclick="window.open('/sign-in', 'login')">Continue</button>
+        </body>"#)
+        .with_viewport(640, 200);
+    let mut session = engine.spawn(&request).expect("scripted session");
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = requests.clone();
+    session.set_window_policy(Box::new(move |request| {
+        log.borrow_mut().push(request.clone());
+        genet_host_api::WindowAnswer::Refuse
+    }));
+    session.frame(640, 200);
+    session.pump(1.0);
+    let target = session.text_target("Continue").expect("button");
+    let x = (target.anchor[0] + target.focus[0]) * 0.5;
+    let y = (target.anchor[1] + target.focus[1]) * 0.5;
+    assert_eq!(session.pointer_down(x, y), SessionClick::Handled, "press {x},{y}");
+    assert_eq!(session.pointer_up(x, y), SessionClick::Handled, "release {x},{y}");
+    session.pump(2.0);
+    let requests = requests.borrow();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.name, "login");
+    assert_eq!(request.address, "https://parent.example.org/sign-in");
+    assert!(request.has_opener && request.has_activation && request.asker.user_activation);
+    assert_eq!(session.current_address().as_deref(), Some("https://parent.example.org/start"));
+}
+
+#[cfg(feature = "scripted")]
+#[test]
+fn session_reports_window_request_bole() {
+    session_reports_window_request::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(all(feature = "scripted", genet_vano))]
+#[test]
+fn session_reports_window_request_vano() {
+    session_reports_window_request::<script_engine_nova::NovaEngine>();
+}

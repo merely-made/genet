@@ -1,13 +1,16 @@
 # Browser standards: continuation plan for Codex
 
-**Status (2026-12-30). In progress.** The recovered DOM and runtime work passed
+**Status (2026-12-31). In progress.** The recovered DOM and runtime work passed
 the focused tests on both engines. The paired web tests retained every
 previous pass, and moving elements was faster. Creation and removal were
-slower. The nine-package run reproduced only the RTL list and range width
-failures from the base. Knot passed before a later upstream change to its
-clip interfaces. The newer revision is under test.
-Turnstone passed its three configuration checks on Windows. Its workspace,
-headed interaction and Companion checks remain open. Claude reviews the result afterwards.
+slower. The nine-package run and the ten-package run with opened windows
+reproduced only the RTL list and range width failures from the base. Knot passed again after resolving the new
+clip interfaces.
+Turnstone passed all three Windows checks. The one failed workspace
+case passed on its own. Both engines passed the headed dialog checks at 2x.
+Companion met the timing targets but did not finish a page write in the
+default run. The extended run passed. Review the remaining window work
+in the [opened windows plan](2026-12-26_opened_windows_plan.md#what-remains).
 
 The plan started at `e249984df47` with four pieces of saved work, the
 opened-window design and three outstanding checks. The phase instructions
@@ -257,7 +260,7 @@ not run and why, and every place where the work departed from this plan.
 - 2026-12-28: both engines center short and wrapped default modals in the new
   `genet-scripted/tests/open_layers.rs` regression. Firefox on T-PC confirms the reference
   geometry. Headed Ortet on T-PC opened both forms and confirmed the custom element through
-  the modal button on both engines at 1.25 scale. The headed Turnstone check is still open.
+  the modal button on both engines at 1.25 scale. See Progress for the later Turnstone check.
 
 - 2026-12-30. The static RTL list marker assertion and the range width after
   a margin change also fail in an unchanged checkout. The WebGL multisample
@@ -291,3 +294,22 @@ not run and why, and every place where the work departed from this plan.
   The fixture needed its Git line endings and the library executable needed
   the CEF runtime on its search path. A fresh Windows resolution includes
   the newer Genet and Turnstone revisions.
+- 2026-12-30. The recovered work and its records landed through `fcca357499c`.
+  The [opened windows plan](2026-12-26_opened_windows_plan.md#what-remains)
+  distinguishes the tested engine paths from the host and agent work left.
+  Knot's newer workspace passed after refreshing the local Chirograph
+  resolution. The Turnstone workspace timed out waiting for one temporary
+  device to receive a session. Its unchanged test executable passed that
+  case alone.
+- 2026-12-30. Turnstone on O-PC presented the whole frame at 2x on both
+  engines. Short and wrapped default dialogs centered in the page.
+  Confirm changed the custom element's heading in each case. The
+  scenario needed a signed-in desktop to present a frame.
+- 2026-12-31. The Chromium pacing runner on O-PC completed its page write
+  with a longer frame budget. The default run and active CPU profile
+  both finished without one. Turnstone's large graphs receipt records all
+  three results beside the iMac measurements.
+- 2026-12-31. The opened-window run kept all the previous package passes.
+  A later regression check found that moving the host could leave a local
+  child in a runtime of the wrong site. The host now refuses the move until
+  the local window closes. Both engines passed the check.

@@ -13,7 +13,7 @@ pub use asker::Asker;
 pub use destination::Destination;
 pub use navigation::resolve_href;
 pub use page::{PageContext, PageFetcher};
-pub use window::WindowId;
+pub use window::{WindowAnswer, WindowId, WindowPlace, WindowPolicy, WindowRequest};
 
 /// How Genet introduces itself to servers and to scripts.
 pub const USER_AGENT: &str = "Mozilla/5.0 (compatible; Genet)";

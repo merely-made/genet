@@ -1481,6 +1481,14 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.cssom.activation_target_at(&self.rt, x, y)
     }
 
+    pub fn set_window_policy(&mut self, policy: genet_host_api::WindowPolicy) {
+        self.rt.set_window_policy(policy);
+    }
+
+    pub fn take_window_close_request(&mut self) -> bool {
+        self.rt.take_window_close_request()
+    }
+
     pub fn take_link_asker(&mut self) -> Option<genet_host_api::Asker> {
         self.rt.take_link_asker()
     }

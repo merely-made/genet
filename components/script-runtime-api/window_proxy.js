@@ -172,7 +172,8 @@
   }
 
   function makeCrossNoop(key) {
-    var fn = function () {};
+    var from = accessor();
+    var fn = key === 'close' ? function () { hooks('close', winRealm, from); } : function () {};
     define(fn, 'name', { value: key, configurable: true });
     return fn;
   }

@@ -297,6 +297,12 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     fn scroll_for_key(&mut self, key: SessionScrollKey) -> bool {
         self.doc.scroll_for_key(scripted_scroll_key(key))
     }
+    fn set_window_policy(&mut self, policy: genet_host_api::WindowPolicy) {
+        self.doc.set_window_policy(policy);
+    }
+    fn take_window_close_request(&mut self) -> bool {
+        self.doc.take_window_close_request()
+    }
     fn take_asker(&mut self) -> Option<genet_host_api::Asker> {
         self.doc.take_link_asker()
     }

@@ -33,7 +33,9 @@ pub(crate) struct FrameState {
     records: BTreeMap<RealmId, FrameRecord>,
     detached_relations: BTreeMap<RealmId, FrameRecord>,
     pending_teardown: Vec<Vec<(RealmId, Option<BrowsingContextId>)>>,
-    pending_top_load: Option<(String, bool)>,
+    pending_top_load: BTreeMap<RealmId, (String, bool)>,
+    windows: windows::Windows,
+    routes: windows::remote::Routes,
     context_keys: BTreeMap<RealmId, ContextKey>,
     context_realms: BTreeMap<ContextKey, RealmId>,
     window_proxies: BTreeMap<ContextKey, HostData>,
@@ -45,6 +47,7 @@ pub(crate) struct FrameState {
 }
 
 pub(crate) struct PendingNavigation {
+    self_navigation: bool,
     target: RealmId,
     request: crate::FetchRequest,
     replace: bool,
@@ -100,6 +103,7 @@ struct FrameRecord {
 
 mod asker;
 mod embedding;
+pub(crate) mod windows;
 
 use asker::NavigationSource;
 pub(crate) use asker::{follow_link, hand_link_to_host, name_asker};
@@ -158,7 +162,7 @@ impl FrameState {
 
     pub(crate) fn autofocus_allowed(&self, realm: RealmId) -> bool {
         self.document_is_active(realm)
-            && self.same_origin(realm, self.top_realm())
+            && self.same_origin(realm, self.root_of(realm))
             && self.contexts.get(&realm)
                 .and_then(|id| self.tree.as_ref()?.get(*id))
                 .is_none_or(|context| !context.sandbox().contains(SandboxFlags::AUTOMATIC_FEATURES))
@@ -175,7 +179,7 @@ impl FrameState {
 
     pub(crate) fn document_is_active(&self, realm: RealmId) -> bool {
         !self.document_is_detached(realm)
-            && (realm == self.top_realm() || self.records.contains_key(&realm))
+            && self.is_live(realm)
     }
 
     pub(crate) fn document_is_detached(&self, realm: RealmId) -> bool {
@@ -251,8 +255,12 @@ impl FrameState {
             .or_else(|| self.detached_relations.get(&realm))
     }
 
+    fn window_open(&self, realm: RealmId) -> bool {
+        self.is_live(realm) && !self.windows.closing.contains(&realm)
+    }
+
     fn is_live(&self, realm: RealmId) -> bool {
-        self.records.contains_key(&realm) || realm == self.top_realm()
+        self.records.contains_key(&realm) || realm == self.top_realm() || self.opened(realm)
     }
 
     pub(crate) fn holds_context(&self, owner: NodeId) -> bool {
@@ -276,7 +284,7 @@ impl FrameState {
 
     fn detach_subtree(&mut self, root: RealmId) -> bool {
         let group = self.realm_tree(root);
-        if group.is_empty() || !self.records.contains_key(&root) {
+        if !self.records.contains_key(&root) && !self.opened(root) {
             return false;
         }
         let detached = group
@@ -589,6 +597,9 @@ fn post_message<E: ScriptEngine>(
     let options = cx.arg(offset + 1);
     let origin_value = invoke::<E>(cx, &normalize, &[options])?;
     let requested = cx.value_to_string(&origin_value)?;
+    if agent.borrow().frames.routes.contains(target) {
+        return windows::remote::post::<E>(cx, &agent, source, target, offset, requested);
+    }
     let serialize = realm_eval::<E>(cx, source, "__frameSerialize")?;
     let payload = cx.arg(offset);
     let options = cx.arg(offset + 1);
@@ -731,7 +742,13 @@ fn run_pending_teardown<E: ScriptEngine>(
                 a.fetch_realms.retain(|_, owner| owner != realm);
             }
             if let Some(context) = *context {
-                if let Some(tree) = agent.borrow_mut().frames.tree.as_mut() {
+                let mut a = agent.borrow_mut();
+                a.frames.pending_top_load.remove(realm);
+                a.frames.routes.retire(*realm);
+                if let Some(id) = a.frames.retire_window(context) {
+                    a.page_storage.areas().close_window(id);
+                }
+                if let Some(tree) = a.frames.tree.as_mut() {
                     tree.discard(context);
                 }
             }
@@ -1296,8 +1313,12 @@ fn open_document_realm<E: ScriptEngine>(
                     );
                 },
                 None => {
-                    a.frames.set_top_realm(realm);
-                    a.frames.pending_top_load = source.map(|source| (source, scripts));
+                    if !a.frames.opened(realm) {
+                        a.frames.set_top_realm(realm);
+                    }
+                    if let Some(source) = source {
+                        a.frames.pending_top_load.insert(realm, (source, scripts));
+                    }
                 },
             }
             a.frames.bind_context(realm, key.unwrap_or(realm));
@@ -1434,11 +1455,9 @@ impl<E: ScriptEngine> NativeFn<E> for LoadTopDocument {
             return Ok(cx.undefined());
         };
         let realm = cx.current_realm();
-        if agent.borrow().frames.top_realm() != realm {
+        let Some((source, scripts)) = agent.borrow_mut().frames.pending_top_load.remove(&realm) else {
             return Ok(cx.undefined());
-        }
-        let pending = agent.borrow_mut().frames.pending_top_load.take();
-        let (source, scripts) = pending.unwrap_or_default();
+        };
         let page = Page {
             agent: agent.clone(),
             host: h,
@@ -1463,7 +1482,7 @@ impl<E: ScriptEngine> NativeFn<E> for WindowRelation {
             return Ok(cx.make_null());
         };
         if key == "closed" {
-            let live = agent.borrow().frames.is_live(realm);
+            let live = agent.borrow().frames.window_open(realm);
             return eval::<E>(cx, if live { "false" } else { "true" });
         }
         if key == "frameElement" {
@@ -1487,7 +1506,44 @@ impl<E: ScriptEngine> NativeFn<E> for WindowRelation {
             .relation_record(realm)
             .map(|r| (r.parent, r.owner));
         let parent = relation.map(|r| r.0).unwrap_or(realm);
-        let top_realm = agent.borrow().frames.top_realm();
+        if key == "opener" {
+            let opener = agent.borrow().frames.opener(realm);
+            return match opener {
+                Some(id) => view::<E>(cx, id),
+                None => Ok(cx.make_null()),
+            };
+        }
+        if matches!(key.as_str(), "name" | "rename" | "disown" | "popup") {
+            let value = if key == "rename" {
+                let arg = cx.arg(1);
+                Some(cx.value_to_string(&arg)?)
+            } else {
+                None
+            };
+            let mut a = agent.borrow_mut();
+            let frames = &mut a.frames;
+            if frames.tree.is_none() {
+                let base = h.borrow().base_url.clone().unwrap_or_else(|| "about:blank".into());
+                frames.initialize(&base);
+            }
+            let Some(id) = frames.context_of(realm) else {
+                return cx.make_string("");
+            };
+            let tree = frames.tree.as_mut().expect("initialized");
+            if key == "popup" {
+                return cx.make_string(if tree.is_popup(id) { "1" } else { "0" });
+            }
+            if key == "disown" {
+                tree.disown(id);
+                return Ok(cx.undefined());
+            }
+            let context = tree.get_mut(id).expect("live window");
+            if let Some(name) = value {
+                context.set_name(name);
+            }
+            return cx.make_string(context.name());
+        }
+        let top_realm = agent.borrow().frames.root_of(realm);
         view::<E>(cx, if key == "top" { top_realm } else { parent })
     }
 }
@@ -1512,7 +1568,7 @@ fn window_property<E: ScriptEngine>(
             let a = agent.borrow();
             (
                 a.frames.relation_record(target).map(|r| r.parent),
-                a.frames.top_realm(),
+                a.frames.root_of(target),
             )
         };
         let Some(parent) = parent.or((target == top).then_some(top)) else {
@@ -1522,20 +1578,18 @@ fn window_property<E: ScriptEngine>(
         return view_from::<E>(cx, viewer, to);
     }
     if key == "opener" {
-        return Ok(cx.make_null());
+        let opener = agent.borrow().frames.opener(target);
+        return match opener {
+            Some(id) => view_from::<E>(cx, viewer, id),
+            None => Ok(cx.make_null()),
+        };
     }
     if key == "closed" {
-        let live = agent.borrow().frames.is_live(target);
+        let live = agent.borrow().frames.window_open(target);
         return eval::<E>(cx, if live { "false" } else { "true" });
     }
     if key == "length" {
-        let n = agent
-            .borrow()
-            .frames
-            .records
-            .values()
-            .filter(|r| r.parent == target)
-            .count();
+        let n = agent.borrow().frames.child_count(target);
         return eval::<E>(cx, &n.to_string());
     }
     if let Ok(index) = key.parse::<usize>() {
@@ -1652,6 +1706,11 @@ impl<E: ScriptEngine> NativeFn<E> for WindowProxyHost {
                     None => Ok(cx.make_null()),
                 }
             },
+            "close" => {
+                let target = realm_arg(cx, 1)?;
+                let from = realm_arg(cx, 2)?;
+                windows::close::<E>(cx, from, target)
+            },
             "post" => {
                 let target = realm_arg(cx, 1)?;
                 let from = realm_arg(cx, 5)?;
@@ -1725,27 +1784,25 @@ pub(crate) fn navigation_target<E: ScriptEngine>(
     } else if name.eq_ignore_ascii_case("_blank") {
         return None;
     } else {
-        tree.iter()
-            .find(|context| {
-                context.name() == name && frames.contexts.values().any(|&id| id == context.id())
-            })?
-            .id()
+        tree.find_target(source, name, |id| {
+            frames.realm_of(id).is_some_and(|realm| frames.window_open(realm))
+        })?
     };
     let sandbox = tree.get(source)?.sandbox();
     if target != source
-        && tree.parent_of(target).is_some()
+        && tree.get(target)?.parent().is_some()
         && sandbox.contains(SandboxFlags::NAVIGATION)
     {
-        let mut ancestor = tree.parent_of(target);
+        let mut ancestor = tree.get(target)?.parent();
         while ancestor.is_some_and(|id| id != source) {
-            ancestor = ancestor.and_then(|id| tree.parent_of(id));
+            ancestor = ancestor.and_then(|id| tree.get(id)?.parent());
         }
         if ancestor != Some(source) {
             return None;
         }
     }
     if target != source
-        && tree.parent_of(target).is_none()
+        && tree.get(target)?.parent().is_none()
         && sandbox.contains(SandboxFlags::TOP_NAVIGATION)
     {
         return None;
@@ -1841,7 +1898,7 @@ fn queue_navigation<E: ScriptEngine>(
         let a = agent.borrow();
         match a.frames.records.get(&target) {
             Some(record) => Some(record.parent),
-            None if target == a.frames.top_realm() => None,
+            None if target == a.frames.top_realm() || a.frames.opened(target) => None,
             None => return Ok(cx.undefined()),
         }
     };
@@ -1875,7 +1932,7 @@ fn queue_navigation<E: ScriptEngine>(
         return navigate_fragment::<E>(cx, &agent, target, &url, &current, replace);
     }
     let Some(container) = container else {
-        return navigate_top_level::<E>(cx, &agent, target, request, replace, source_base, source_form.map(|id| (from, id)), history_traversal);
+        return navigate_top_level::<E>(cx, &agent, target, request, replace, source_base, source_form.map(|id| (from, id)), history_traversal, from == target);
     };
     let referrer_policy = {
         let a = agent.borrow();
@@ -1901,6 +1958,7 @@ fn queue_navigation<E: ScriptEngine>(
             about_base_url: source_base,
             source_form: source_form.map(|id| (from, id)),
             frame_source,
+            self_navigation: from == target,
         });
     queue_frame_step::<E>(cx, &agent, container, "navigate")?;
     Ok(cx.undefined())
@@ -1948,6 +2006,7 @@ fn navigate_top_level<E: ScriptEngine>(
     about_base_url: Option<String>,
     source_form: Option<(RealmId, NodeId)>,
     history_traversal: Option<HistoryTraversal>,
+    self_navigation: bool,
 ) -> Result<E::Value, E::Error> {
     let url = &request.url;
     if url::Url::parse(url).is_err() {
@@ -1987,6 +2046,7 @@ fn navigate_top_level<E: ScriptEngine>(
             about_base_url,
             source_form,
             frame_source: false,
+            self_navigation,
         });
     queue_frame_step::<E>(cx, agent, MAIN_REALM, "navigate")?;
     Ok(cx.undefined())
@@ -1998,9 +2058,11 @@ fn notify_navigation_unload<E: ScriptEngine>(
     root: RealmId,
 ) -> Vec<RealmId> {
     let group = agent.borrow().frames.realm_tree(root);
+    agent.borrow_mut().frames.windows.unloading += 1;
     for realm in &group {
         let _ = crate::dom::adoption::call_hook::<E>(cx, *realm, "leave", Vec::new());
     }
+    agent.borrow_mut().frames.windows.unloading -= 1;
     group
 }
 
@@ -2029,6 +2091,7 @@ fn release_navigation_realms<E: ScriptEngine>(
             let mut a = agent.borrow_mut();
             crate::modules::abandon(&mut a, *realm);
             let context = a.frames.contexts.remove(realm);
+            a.frames.routes.retire(*realm);
             a.frames.detached_documents.insert(*realm);
             a.frames.records.remove(realm);
             a.frames.ancestor_origins.remove(realm);
@@ -2065,7 +2128,9 @@ fn perform_navigation<E: ScriptEngine>(
         about_base_url,
         source_form,
         frame_source,
+        self_navigation,
     } = navigation;
+    if agent.borrow().frames.windows.closing.contains(&target) { return Ok(()); }
     let top_level = agent.borrow().frames.top_realm() == target;
     let facts = (|| {
         let a = agent.borrow();
@@ -2079,6 +2144,10 @@ fn perform_navigation<E: ScriptEngine>(
                 host,
             )),
             None if top_level => Some((None, true, context, host)),
+            None if a.frames.opened(target) => {
+                let flags = a.frames.tree.as_ref()?.get(context)?.sandbox();
+                Some((None, !flags.contains(SandboxFlags::SCRIPTS), context, host))
+            },
             None => None,
         }
     })();
@@ -2245,6 +2314,21 @@ fn perform_navigation<E: ScriptEngine>(
             .is_some_and(|context| traversal.matches(context.history()));
         if !valid { return Ok(()); }
     }
+    let off_site = !blank && !windows::local_site(&agent.borrow().frames, &url);
+    if off_site && top_level {
+        let frames = &agent.borrow().frames;
+        if frames.routes.guest || frames.opened_roots().any(|root| !frames.routes.contains(root)) {
+            return Ok(());
+        }
+    }
+    let remote = off_site && agent.borrow().frames.opened(target);
+    if remote && (!asker::is_web(&url) || !scripts) {
+        return Ok(());
+    }
+    let referrer = shown_referrer.unwrap_or_else(|| asker.document_referrer(&url));
+    let split = container.is_none() && !blank && windows::reports::enforce(
+        &agent.borrow(), target, &url, &response_headers, &referrer, self_navigation,
+    );
     let unload_group = notify_navigation_unload::<E>(cx, agent, target);
     let custody =
         crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group, !top_level)?;
@@ -2256,7 +2340,10 @@ fn perform_navigation<E: ScriptEngine>(
                     .is_some_and(|context| traversal.matches(context.history()));
                 if !valid { return Ok(()); }
             }
-            let sandboxed_source = frame_source && tree.get(context).is_some_and(|context| {
+            if split {
+                tree.switch_group(context);
+            }
+            let sandboxed_source = (frame_source || tree.is_opened(context)) && tree.get(context).is_some_and(|context| {
                 context.sandbox().contains(SandboxFlags::ORIGIN)
             });
             let origin = if sandboxed_source {
@@ -2269,6 +2356,9 @@ fn perform_navigation<E: ScriptEngine>(
                 tree.mint_origin(&url)
             };
             if let Some(context) = tree.get_mut(context) {
+                if context.parent().is_none() && !context.document().origin.is_same_origin(&origin) {
+                    context.set_name("");
+                }
                 let document = ActiveDocument {
                     url: url.clone(),
                     origin,
@@ -2288,24 +2378,36 @@ fn perform_navigation<E: ScriptEngine>(
             }
         }
     }
+    agent.borrow_mut().frames.windows.inherited.remove(&context);
+    if split {
+        let _ = realm_eval::<E>(cx, target, "__discardBrowsingContext()");
+        agent.borrow_mut().frames.drop_window_proxy(target);
+    }
     let discard = release_navigation_realms::<E>(cx, agent, target, unload_group, custody);
+    let mut source = source;
+    let remote_document = remote.then(|| windows::remote::Document {
+        source: source.take().unwrap_or_default(),
+        url: url.clone(),
+        headers: response_headers.clone(),
+        referrer: referrer.clone(),
+    });
     let plan = DocumentPlan {
-        document_referrer: shown_referrer.unwrap_or_else(|| asker.document_referrer(&url)),
+        document_referrer: referrer,
         encoding,
         format,
         decode_options,
         container,
         reuse_host: top_level.then(|| outgoing.clone()),
         context,
-        key: Some(key),
+        key: (!split).then_some(key),
         about_base_url: url::Url::parse(&url)
             .ok()
             .filter(|url| url.scheme() == "about" && matches!(url.path(), "blank" | "srcdoc"))
             .and(about_base_url),
         document_url: url,
         source,
-        scripts,
-        lazy: false,
+        scripts: scripts && !remote,
+        lazy: remote,
         initial_blank: false,
         referrer_policy,
         response_headers,
@@ -2317,7 +2419,12 @@ fn perform_navigation<E: ScriptEngine>(
         let _ = E::discard_realm_from_call(cx, realm);
     }
     match opened {
-        Ok(_) => Ok(()),
+        Ok(realm) => {
+            if let Some(document) = remote_document {
+                agent.borrow_mut().frames.routes.attach(realm, document);
+            }
+            Ok(())
+        },
         Err(error) => {
             if let Some((parent, _)) = container {
                 document_load::reconsider(agent, parent);
@@ -2389,6 +2496,9 @@ impl<E: ScriptEngine> NativeFn<E> for NavigateFrame {
 pub(crate) fn install_frame_surface<E: ScriptEngine>(
     surface: &mut Surface<'_, '_, E>,
 ) -> Result<(), SurfaceError<E::Error>> {
+    surface.set_function::<windows::Open>("__openWindow", 3)?;
+    surface.set_function::<windows::Finalize>("__finishWindowClose", 0)?;
+    surface.set_function::<windows::Close>("__closeWindow", 0)?;
     surface.set_function::<FrameWindow>("__frameWindow", 1)?;
     surface.set_function::<LoadFrameDocument>("__loadFrameDocument", 0)?;
     surface.set_function::<LoadTopDocument>("__loadTopDocument", 0)?;
@@ -2404,7 +2514,11 @@ pub(crate) fn install_frame_surface<E: ScriptEngine>(
     surface.set_function::<NavigateFrame>("__navigateFrame", 2)?;
     surface.set_function::<PostMessage>("__realmPostMessage", 2)?;
     surface.set_function::<PostToWindow>("__postToWindow", 4)?;
+    surface.set_function::<windows::remote::Source>("__remoteSource", 1)?;
+    surface.set_function::<windows::remote::NavigateOpener>("__navigateOpener", 3)?;
+    surface.set_function::<windows::remote::Respond>("__remoteReply", 3)?;
     surface.eval(include_str!("frames.js"))?;
+    surface.eval(include_str!("frames/windows/remote.js"))?;
     Ok(())
 }
 

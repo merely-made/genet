@@ -2,6 +2,11 @@ use std::collections::HashMap;
 
 use genet_host_api::Asker;
 
+mod opener;
+mod windows;
+
+pub use opener::{GroupSwitch, OpenerPolicies, OpenerPolicy};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BrowsingContextId {
     index: u32,
@@ -83,6 +88,9 @@ impl SandboxFlags {
     pub const TOP_NAVIGATION_BY_USER_ACTIVATION: Self = Self(1 << 12);
     pub const TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS: Self = Self(1 << 13);
 
+    pub const POPUPS: Self = Self(1 << 14);
+    pub const PROPAGATE: Self = Self(1 << 15);
+
     pub const NONE: Self = Self(0);
 
     pub const FULL: Self = Self(
@@ -99,7 +107,9 @@ impl SandboxFlags {
             | Self::PRESENTATION.0
             | Self::DOWNLOADS.0
             | Self::TOP_NAVIGATION_BY_USER_ACTIVATION.0
-            | Self::TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS.0,
+            | Self::TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS.0
+            | Self::POPUPS.0
+            | Self::PROPAGATE.0,
     );
 
     pub fn contains(self, flag: Self) -> bool {
@@ -127,7 +137,8 @@ impl SandboxFlags {
                 "allow-forms" => Self::FORMS,
                 "allow-pointer-lock" => Self::POINTER_LOCK,
                 "allow-scripts" => Self::SCRIPTS,
-                "allow-popups" => Self::AUTOMATIC_FEATURES,
+                "allow-popups" => Self::POPUPS.union(Self::TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS),
+                "allow-popups-to-escape-sandbox" => Self::PROPAGATE,
                 "allow-top-navigation" => Self::TOP_NAVIGATION
                     .union(Self::TOP_NAVIGATION_BY_USER_ACTIVATION)
                     .union(Self::TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS),
@@ -416,6 +427,9 @@ pub struct BrowsingContextTree {
     free: Vec<u32>,
     top: BrowsingContextId,
     next_opaque: u64,
+    opened: indexmap::IndexMap<BrowsingContextId, windows::Opened>,
+    next_group: u64,
+    host_group: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -435,6 +449,9 @@ impl BrowsingContextTree {
                 generation: 0,
             },
             next_opaque: 0,
+            opened: indexmap::IndexMap::new(),
+            next_group: 1,
+            host_group: 0,
         };
         let origin = tree.mint_origin(&url);
         let top = tree.insert(BrowsingContext {
@@ -554,6 +571,7 @@ impl BrowsingContextTree {
             parent.children.retain(|child| *child != id);
         }
         for discarded in &order {
+            self.opened.shift_remove(discarded);
             let Ok(index) = usize::try_from(discarded.index) else {
                 continue;
             };

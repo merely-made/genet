@@ -7605,6 +7605,8 @@
             });
           });
           return toFragment(b.indexOf('#') < 0 ? '' : b.slice(b.indexOf('#') + 1));
+        case 'beforeClose':
+          return eventCore.fire(globalThis, 'BeforeUnloadEvent', 'beforeunload', { cancelable: true }, document);
         case 'leave':
           eventCore.fire(globalThis, 'PageTransitionEvent', 'pagehide', undefined, document);
           return eventCore.fire(globalThis, 'Event', 'unload', undefined, document);

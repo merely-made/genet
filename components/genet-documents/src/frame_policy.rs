@@ -1,31 +1,6 @@
 use crate::browsing_context::{Origin, SandboxFlags};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum OpenerPolicy {
-    #[default]
-    UnsafeNone,
-    SameOriginAllowPopups,
-    SameOrigin,
-}
-
-impl OpenerPolicy {
-    pub fn parse(header: Option<&str>) -> Self {
-        let Some(header) = header else {
-            return OpenerPolicy::UnsafeNone;
-        };
-        let token = header
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
-        match token.as_str() {
-            "same-origin" => OpenerPolicy::SameOrigin,
-            "same-origin-allow-popups" => OpenerPolicy::SameOriginAllowPopups,
-            _ => OpenerPolicy::UnsafeNone,
-        }
-    }
-}
+pub use browsing_context_api::OpenerPolicy;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EmbedderPolicy {
@@ -86,8 +61,7 @@ impl CrossOriginIsolation {
         }
         if self.opener != OpenerPolicy::UnsafeNone {
             return Some(
-                "Cross-Origin-Opener-Policy recorded but not enforced: opener \
-                 severance is a browsing-context-group split across processes",
+                "Opener group changes in scripted navigation do not isolate processes",
             );
         }
         if self.embedder != EmbedderPolicy::UnsafeNone {

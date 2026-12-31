@@ -2,7 +2,7 @@
   var layers = kit.layers, cancelTask = globalThis.__cancelTask, queueTask = globalThis.__queueTask;
   var documentRef = document.__ref, askLayers = kit.askLayers, now = Date.now;
   var watcherGroups = [], groupsAllowed = 1, nextAllowsGroup = true;
-  var LASTING = 5000, activation = { last: -Infinity, spent: -Infinity };
+  var LASTING = 5000, activation = { last: -Infinity, spent: -Infinity, consumed: false };
 
   function asks(node, op, given) { return askLayers(refOf(node), op, given) === '1'; }
   function isActive() { return askLayers(documentRef, 'active') === '1'; }
@@ -12,6 +12,7 @@
   layers.activated = function() {
     var time = now(), frame = kit.embeddingFrame();
     activation.last = time;
+    activation.consumed = false;
     if (nextAllowsGroup) groupsAllowed++;
     nextAllowsGroup = false;
     var above = frame && kit.platform(kit.ownerDocument(frame));
@@ -20,8 +21,14 @@
   function hasHistoryActivation() { return activation.last !== activation.spent; }
   function isTransientlyActive() {
     var time = now();
-    return time >= activation.last && time < activation.last + LASTING;
+    return !activation.consumed && time >= activation.last && time < activation.last + LASTING;
   }
+
+  Object.defineProperty(globalThis, '__windowActivation', { configurable: true, value: function(action) {
+    var active = isTransientlyActive();
+    if (action === 'consume') activation.consumed = true;
+    return active ? '1' : '0';
+  } });
 
   function establishWatcher(cancel, close, isEnabled) {
     var watcher = { cancel: cancel, close: close, isEnabled: isEnabled, isCanceling: false };

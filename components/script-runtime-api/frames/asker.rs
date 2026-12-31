@@ -36,7 +36,7 @@ pub(super) fn sign(
     source: &NavigationSource,
     request: &mut FetchRequest,
 ) {
-    let is_top = agent.frames.top_realm() == target;
+    let is_top = agent.frames.top_realm() == target || agent.frames.opened(target);
     request.destination = if is_top {
         Destination::Document
     } else {
@@ -141,13 +141,17 @@ impl<E: ScriptEngine> crate::Runtime<E> {
 pub(crate) fn follow_link<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     from: RealmId,
-    target: RealmId,
+    name: &str,
     url: &str,
     referrer_policy: &str,
+    features: &windows::Features,
 ) -> Result<E::Value, E::Error> {
-    let request = FetchRequest {
+    let mut request = FetchRequest {
         referrer_policy: referrer_policy.to_owned(),
         ..navigation_get(url)
+    };
+    let Some(target) = windows::choose::<E>(cx, from, name, &mut request, features)? else {
+        return Ok(cx.undefined());
     };
     navigate_request::<E>(cx, from, target, request, false)
 }

@@ -43,7 +43,8 @@ fn look_up(host: &SharedHost, realm: RealmId) {
     };
     let agent = agent.borrow();
     let areas = agent.page_storage.areas().clone();
-    let document = areas.enter(&key, agent.window, state.worker_wake.clone());
+    let window = agent.frames.storage_window(realm, agent.window);
+    let document = areas.enter(&key, window, state.worker_wake.clone());
     state.storage.entered = Some(Entered {
         areas,
         document,

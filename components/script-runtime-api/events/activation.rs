@@ -56,9 +56,12 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
                 let name = name.unwrap_or_else(|| {
                     crate::form_submission::fallback_target(&owner.borrow().dom)
                 });
-                if let Some(target) = crate::frames::navigation_target::<E>(self.cx, from, &name) {
-                    crate::frames::follow_link::<E>(self.cx, from, target, &url, policy)?;
-                }
+                let features = {
+                    let owner = owner.borrow();
+                    let rel = owner.dom.attribute(id, &Namespace::from(""), &LocalName::from("rel"));
+                    crate::frames::windows::Features::link(&name, rel)
+                };
+                crate::frames::follow_link::<E>(self.cx, from, &name, &url, policy, &features)?;
                 return Ok(String::new());
             },
         };

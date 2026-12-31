@@ -14,10 +14,11 @@
   var steps = {
     __proto__: null,
     loadFrame: __loadFrameDocument, loadTop: __loadTopDocument,
-    teardown: __runFrameTeardown, navigate: __runNavigations
+    closeWindow: __finishWindowClose, teardown: __runFrameTeardown, navigate: __runNavigations
   };
   delete globals.__loadFrameDocument;
   delete globals.__loadTopDocument;
+  delete globals.__finishWindowClose;
   delete globals.__runFrameTeardown;
   delete globals.__runNavigations;
   define(globals, '__queueFrameStep', { configurable: true, value: function(name) {
@@ -87,7 +88,30 @@
     enumerable: true, configurable: true,
     get: function () { return relation('frameElement'); }
   });
-  globalThis.opener = null;
+  var nativeOpen = globals.__openWindow, nativeClose = globals.__closeWindow;
+  delete globals.__openWindow;
+  delete globals.__closeWindow;
+  var Fault = DOMException;
+  events.windowBarsVisible = function() { return relation('popup') !== '1'; };
+  define(unforgeable, 'name', {
+    enumerable: true, configurable: true,
+    get: function() { return relation('name'); },
+    set: function(value) { relation('rename', `${value}`); }
+  });
+  define(globals, 'opener', {
+    enumerable: true, configurable: true,
+    get: function() { return relation('opener'); },
+    set: function(value) {
+      if (value === null) relation('disown');
+      else define(this == null ? unforgeable : this, 'opener', { configurable: true, enumerable: true, writable: true, value: value });
+    }
+  });
+  globals.open = function open(url = '', target = '_blank', features = '') {
+    var result = nativeOpen(`${url}`, `${target}`, features === null ? '' : `${features}`);
+    if (result === 'invalid') throw new Fault('Invalid URL', 'SyntaxError');
+    return result;
+  };
+  globals.close = nativeClose;
   var discarded = false;
   define(globals, 'closed', {
     enumerable: true, configurable: true,

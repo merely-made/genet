@@ -1,10 +1,12 @@
 # Windows that pages open
 
-**Status (2026-12-28).** Planned. Nothing is built. Revised on 2026-12-28: an opened window shares its opener's runtime
-only while both show the same site.
+**Status (2026-12-31).** Partial. Both engines passed the focused tests for
+opening, naming, closing, sharing storage at creation, links, forms, policy
+callbacks and exchanging messages across sites. The default answer is still
+`Refuse`. The web tests include failures and timeouts. Turnstone still needs
+a live child session and a verified gesture.
 
-`window.open` doesn't exist in Genet, and a link or a form with `target=_blank` or an unknown name
-does nothing when a script activates it. About 460 files of the web platform tests open a window, and
+About 460 files of the web platform tests open a window, and
 sign-in and payment pages depend on it. This plan gives Genet several top windows, those of one
 site in one agent, and hosts a say in which of them are opened.
 
@@ -114,12 +116,68 @@ another site, opened from a tile, can send its result back, and the two share no
 `Cross-Origin-Opener-Policy` and its reports. Done when `html/cross-origin-opener-policy` has only named
 leftovers.
 
+## What remains
+
+1. The remote runtime belongs to a single opened window. A group of
+   windows needs an agent per site so that two windows of that site can
+   share direct access. The current message route knows the opener and
+   the child count. It lacks a synchronized copy of the whole tree for
+   indexed and named children, other senders, and focus and blur.
+   When another top window still runs locally, the host window refuses
+   a change of site. Moving either window to a new runtime while preserving
+   its live state needs explicit ownership transfer. The host can change
+   site after the local window closes. A child can already visit a second
+   site and return, and a remote child can navigate the opener to another
+   address on the opener's site.
+2. In the served web tests, the forced cross-site reload still fails.
+   [Cross-origin Location](https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossoriginproperties)
+   permits the href setter and replace. Exposing reload would change
+   the access rule. Trace the failing request and message order before
+   changing the implementation.
+3. A session can report a request, but the host still needs a separate
+   presentable session tied to the opened context. Turnstone receives
+   only the address. D11 requires link actions for that event. A host
+   preference cannot provide the missing gesture or opener.
+4. The host can receive navigation policy reports. Sending them to
+   reporting endpoints and reporting cross-window property access remain
+   open. The policy suite also contains load errors and deadlines. Its
+   receipt lists every remaining file and subtest.
+
 ## Findings
 
 - 2026-12-26: `window.name` of a frame lives in the script only. It ignores the `name` attribute, and
   setting it doesn't change where links lead.
 
+- 2026-12-30. `BrowsingContextTree::parent_of` answers the root itself at the
+  top of the tree. Sandbox ancestor checks must use `BrowsingContext::parent`
+  to know when they have reached the end.
+- 2026-12-30. Turnstone's `shell_import_content_layer.rs` gets a URL from
+  `WebSurfaceEvent::NewWindowRequested`. It has neither the original activation
+  nor a child session. The site preference alone cannot attest to the gesture.
+- 2026-12-30. A popup can post its result and call `close()` in the same turn.
+  Detaching it before reading its replies loses the source window. Process
+  the queued replies before retiring the context.
+
+- 2026-12-30. For [target name lookup](https://html.spec.whatwg.org/multipage/document-sequences.html#find-a-navigable-by-target-name),
+  Mark prefers searching each enclosing subtree in turn. The search skips
+  the branch it just visited. Other windows in the group follow in creation
+  order, subject to familiarity. Reusing a storage slot cannot change that order.
+
 ## Progress
 
 - 2026-12-26: plan.
 - 2026-12-28: windows of another site get their own runtime (page processes D2).
+
+- 2026-12-30. Isolated the opened-window work from the paired DOM measurements. Added tree, runtime and session tests. The runtime defaults to refusing a new window.
+- 2026-12-30. The same-site and separate-runtime message tests passed on
+  both engines. A document session reported a request from a real press.
+  This exercises the session boundary. Turnstone still receives a URL only.
+- 2026-12-30. A remote child can send a reply and close in the same turn.
+  Its opener can accept or refuse a navigation through the existing policy.
+  The direct tests cover both decisions and deny cross-origin reads. The
+  name-order test passed on both engines. The separate web test using
+  the remote context helper still timed out.
+- 2026-12-31. On both engines, the host could change site with an open
+  local window. The new test checks that the original page and child
+  survive the refused navigation and that the host can move after close.
+  The check runs against the response URL before unloading the old page.

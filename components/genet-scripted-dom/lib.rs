@@ -27,6 +27,8 @@ mod element_states;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 mod event_handler_attributes;
 pub use event_handler_attributes::HandlerAttributeChange;
+mod held_paths;
+pub use held_paths::HeldPath;
 
 mod forms;
 mod forms_validation;
@@ -324,6 +326,7 @@ pub struct ScriptedDom {
     reaction_candidates: Vec<ReactionCandidate>,
     registries: registries::Registries,
     handler_attribute_changes: Vec<HandlerAttributeChange>,
+    held_paths: Vec<(u64, HeldPath)>,
     arena_id: u32,
 }
 
@@ -441,6 +444,7 @@ impl ScriptedDom {
             reaction_candidates: Vec::new(),
             registries: registries::Registries::default(),
             handler_attribute_changes: Vec::new(),
+            held_paths: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
             template_document: None,
@@ -900,6 +904,7 @@ impl ScriptedDom {
         let existing = std::mem::take(&mut self.node_mut(node).children);
         let removed = existing.clone();
         for child in existing {
+            self.cut_held_paths(child);
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -1217,6 +1222,7 @@ impl ScriptedDom {
         let existing = std::mem::take(&mut self.node_mut(node).children);
         let removed = existing.clone();
         for child in existing {
+            self.cut_held_paths(child);
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -1417,6 +1423,7 @@ impl ScriptedDom {
     fn detach(&mut self, child: NodeId) {
         if let Some(parent) = self.node(child).parent {
             self.own_controls_moved(child);
+            self.cut_held_paths(child);
             let kids = &mut self.node_mut(parent).children;
             if let Some(pos) = place_among(kids, child) {
                 kids.remove(pos);
@@ -1498,6 +1505,9 @@ impl ScriptedDom {
             kept
         });
         let pruned = before - self.nodes.len();
+        if pruned != 0 {
+            self.retain_held_nodes(|id| marked.contains(&id.raw()));
+        }
         self.prune_shadow_tables();
         self.prune_template_tables();
         let nodes = &self.nodes;

@@ -249,6 +249,12 @@ impl FrameState {
             .find_map(|(&realm, record)| (record.owner == owner).then_some(realm))
     }
 
+    /// The document that a frame element shows now.
+    pub(crate) fn shown_by(&self, owner: NodeId) -> Option<RealmId> {
+        self.realm_for_owner(owner)
+            .filter(|&realm| self.document_is_active(realm))
+    }
+
     fn relation_record(&self, realm: RealmId) -> Option<&FrameRecord> {
         self.records
             .get(&realm)

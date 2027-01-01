@@ -7428,6 +7428,12 @@
     if (focused === ref || projectedFocus(docRef) === element ||
         focused && nativeControlGet(ref, 'focus:holds')) changeFocus(null, 'script');
   }
+  function finishEdit(ref) {
+    if (nativeControlGet(ref, 'edit:composing')) {
+      formsDOM.hostComposition(wrapNode(ref), { __proto__: null, phase: 'compositionend', text: '' });
+    }
+    if (nativeControlGet(ref, 'edit:commit')) formsDOM.hostChange(wrapNode(ref));
+  }
   function changeFocus(next, source, force, child, shows) {
     var platform = privateGet(documentPlatforms, document);
     if (next) {
@@ -7440,6 +7446,10 @@
       return true;
     }
     var turn = ++focusGeneration;
+    if (old && !oldChild) {
+      finishEdit(old);
+      if (turn !== focusGeneration) return false;
+    }
     if (formBindings) formBindings.blur();
     setFocusRef(null);
     if (oldChild) {
@@ -7518,6 +7528,11 @@
       view: globalThis, data: details.operation === 'insert' ? details.text : null, inputType: details.inputType,
       isComposing: details.inputType === 'insertCompositionText' });
   }
+  var placeNames = ['clientX', 'clientY', 'screenX', 'screenY', 'buttons', 'ctrlKey', 'shiftKey', 'altKey', 'metaKey'];
+  var pointerNames = ['detail', 'pointerId', 'pointerType', 'isPrimary'];
+  function takeOver(given, from, names) {
+    for (var i = 0; i < names.length; i++) given[names[i]] = from[names[i]];
+  }
   var formsDOM = globalThis.__formsDOM = {
     layers: layers,
     ref: formInterfaceRef, elementRef: privateElementRef,
@@ -7537,9 +7552,16 @@
       if (!creator) throw new formTypeError('Form creator unavailable');
       return applyDOMBrand(creator, undefined, [kind, value]);
     },
-    pointer: function(trusted) {
-      return eventCore.make('PointerEvent', 'click', { __proto__: null, bubbles: true, cancelable: true, composed: true,
-        view: globalThis, pointerId: -1 }, trusted);
+    pointer: function(trusted, cause) {
+      var given = { __proto__: null, bubbles: true, cancelable: true, composed: true, view: globalThis, pointerId: -1 };
+      var from = cause === undefined ? undefined : eventCore.find(cause);
+      if (from !== undefined && from.MouseEvent) takeOver(given, from, placeNames);
+      if (from !== undefined && from.PointerEvent) takeOver(given, from, pointerNames);
+      return eventCore.make('PointerEvent', 'click', given, trusted);
+    },
+    focusControl: function(target, source) {
+      var next = nativeControlGet(applyDOMBrand(gcWeakMapGet, formRefs, [target]), 'focus:label');
+      if (next) changeFocus(next, source);
     },
     key: hostKey,
     hostEdit: function(target, details) {
@@ -7582,6 +7604,7 @@
           return currentFocus() !== focusRef || changeFocus(null);
         }
         case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
+        case 'pressLayers': return pressPointer(b, wrapNode(nativeFormReflect(a)));
         case 'focusKey': {
           var target = currentFocus() || focusBody(docRef) || docRef;
           if (!pressKey(wrapNode(target), b)) return false;
@@ -7595,7 +7618,6 @@
         case 'formKeyRaw':
         case 'hostKeyRaw': return pressKey(wrapNode(nativeFormReflect(a)), b);
         case 'hostTextRaw': return formsDOM.hostEdit(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
-        case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'uaEvent': return dispatchUserAgentEvent(a, b, c);
         case 'hashChange':

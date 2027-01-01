@@ -3,7 +3,8 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phase 3 in progress (2026-12-14), Phases 4 and 5 open.** The event classes for
+2026-10-28); Phase 3 in progress (2026-12-14), Phase 4 open. Of phase 5, host pointer
+dispatch is built (2026-12-27).** The event classes for
 scripts come from one table since 2026-12-26 (§10). Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
@@ -433,9 +434,31 @@ They are not a full interactive-elements run. In particular:
   function to the string-valued Window.name. Cambium's 502 library tests
   passed on its existing Genet pin, not against a consumer pin update.
 
-Phase 4 progress is recorded below. Phase 5 still needs pointer, hover,
-wheel, value and file registries and dispatch, and the host entry point
-that drives both owners in one walk.
+Phase 4 progress is recorded below.
+
+### Phase 5: host mouse and pointer dispatch (2026-12-27)
+
+`genet-scripted/document/pointer.rs` keeps moves until
+the pump or next button input. `script-runtime-api/pointer_input` hit tests
+through frames, crosses element boundaries, handles capture and sends the
+compatibility mouse events through the existing listener registry. The host
+receives uncancelled navigation, selection and menu actions. The platform
+chooses whether the menu opens on press or release.
+
+**2026-12-28.** The move owns the samples. Both raw and ordinary pointer
+events borrow them for that dispatch, including an excursion that ends
+where it started. Only a selection in a child needs an extra lookup
+after the drag ends. The top document is already checked.
+
+The paths behind hover, active state and clicks are weak. A bulk replacement
+can disconnect an entire branch without a detach call. `held_paths.rs` now
+cuts the paths in both cases, including shadow replacements, and drops
+retired or exported IDs during collection and adoption. A slotted element
+can stay connected after its slot leaves.
+
+Still open: wheel and keyboard input across frames, native pen and touch
+translation, test-driver migration, value and file registries and dispatch,
+and the host entry point that drives both owners in one walk.
 
 ## 8. Listener-boundary microtask checkpoint (2026-12-09)
 

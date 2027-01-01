@@ -386,9 +386,9 @@ fn scripted_session_returns_only_uncancelled_external_navigation() {
                 </script>
             </body>"#,
         )
-        .with_viewport(640, 200);
+        .with_viewport(640, 400);
     let mut session = engine.spawn(&request).expect("scripted lane spawns");
-    let _scene = session.frame(640, 200);
+    let _scene = session.frame(640, 400);
     session.pump(1.0);
 
     let right_padding = |target: SessionTextTarget| {

@@ -196,6 +196,7 @@ impl ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(root);
         let existing = std::mem::take(&mut self.node_mut(root).children);
         for child in existing.iter().copied() {
+            self.cut_held_paths(child);
             self.node_mut(child).parent = None;
             self.own_controls_moved(child);
             self.structure_epoch += 1;
@@ -394,6 +395,7 @@ impl ScriptedDom {
             let children = std::mem::take(&mut self.node_mut(contents).children);
             let is_connected = self.reaction_recording && self.is_connected(root);
             for child in children {
+                self.cut_held_paths(child);
                 self.node_mut(child).parent = None;
                 self.inherit_registries(child, registry);
                 self.attach_silent(root, child);
@@ -406,6 +408,7 @@ impl ScriptedDom {
         if let Some(pos) = kids.iter().position(|c| *c == template) {
             kids.remove(pos);
         }
+        self.cut_held_paths(template);
         self.node_mut(template).parent = None;
         self.structure_epoch += 1;
         Some(root)

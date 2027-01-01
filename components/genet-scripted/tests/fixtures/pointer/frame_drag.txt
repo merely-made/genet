@@ -1,0 +1,184 @@
+> move 50 50
+outer pointermove before from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer mousemove before from - b0/0 d0 at 50,50
+> move 230 130
+outer pointerout before from frame b-1/0 d0 at 230,130 p1 mouse primary 1x1 0
+outer pointerleave before from frame b-1/0 d0 at 230,130 p1 mouse primary 1x1 0
+outer pointerover frame from before b-1/0 d0 at 230,130 p1 mouse primary 1x1 0
+outer pointerenter frame from before b-1/0 d0 at 230,130 p1 mouse primary 1x1 0
+outer mouseout before from frame b0/0 d0 at 230,130
+outer mouseleave before from frame b0/0 d0 at 230,130
+outer mouseover frame from before b0/0 d0 at 230,130
+outer mouseenter frame from before b0/0 d0 at 230,130
+inner pointerover inside from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner pointerenter document from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner pointerenter html from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner pointerenter body from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner pointerenter inside from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner mouseover inside from - b0/0 d0 at 15,15
+inner mouseenter document from - b0/0 d0 at 15,15
+inner mouseenter html from - b0/0 d0 at 15,15
+inner mouseenter body from - b0/0 d0 at 15,15
+inner mouseenter inside from - b0/0 d0 at 15,15
+inner pointermove inside from - b-1/0 d0 at 15,15 p1 mouse primary 1x1 0
+inner mousemove inside from - b0/0 d0 at 15,15
+> move 560 105
+inner pointerout inside from - b-1/0 d0 at 345,-10 p1 mouse primary 1x1 0
+inner pointerleave inside from - b-1/0 d0 at 345,-10 p1 mouse primary 1x1 0
+inner pointerleave body from - b-1/0 d0 at 345,-10 p1 mouse primary 1x1 0
+inner pointerleave html from - b-1/0 d0 at 345,-10 p1 mouse primary 1x1 0
+inner pointerleave document from - b-1/0 d0 at 345,-10 p1 mouse primary 1x1 0
+inner mouseout inside from - b0/0 d0 at 345,-10
+inner mouseleave inside from - b0/0 d0 at 345,-10
+inner mouseleave body from - b0/0 d0 at 345,-10
+inner mouseleave html from - b0/0 d0 at 345,-10
+inner mouseleave document from - b0/0 d0 at 345,-10
+outer pointerout frame from other b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerleave frame from other b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerover other from frame b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerenter other from frame b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer mouseout frame from other b0/0 d0 at 560,105
+outer mouseleave frame from other b0/0 d0 at 560,105
+outer mouseover other from frame b0/0 d0 at 560,105
+outer mouseenter other from frame b0/0 d0 at 560,105
+other pointerover there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter document from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter html from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter body from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other mouseover there from - b0/0 d0 at 10,5
+other mouseenter document from - b0/0 d0 at 10,5
+other mouseenter html from - b0/0 d0 at 10,5
+other mouseenter body from - b0/0 d0 at 10,5
+other mouseenter there from - b0/0 d0 at 10,5
+other pointermove there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other mousemove there from - b0/0 d0 at 10,5
+> move 50 50
+other pointerout there from - b-1/0 d0 at -500,-50 p1 mouse primary 1x1 0
+other pointerleave there from - b-1/0 d0 at -500,-50 p1 mouse primary 1x1 0
+other pointerleave body from - b-1/0 d0 at -500,-50 p1 mouse primary 1x1 0
+other pointerleave html from - b-1/0 d0 at -500,-50 p1 mouse primary 1x1 0
+other pointerleave document from - b-1/0 d0 at -500,-50 p1 mouse primary 1x1 0
+other mouseout there from - b0/0 d0 at -500,-50
+other mouseleave there from - b0/0 d0 at -500,-50
+other mouseleave body from - b0/0 d0 at -500,-50
+other mouseleave html from - b0/0 d0 at -500,-50
+other mouseleave document from - b0/0 d0 at -500,-50
+outer pointerout other from before b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerleave other from before b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerover before from other b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerenter before from other b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer mouseout other from before b0/0 d0 at 50,50
+outer mouseleave other from before b0/0 d0 at 50,50
+outer mouseover before from other b0/0 d0 at 50,50
+outer mouseenter before from other b0/0 d0 at 50,50
+outer pointermove before from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer mousemove before from - b0/0 d0 at 50,50
+> move 560 105
+outer pointerout before from other b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerleave before from other b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerover other from before b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer pointerenter other from before b-1/0 d0 at 560,105 p1 mouse primary 1x1 0
+outer mouseout before from other b0/0 d0 at 560,105
+outer mouseleave before from other b0/0 d0 at 560,105
+outer mouseover other from before b0/0 d0 at 560,105
+outer mouseenter other from before b0/0 d0 at 560,105
+other pointerover there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter document from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter html from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter body from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other pointerenter there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other mouseover there from - b0/0 d0 at 10,5
+other mouseenter document from - b0/0 d0 at 10,5
+other mouseenter html from - b0/0 d0 at 10,5
+other mouseenter body from - b0/0 d0 at 10,5
+other mouseenter there from - b0/0 d0 at 10,5
+other pointermove there from - b-1/0 d0 at 10,5 p1 mouse primary 1x1 0
+other mousemove there from - b0/0 d0 at 10,5
+> down
+other pointerdown there from - b0/1 d0 at 10,5 p1 mouse primary 1x1 0.5
+other mousedown there from - b0/1 d1 at 10,5
+outer blur window
+other focus window
+> move 230 130
+other pointerout there from html b-1/1 d0 at -320,30 p1 mouse primary 1x1 0.5
+other pointerleave there from html b-1/1 d0 at -320,30 p1 mouse primary 1x1 0.5
+other pointerleave body from html b-1/1 d0 at -320,30 p1 mouse primary 1x1 0.5
+other pointerover html from there b-1/1 d0 at -320,30 p1 mouse primary 1x1 0.5
+other mouseout there from html b0/1 d0 at -320,30
+other mouseleave there from html b0/1 d0 at -320,30
+other mouseleave body from html b0/1 d0 at -320,30
+other mouseover html from there b0/1 d0 at -320,30
+other pointermove html from - b-1/1 d0 at -320,30 p1 mouse primary 1x1 0.5
+other mousemove html from - b0/1 d0 at -320,30
+> up
+other pointerup html from - b0/0 d0 at -320,30 p1 mouse primary 1x1 0
+other mouseup html from - b0/0 d1 at -320,30
+other click html from - b0/0 d1 at -320,30 p1 mouse other 1x1 0
+> move 231 130
+other pointerout html from - b-1/0 d0 at -319,30 p1 mouse primary 1x1 0
+other pointerleave html from - b-1/0 d0 at -319,30 p1 mouse primary 1x1 0
+other pointerleave document from - b-1/0 d0 at -319,30 p1 mouse primary 1x1 0
+other mouseout html from - b0/0 d0 at -319,30
+other mouseleave html from - b0/0 d0 at -319,30
+other mouseleave document from - b0/0 d0 at -319,30
+outer pointerout other from frame b-1/0 d0 at 231,130 p1 mouse primary 1x1 0
+outer pointerleave other from frame b-1/0 d0 at 231,130 p1 mouse primary 1x1 0
+outer pointerover frame from other b-1/0 d0 at 231,130 p1 mouse primary 1x1 0
+outer pointerenter frame from other b-1/0 d0 at 231,130 p1 mouse primary 1x1 0
+outer mouseout other from frame b0/0 d0 at 231,130
+outer mouseleave other from frame b0/0 d0 at 231,130
+outer mouseover frame from other b0/0 d0 at 231,130
+outer mouseenter frame from other b0/0 d0 at 231,130
+inner pointerover inside from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner pointerenter document from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner pointerenter html from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner pointerenter body from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner pointerenter inside from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner mouseover inside from - b0/0 d0 at 16,15
+inner mouseenter document from - b0/0 d0 at 16,15
+inner mouseenter html from - b0/0 d0 at 16,15
+inner mouseenter body from - b0/0 d0 at 16,15
+inner mouseenter inside from - b0/0 d0 at 16,15
+inner pointermove inside from - b-1/0 d0 at 16,15 p1 mouse primary 1x1 0
+inner mousemove inside from - b0/0 d0 at 16,15
+> down
+inner pointerdown inside from - b0/1 d0 at 16,15 p1 mouse primary 1x1 0.5
+inner mousedown inside from - b0/1 d1 at 16,15
+other blur window
+inner focus window
+> move -20 -20
+inner pointerout inside from html b-1/1 d0 at -235,-135 p1 mouse primary 1x1 0.5
+inner pointerleave inside from html b-1/1 d0 at -235,-135 p1 mouse primary 1x1 0.5
+inner pointerleave body from html b-1/1 d0 at -235,-135 p1 mouse primary 1x1 0.5
+inner pointerover html from inside b-1/1 d0 at -235,-135 p1 mouse primary 1x1 0.5
+inner mouseout inside from html b0/1 d0 at -235,-135
+inner mouseleave inside from html b0/1 d0 at -235,-135
+inner mouseleave body from html b0/1 d0 at -235,-135
+inner mouseover html from inside b0/1 d0 at -235,-135
+inner pointermove html from - b-1/1 d0 at -235,-135 p1 mouse primary 1x1 0.5
+inner mousemove html from - b0/1 d0 at -235,-135
+> up
+inner pointerup html from - b0/0 d0 at -235,-135 p1 mouse primary 1x1 0
+inner mouseup html from - b0/0 d1 at -235,-135
+inner click html from - b0/0 d1 at -235,-135 p1 mouse other 1x1 0
+> move 50 50
+inner pointerout html from - b-1/0 d0 at -165,-65 p1 mouse primary 1x1 0
+inner pointerleave html from - b-1/0 d0 at -165,-65 p1 mouse primary 1x1 0
+inner pointerleave document from - b-1/0 d0 at -165,-65 p1 mouse primary 1x1 0
+inner mouseout html from - b0/0 d0 at -165,-65
+inner mouseleave html from - b0/0 d0 at -165,-65
+inner mouseleave document from - b0/0 d0 at -165,-65
+outer pointerout frame from before b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerleave frame from before b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerover before from frame b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer pointerenter before from frame b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer mouseout frame from before b0/0 d0 at 50,50
+outer mouseleave frame from before b0/0 d0 at 50,50
+outer mouseover before from frame b0/0 d0 at 50,50
+outer mouseenter before from frame b0/0 d0 at 50,50
+outer pointermove before from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+outer mousemove before from - b0/0 d0 at 50,50
+> move 50 51
+outer pointermove before from - b-1/0 d0 at 50,51 p1 mouse primary 1x1 0
+outer mousemove before from - b0/0 d0 at 50,51

@@ -62,6 +62,7 @@ mod window_members;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
+mod pointer_input;
 mod policy;
 mod request_client;
 mod scripts;
@@ -103,6 +104,10 @@ pub use harness::{HarnessCompletion, TestResult};
 pub use modules::ModuleRun;
 pub use parse::{LoadedScript, NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
+pub use pointer_input::{
+    ContextMenu, PointerAction, PointerButton, PointerClick, PointerContact, PointerInput, PointerKind,
+    PointerOutcome, PointerSettings, PointerSpot,
+};
 pub use policy::early_referrer_policy;
 pub use request_client::frame_page;
 pub use webgl::{WebGlFactory, WebGlHandler};
@@ -546,6 +551,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__dispatchTransition",
     "__dispatchTouch",
     "__dispatchWheel",
+    "__fireInput",
     "__dispatchAnimation",
     "__dispatchScriptLoadError",
     "__dispatchFrameLoad",
@@ -692,6 +698,9 @@ pub(crate) struct AgentState {
     pub(crate) task_hooks: std::collections::BTreeMap<(RealmId, &'static str), Rc<dyn std::any::Any>>,
     pub(crate) dom_adoption: dom::adoption::AgentDomState,
     pub(crate) events: Rc<RefCell<genet_events::Registry>>,
+    pub(crate) pointers: pointer_input::Pointers,
+    /// The control in which an input method is composing text.
+    pub(crate) composing: Option<NodeId>,
     pub(crate) foreign_invoker: Option<Rc<RefCell<Box<dyn genet_events::Invoker>>>>,
     pub(crate) event_trace: Option<genet_events::DispatchTrace>,
     pub(crate) script_bindings: std::collections::HashMap<u64, genet_events::bindings::Bindings>,
@@ -2495,6 +2504,9 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.eval(SHELL_GLOBALS_BOOTSTRAP)?;
 
     dom::install_dom_surface(engine)?;
+    if scope == GlobalScopeKind::Window {
+        pointer_input::install(engine)?;
+    }
     streams::install_streams_surface(engine)?;
     fetch::install_fetch_surface(engine)?;
     file_reader::install(engine)?;

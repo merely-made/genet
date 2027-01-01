@@ -1,0 +1,231 @@
+> move 50 50
+pointermove capture from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+mousemove capture from - b0/0 d0 at 50,50
+> down
+pointerdown capture from - b0/1 d0 at 50,50 p1 mouse primary 1x1 0.5
+has it: true
+mousedown capture from - b0/1 d1 at 50,50
+> move 250 50
+gotpointercapture capture from - b-1/1 d0 at 250,50 p1 mouse primary 1x1 0.5
+pointermove capture from - b-1/1 d0 at 250,50 p1 mouse primary 1x1 0.5
+mousemove capture from - b0/1 d0 at 250,50
+> move 260 50
+pointermove capture from - b-1/1 d0 at 260,50 p1 mouse primary 1x1 0.5
+mousemove capture from - b0/1 d0 at 260,50
+> up
+pointerup capture from - b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+mouseup capture from - b0/0 d1 at 260,50
+lostpointercapture capture from - b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+click capture from - b0/0 d1 at 260,50 p1 mouse other 1x1 0
+pointerout capture from other b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+pointerleave capture from other b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+pointerover other from capture b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+pointerenter other from capture b0/0 d0 at 260,50 p1 mouse primary 1x1 0
+mouseout capture from other b0/0 d0 at 260,50
+mouseleave capture from other b0/0 d0 at 260,50
+mouseover other from capture b0/0 d0 at 260,50
+mouseenter other from capture b0/0 d0 at 260,50
+> move 261 50
+pointermove other from - b-1/0 d0 at 261,50 p1 mouse primary 1x1 0
+mousemove other from - b0/0 d0 at 261,50
+> move 20 220
+pointerout other from gone_child b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+pointerleave other from gone_child b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+pointerover gone_child from other b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+pointerenter gone from other b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+pointerenter gone_child from other b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+mouseout other from gone_child b0/0 d0 at 20,220
+mouseleave other from gone_child b0/0 d0 at 20,220
+mouseover gone_child from other b0/0 d0 at 20,220
+mouseenter gone from other b0/0 d0 at 20,220
+mouseenter gone_child from other b0/0 d0 at 20,220
+pointermove gone_child from - b-1/0 d0 at 20,220 p1 mouse primary 1x1 0
+mousemove gone_child from - b0/0 d0 at 20,220
+> down
+pointerdown gone_child from - b0/1 d0 at 20,220 p1 mouse primary 1x1 0.5
+mousedown gone_child from - b0/1 d1 at 20,220
+pointerover body from body b-1/1 d0 at 20,220 p1 mouse primary 1x1 0.5
+mouseover body from body b0/1 d0 at 20,220
+> up
+pointerup body from - b0/0 d0 at 20,220 p1 mouse primary 1x1 0
+mouseup body from - b0/0 d1 at 20,220
+> move 21 221
+pointermove body from - b-1/0 d0 at 21,221 p1 mouse primary 1x1 0
+mousemove body from - b0/0 d0 at 21,221
+> move 250 250
+pointerout body from halt b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+pointerover halt from body b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+pointerenter halt from body b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+mouseout body from halt b0/0 d0 at 250,250
+mouseover halt from body b0/0 d0 at 250,250
+mouseenter halt from body b0/0 d0 at 250,250
+pointermove halt from - b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+mousemove halt from - b0/0 d0 at 250,250
+> down
+pointerdown halt from - b0/1 d0 at 250,250 p1 mouse primary 1x1 0.5
+mousedown halt from - b0/1 d1 at 250,250
+> up
+pointerup halt from - b0/0 d0 at 250,250 p1 mouse primary 1x1 0
+mouseup halt from - b0/0 d1 at 250,250
+click halt from - b0/0 d1 at 250,250 p1 mouse other 1x1 0
+> move 450 250
+pointerout halt from stop b-1/0 d0 at 450,250 p1 mouse primary 1x1 0
+pointerleave halt from stop b-1/0 d0 at 450,250 p1 mouse primary 1x1 0
+pointerover stop from halt b-1/0 d0 at 450,250 p1 mouse primary 1x1 0
+pointerenter stop from halt b-1/0 d0 at 450,250 p1 mouse primary 1x1 0
+mouseout halt from stop b0/0 d0 at 450,250
+mouseleave halt from stop b0/0 d0 at 450,250
+mouseover stop from halt b0/0 d0 at 450,250
+mouseenter stop from halt b0/0 d0 at 450,250
+pointermove stop from - b-1/0 d0 at 450,250 p1 mouse primary 1x1 0
+mousemove stop from - b0/0 d0 at 450,250
+> down
+pointerdown stop from - b0/1 d0 at 450,250 p1 mouse primary 1x1 0.5
+> move 451 250
+pointermove stop from - b-1/1 d0 at 451,250 p1 mouse primary 1x1 0.5
+> up
+pointerup stop from - b0/0 d0 at 451,250 p1 mouse primary 1x1 0
+click stop from - b0/0 d1 at 451,250 p1 mouse other 1x1 0
+> move 452 250
+pointermove stop from - b-1/0 d0 at 452,250 p1 mouse primary 1x1 0
+mousemove stop from - b0/0 d0 at 452,250
+> move 210 325
+pointerout stop from input b-1/0 d0 at 210,325 p1 mouse primary 1x1 0
+pointerleave stop from input b-1/0 d0 at 210,325 p1 mouse primary 1x1 0
+pointerover input from stop b-1/0 d0 at 210,325 p1 mouse primary 1x1 0
+pointerenter input from stop b-1/0 d0 at 210,325 p1 mouse primary 1x1 0
+mouseout stop from input b0/0 d0 at 210,325
+mouseleave stop from input b0/0 d0 at 210,325
+mouseover input from stop b0/0 d0 at 210,325
+mouseenter input from stop b0/0 d0 at 210,325
+pointermove input from - b-1/0 d0 at 210,325 p1 mouse primary 1x1 0
+mousemove input from - b0/0 d0 at 210,325
+> down
+pointerdown input from - b0/1 d0 at 210,325 p1 mouse primary 1x1 0.5
+mousedown input from - b0/1 d1 at 210,325
+focus input from -
+focusin input from -
+> up
+pointerup input from - b0/0 d0 at 210,325 p1 mouse primary 1x1 0
+mouseup input from - b0/0 d1 at 210,325
+click input from - b0/0 d1 at 210,325 p1 mouse other 1x1 0
+> move 250 250
+pointerout input from halt b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+pointerleave input from halt b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+pointerover halt from input b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+pointerenter halt from input b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+mouseout input from halt b0/0 d0 at 250,250
+mouseleave input from halt b0/0 d0 at 250,250
+mouseover halt from input b0/0 d0 at 250,250
+mouseenter halt from input b0/0 d0 at 250,250
+pointermove halt from - b-1/0 d0 at 250,250 p1 mouse primary 1x1 0
+mousemove halt from - b0/0 d0 at 250,250
+> down
+pointerdown halt from - b0/1 d0 at 250,250 p1 mouse primary 1x1 0.5
+mousedown halt from - b0/1 d1 at 250,250
+> up
+pointerup halt from - b0/0 d0 at 250,250 p1 mouse primary 1x1 0
+mouseup halt from - b0/0 d1 at 250,250
+click halt from - b0/0 d1 at 250,250 p1 mouse other 1x1 0
+> eval say(document.activeElement.id)
+input
+> move 420 20
+pointerout halt from inner b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+pointerleave halt from inner b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+pointerover inner from halt b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+pointerenter focusable from halt b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+pointerenter inner from halt b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+mouseout halt from inner b0/0 d0 at 420,20
+mouseleave halt from inner b0/0 d0 at 420,20
+mouseover inner from halt b0/0 d0 at 420,20
+mouseenter focusable from halt b0/0 d0 at 420,20
+mouseenter inner from halt b0/0 d0 at 420,20
+pointermove inner from - b-1/0 d0 at 420,20 p1 mouse primary 1x1 0
+mousemove inner from - b0/0 d0 at 420,20
+> down
+pointerdown inner from - b0/1 d0 at 420,20 p1 mouse primary 1x1 0.5
+mousedown inner from - b0/1 d1 at 420,20
+blur input from focusable
+focusout input from focusable
+focus focusable from input
+focusin focusable from input
+> up
+pointerup inner from - b0/0 d0 at 420,20 p1 mouse primary 1x1 0
+mouseup inner from - b0/0 d1 at 420,20
+click inner from - b0/0 d1 at 420,20 p1 mouse other 1x1 0
+> eval say(document.activeElement.id)
+focusable
+> move 620 20
+pointerout inner from flags b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+pointerleave inner from flags b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+pointerleave focusable from flags b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+pointerover flags from inner b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+  true,true,true,true,0
+pointerenter flags from inner b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+  false,false,false,true,0
+mouseout inner from flags b0/0 d0 at 620,20
+mouseleave inner from flags b0/0 d0 at 620,20
+mouseleave focusable from flags b0/0 d0 at 620,20
+mouseover flags from inner b0/0 d0 at 620,20
+  true,true,true,true,0
+mouseenter flags from inner b0/0 d0 at 620,20
+  false,false,false,true,0
+pointermove flags from - b-1/0 d0 at 620,20 p1 mouse primary 1x1 0
+  true,true,true,true,0
+mousemove flags from - b0/0 d0 at 620,20
+  true,true,true,true,0
+> down
+pointerdown flags from - b0/1 d0 at 620,20 p1 mouse primary 1x1 0.5
+  true,true,true,true,1
+mousedown flags from - b0/1 d1 at 620,20
+  true,true,true,true,1
+blur focusable from -
+focusout focusable from -
+> up
+pointerup flags from - b0/0 d0 at 620,20 p1 mouse primary 1x1 0
+  true,true,true,true,1
+mouseup flags from - b0/0 d1 at 620,20
+  true,true,true,true,1
+click flags from - b0/0 d1 at 620,20 p1 mouse other 1x1 0
+  true,true,true,true,1
+> down left 2
+pointerdown flags from - b0/1 d0 at 620,20 p1 mouse primary 1x1 0.5
+  true,true,true,true,1
+mousedown flags from - b0/1 d2 at 620,20
+  true,true,true,true,1
+> up left 2
+pointerup flags from - b0/0 d0 at 620,20 p1 mouse primary 1x1 0
+  true,true,true,true,1
+mouseup flags from - b0/0 d2 at 620,20
+  true,true,true,true,1
+click flags from - b0/0 d2 at 620,20 p1 mouse other 1x1 0
+  true,true,true,true,1
+dblclick flags from - b0/0 d2 at 620,20
+  true,true,true,true,1
+> down right
+pointerdown flags from - b2/2 d0 at 620,20 p1 mouse primary 1x1 0.5
+  true,true,true,true,3
+mousedown flags from - b2/2 d1 at 620,20
+  true,true,true,true,3
+contextmenu flags from - b2/2 d0 at 620,20 p1 mouse other 1x1 0
+  true,true,true,true,3
+> up right
+pointerup flags from - b2/0 d0 at 620,20 p1 mouse primary 1x1 0
+  true,true,true,true,3
+mouseup flags from - b2/0 d1 at 620,20
+  true,true,true,true,3
+auxclick flags from - b2/0 d1 at 620,20 p1 mouse other 1x1 0
+  true,true,true,true,3
+> move 750 300
+pointerout flags from body b-1/0 d0 at 750,300 p1 mouse primary 1x1 0
+  true,true,true,true,0
+pointerleave flags from body b-1/0 d0 at 750,300 p1 mouse primary 1x1 0
+  false,false,false,true,0
+pointerover body from flags b-1/0 d0 at 750,300 p1 mouse primary 1x1 0
+mouseout flags from body b0/0 d0 at 750,300
+  true,true,true,true,0
+mouseleave flags from body b0/0 d0 at 750,300
+  false,false,false,true,0
+mouseover body from flags b0/0 d0 at 750,300
+pointermove body from - b-1/0 d0 at 750,300 p1 mouse primary 1x1 0
+mousemove body from - b0/0 d0 at 750,300

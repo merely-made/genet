@@ -643,8 +643,12 @@ Named, in the order they would be taken up.
 10. **Navigating a child.** `BrowsingContext::navigate` and the session history
     exist and are tested, but nothing in the Livery route calls them after the
     initial load — a child cannot follow a link yet.
-11. **Focus, and input routing into a child.** Hit testing descends;
-    keyboard focus and input dispatch do not.
+11. **Focus, and input routing into a child.** Since 2026-12-27
+    the host routes mouse and pointer input through frame content boxes. Capture
+    and the original press keep the receiving document through a drag. Boundary
+    and press paths belong to their document; adoption cuts them rather than
+    transferring hover or a click. Keyboard routing, window focus and wheel
+    chaining still need the focused or hit document's path to the top.
 
 ---
 

@@ -1,0 +1,441 @@
+pointerover first from - b-1/0 d0 at 0,0 p1 mouse primary 1x1 0
+pointerenter document from - b-1/0 d0 at 0,0 p1 mouse primary 1x1 0
+pointerenter html from - b-1/0 d0 at 0,0 p1 mouse primary 1x1 0
+pointerenter body from - b-1/0 d0 at 0,0 p1 mouse primary 1x1 0
+pointerenter first from - b-1/0 d0 at 0,0 p1 mouse primary 1x1 0
+mouseover first from - b0/0 d0 at 0,0
+mouseenter document from - b0/0 d0 at 0,0
+mouseenter html from - b0/0 d0 at 0,0
+mouseenter body from - b0/0 d0 at 0,0
+mouseenter first from - b0/0 d0 at 0,0
+> eval states()
+active body true
+inner active body false
+empty active body false
+> press a
+keydown body "a" KeyA
+keypress body "a" KeyA
+keyup body "a" KeyA
+> move 50 10
+pointermove first from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+mousemove first from - b0/0 d0 at 50,10
+> down
+pointerdown first from - b0/1 d0 at 50,10 p1 mouse primary 1x1 0.5
+mousedown first from - b0/1 d1 at 50,10
+focus first from -
+focusin first from -
+> up
+pointerup first from - b0/0 d0 at 50,10 p1 mouse primary 1x1 0
+mouseup first from - b0/0 d1 at 50,10
+click first from - b0/0 d1 at 50,10 p1 mouse other 1x1 0
+> eval states()
+active first true
+inner active body false
+empty active body false
+> press a
+keydown first "a" KeyA
+keypress first "a" KeyA
+beforeinput first insertText "a"
+input first
+keyup first "a" KeyA
+> press b
+keydown first "b" KeyB
+keypress first "b" KeyB
+beforeinput first insertText "b"
+input first
+keyup first "b" KeyB
+> press Tab
+keydown first "Tab" Tab
+change first
+blur first from button
+focusout first from button
+focus button from first
+focusin button from first
+keyup button "Tab" Tab
+> eval states()
+active button true
+inner active body false
+empty active body false
+> press Tab
+keydown button "Tab" Tab
+blur button from -
+focusout button from -
+blur window
+inner focus window
+inner focus one from -
+inner focusin one from -
+inner keyup one "Tab" Tab
+> eval states()
+active frame true
+inner active one true
+empty active body false
+> press c
+inner keydown one "c" KeyC
+inner keypress one "c" KeyC
+inner beforeinput one insertText "c"
+inner input one
+inner keyup one "c" KeyC
+> press Tab
+inner keydown one "Tab" Tab
+inner change one
+inner blur one from two
+inner focusout one from two
+inner focus two from one
+inner focusin two from one
+inner keyup two "Tab" Tab
+> eval states()
+active frame true
+inner active two true
+empty active body false
+> press Tab
+inner keydown two "Tab" Tab
+inner blur two from -
+inner focusout two from -
+inner blur window
+focus window
+focus link from -
+focusin link from -
+keyup link "Tab" Tab
+> eval states()
+active link true
+inner active body false
+empty active body false
+> press Tab
+keydown link "Tab" Tab
+blur link from -
+focusout link from -
+blur window
+empty focus window
+empty keyup body "Tab" Tab
+> eval states()
+active empty true
+inner active body false
+empty active body true
+> press Tab
+empty keydown body "Tab" Tab
+empty blur window
+focus window
+focus last from -
+focusin last from -
+keyup last "Tab" Tab
+> eval states()
+active last true
+inner active body false
+empty active body false
+> press Tab
+keydown last "Tab" Tab
+blur last from -
+focusout last from -
+blur window
+keyup body "Tab" Tab
+> eval states()
+active body false
+inner active body false
+empty active body false
+> press Shift+Tab
+keydown body "Shift" ShiftLeft
+keydown body "Tab" Tab
+focus window
+focus last from -
+focusin last from -
+keyup last "Tab" Tab
+keyup last "Shift" ShiftLeft
+> eval states()
+active last true
+inner active body false
+empty active body false
+> press Shift+Tab
+keydown last "Shift" ShiftLeft
+keydown last "Tab" Tab
+blur last from -
+focusout last from -
+blur window
+empty focus window
+empty keyup body "Tab" Tab
+empty keyup body "Shift" ShiftLeft
+> eval states()
+active empty true
+inner active body false
+empty active body true
+> press Shift+Tab
+empty keydown body "Shift" ShiftLeft
+empty keydown body "Tab" Tab
+empty blur window
+focus window
+focus link from -
+focusin link from -
+keyup link "Tab" Tab
+keyup link "Shift" ShiftLeft
+> eval states()
+active link true
+inner active body false
+empty active body false
+> press Shift+Tab
+keydown link "Shift" ShiftLeft
+keydown link "Tab" Tab
+blur link from -
+focusout link from -
+blur window
+inner focus window
+inner focus two from -
+inner focusin two from -
+inner keyup two "Tab" Tab
+inner keyup two "Shift" ShiftLeft
+> eval states()
+active frame true
+inner active two true
+empty active body false
+> press Shift+Tab
+inner keydown two "Shift" ShiftLeft
+inner keydown two "Tab" Tab
+inner blur two from one
+inner focusout two from one
+inner focus one from two
+inner focusin one from two
+inner keyup one "Tab" Tab
+inner keyup one "Shift" ShiftLeft
+> eval states()
+active frame true
+inner active one true
+empty active body false
+> move 50 95
+pointerout first from frame b-1/0 d0 at 50,95 p1 mouse primary 1x1 0
+pointerleave first from frame b-1/0 d0 at 50,95 p1 mouse primary 1x1 0
+pointerover frame from first b-1/0 d0 at 50,95 p1 mouse primary 1x1 0
+pointerenter frame from first b-1/0 d0 at 50,95 p1 mouse primary 1x1 0
+mouseout first from frame b0/0 d0 at 50,95
+mouseleave first from frame b0/0 d0 at 50,95
+mouseover frame from first b0/0 d0 at 50,95
+mouseenter frame from first b0/0 d0 at 50,95
+inner pointerover plain from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner pointerenter document from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner pointerenter html from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner pointerenter body from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner pointerenter plain from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner mouseover plain from - b0/0 d0 at 50,35
+inner mouseenter document from - b0/0 d0 at 50,35
+inner mouseenter html from - b0/0 d0 at 50,35
+inner mouseenter body from - b0/0 d0 at 50,35
+inner mouseenter plain from - b0/0 d0 at 50,35
+inner pointermove plain from - b-1/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner mousemove plain from - b0/0 d0 at 50,35
+> down
+inner pointerdown plain from - b0/1 d0 at 50,35 p1 mouse primary 1x1 0.5
+inner mousedown plain from - b0/1 d1 at 50,35
+inner blur one from -
+inner focusout one from -
+inner selectstart plain
+> up
+inner pointerup plain from - b0/0 d0 at 50,35 p1 mouse primary 1x1 0
+inner mouseup plain from - b0/0 d1 at 50,35
+inner click plain from - b0/0 d1 at 50,35 p1 mouse other 1x1 0
+> eval states()
+active frame true
+inner active body true
+empty active body false
+> press x
+inner keydown body "x" KeyX
+inner keypress body "x" KeyX
+inner keyup body "x" KeyX
+> press Tab
+inner keydown body "Tab" Tab
+inner focus two from -
+inner focusin two from -
+inner keyup two "Tab" Tab
+> eval states()
+active frame true
+inner active two true
+empty active body false
+> move 600 500
+inner pointerout plain from - b-1/0 d0 at 600,440 p1 mouse primary 1x1 0
+inner pointerleave plain from - b-1/0 d0 at 600,440 p1 mouse primary 1x1 0
+inner pointerleave body from - b-1/0 d0 at 600,440 p1 mouse primary 1x1 0
+inner pointerleave html from - b-1/0 d0 at 600,440 p1 mouse primary 1x1 0
+inner pointerleave document from - b-1/0 d0 at 600,440 p1 mouse primary 1x1 0
+inner mouseout plain from - b0/0 d0 at 600,440
+inner mouseleave plain from - b0/0 d0 at 600,440
+inner mouseleave body from - b0/0 d0 at 600,440
+inner mouseleave html from - b0/0 d0 at 600,440
+inner mouseleave document from - b0/0 d0 at 600,440
+pointerout frame from html b-1/0 d0 at 600,500 p1 mouse primary 1x1 0
+pointerleave frame from html b-1/0 d0 at 600,500 p1 mouse primary 1x1 0
+pointerleave body from html b-1/0 d0 at 600,500 p1 mouse primary 1x1 0
+pointerover html from frame b-1/0 d0 at 600,500 p1 mouse primary 1x1 0
+mouseout frame from html b0/0 d0 at 600,500
+mouseleave frame from html b0/0 d0 at 600,500
+mouseleave body from html b0/0 d0 at 600,500
+mouseover html from frame b0/0 d0 at 600,500
+pointermove html from - b-1/0 d0 at 600,500 p1 mouse primary 1x1 0
+mousemove html from - b0/0 d0 at 600,500
+> down
+pointerdown html from - b0/1 d0 at 600,500 p1 mouse primary 1x1 0.5
+mousedown html from - b0/1 d1 at 600,500
+inner blur two from -
+inner focusout two from -
+inner blur window
+focus window
+selectstart html
+> up
+pointerup html from - b0/0 d0 at 600,500 p1 mouse primary 1x1 0
+mouseup html from - b0/0 d1 at 600,500
+click html from - b0/0 d1 at 600,500 p1 mouse other 1x1 0
+> eval states()
+active body true
+inner active body false
+empty active body false
+> press y
+keydown body "y" KeyY
+keypress body "y" KeyY
+keyup body "y" KeyY
+> move 50 10
+pointerout html from first b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+pointerover first from html b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+pointerenter body from html b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+pointerenter first from html b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+mouseout html from first b0/0 d0 at 50,10
+mouseover first from html b0/0 d0 at 50,10
+mouseenter body from html b0/0 d0 at 50,10
+mouseenter first from html b0/0 d0 at 50,10
+pointermove first from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+mousemove first from - b0/0 d0 at 50,10
+> down
+pointerdown first from - b0/1 d0 at 50,10 p1 mouse primary 1x1 0.5
+mousedown first from - b0/1 d1 at 50,10
+focus first from -
+focusin first from -
+> up
+pointerup first from - b0/0 d0 at 50,10 p1 mouse primary 1x1 0
+mouseup first from - b0/0 d1 at 50,10
+click first from - b0/0 d1 at 50,10 p1 mouse other 1x1 0
+> press z
+keydown first "z" KeyZ
+keypress first "z" KeyZ
+beforeinput first insertText "z"
+input first
+keyup first "z" KeyZ
+> move 50 70
+pointerout first from frame b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+pointerleave first from frame b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+pointerover frame from first b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+pointerenter frame from first b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+mouseout first from frame b0/0 d0 at 50,70
+mouseleave first from frame b0/0 d0 at 50,70
+mouseover frame from first b0/0 d0 at 50,70
+mouseenter frame from first b0/0 d0 at 50,70
+inner pointerover one from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner pointerenter document from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner pointerenter html from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner pointerenter body from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner pointerenter one from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner mouseover one from - b0/0 d0 at 50,10
+inner mouseenter document from - b0/0 d0 at 50,10
+inner mouseenter html from - b0/0 d0 at 50,10
+inner mouseenter body from - b0/0 d0 at 50,10
+inner mouseenter one from - b0/0 d0 at 50,10
+inner pointermove one from - b-1/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner mousemove one from - b0/0 d0 at 50,10
+> down
+inner pointerdown one from - b0/1 d0 at 50,10 p1 mouse primary 1x1 0.5
+inner mousedown one from - b0/1 d1 at 50,10
+change first
+blur first from -
+focusout first from -
+blur window
+inner focus window
+inner focus one from -
+inner focusin one from -
+> up
+inner pointerup one from - b0/0 d0 at 50,10 p1 mouse primary 1x1 0
+inner mouseup one from - b0/0 d1 at 50,10
+inner click one from - b0/0 d1 at 50,10 p1 mouse other 1x1 0
+> eval states()
+active frame true
+inner active one true
+empty active body false
+> press w
+inner keydown one "w" KeyW
+inner keypress one "w" KeyW
+inner beforeinput one insertText "w"
+inner input one
+inner keyup one "w" KeyW
+> eval frames[0].document.activeElement.blur()
+inner change one
+inner blur one from -
+inner focusout one from -
+> eval states()
+active frame true
+inner active body true
+empty active body false
+> press v
+inner keydown body "v" KeyV
+inner keypress body "v" KeyV
+inner keyup body "v" KeyV
+> eval document.getElementById("last").focus()
+inner blur window
+focus window
+focus last from -
+focusin last from -
+> eval states()
+active last true
+inner active body false
+empty active body false
+> eval frames[0].document.getElementById("two").focus()
+blur last from -
+focusout last from -
+blur window
+inner focus window
+inner focus two from -
+inner focusin two from -
+> eval states()
+active frame true
+inner active two true
+empty active body false
+> eval document.getElementById("frame").remove()
+pointerleave body from html b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+pointerover html from body b-1/0 d0 at 50,70 p1 mouse primary 1x1 0
+mouseleave body from html b0/0 d0 at 50,70
+mouseover html from body b0/0 d0 at 50,70
+> eval states()
+active body false
+empty active body false
+> press u
+keydown body "u" KeyU
+keypress body "u" KeyU
+keyup body "u" KeyU
+> eval document.getElementById("empty").focus()
+focus window
+blur window
+empty focus window
+focus empty from -
+focusin empty from -
+> eval states()
+active empty true
+empty active body true
+> press t
+empty keydown body "t" KeyT
+empty keypress body "t" KeyT
+empty keyup body "t" KeyT
+> eval window.focus()
+focus empty from -
+focusin empty from -
+empty blur window
+focus window
+> eval states()
+active empty true
+empty active body false
+> press s
+keydown empty "s" KeyS
+keypress empty "s" KeyS
+keyup empty "s" KeyS
+> eval frames[0].focus()
+blur empty from -
+focusout empty from -
+blur window
+empty focus window
+> eval states()
+active empty true
+empty active body true
+> press r
+empty keydown body "r" KeyR
+empty keypress body "r" KeyR
+empty keyup body "r" KeyR

@@ -36,10 +36,11 @@ pub struct IntersectionReport {
 }
 
 /// A point of the viewport seen from an element: `offsetX`, `offsetY`, `layerX` and `layerY` of a
-/// mouse event.
+/// mouse event, and its place in the document that a frame element shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PointPlaces {
     pub in_padding_box: [f32; 2],
+    pub in_content_box: [f32; 2],
     pub in_layer: [f32; 2],
 }
 
@@ -65,6 +66,11 @@ pub trait GeometryHandler {
 
     fn elements_from_point(&self, _x: f32, _y: f32) -> Vec<u64> {
         Vec::new()
+    }
+
+    /// The innermost element at a point of the viewport, inside shadow trees too.
+    fn element_at(&self, x: f32, y: f32) -> Option<u64> {
+        self.elements_from_point(x, y).first().copied()
     }
 
     fn content_box_size(&self, _node: u64) -> Option<(f32, f32)> {
@@ -242,7 +248,8 @@ impl<E: ScriptEngine> NativeFn<E> for PlacesOfPoint {
             return cx.make_string("");
         };
         let ([x, y], [layer_x, layer_y]) = (places.in_padding_box, places.in_layer);
-        cx.make_string(&format!("[{x},{y},{layer_x},{layer_y}]"))
+        let [image_x, image_y] = places.in_content_box;
+        cx.make_string(&format!("[{x},{y},{layer_x},{layer_y},{image_x},{image_y}]"))
     }
 }
 

@@ -4,9 +4,12 @@ use std::time::Duration;
 
 use document_session_api::DocumentCapabilities;
 use document_session_api::session_engine::{
-    DocumentClip, DocumentSession, SessionClick, SessionEngine, SessionError, SessionLink,
-    SessionPendingWork, SessionScrollKey, SessionSpawnRequest, SessionTextTarget,
+    DocumentClip, DocumentSession, SessionButtonState, SessionClick, SessionEffect, SessionEngine,
+    SessionError, SessionInput, SessionInputResult, SessionLink, SessionModifiers,
+    SessionPendingWork, SessionPointerButton, SessionScrollKey, SessionSpawnRequest,
+    SessionTextTarget, dispatch_session_input,
 };
+use genet_scripted::{FormKeyModifiers, PointerAction, PointerButton, PointerInput};
 use netrender::Scene;
 
 use super::*;
@@ -156,8 +159,7 @@ pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
     address: String,
     authored_events: Option<authored_events::BindingsHandle>,
     source_mount: Option<super::source_mount::SourceMount>,
-    pressed_target: Option<genet_scripted_dom::NodeId>,
-    pointer_active: bool,
+    holds_pointer: bool,
     pending_key_text: Option<bool>,
     collection_stats: (usize, usize),
     external_textures: Vec<document_session_api::SessionExternalTextureDraw>,
@@ -166,7 +168,49 @@ pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
 }
 
 #[cfg(feature = "scripted")]
+fn session_click(click: genet_scripted::ScriptedClick) -> SessionClick {
+    match click {
+        genet_scripted::ScriptedClick::Miss => SessionClick::Miss,
+        genet_scripted::ScriptedClick::Handled => SessionClick::Handled,
+        genet_scripted::ScriptedClick::Navigate(target) => SessionClick::Navigate(target),
+    }
+}
+
+#[cfg(feature = "scripted")]
 impl<E: script_engine_api::ScriptEngine + 'static> ScriptedDocumentSession<E> {
+    fn use_pointer(
+        &mut self,
+        action: PointerAction,
+        x: f32,
+        y: f32,
+        modifiers: SessionModifiers,
+    ) -> genet_scripted::ScriptedPointer {
+        if matches!(action, PointerAction::Press(_)) {
+            self.pending_key_text = None;
+        }
+        let modifiers = FormKeyModifiers {
+            alt: modifiers.alt,
+            ctrl: modifiers.control,
+            meta: modifiers.meta,
+            shift: modifiers.shift,
+        };
+        let place = (f64::from(x), f64::from(y));
+        let pointer = self.doc.pointer_input(PointerInput::mouse(action, place, modifiers));
+        if action != PointerAction::Move {
+            self.holds_pointer = pointer.is_held;
+        }
+        pointer
+    }
+
+    /// Takes a held mouse away from the page. Says whether one was held.
+    fn release_pointer(&mut self) -> bool {
+        let was_held = std::mem::take(&mut self.holds_pointer);
+        if was_held {
+            self.use_pointer(PointerAction::Cancel, 0.0, 0.0, SessionModifiers::default());
+        }
+        was_held
+    }
+
     pub fn new(doc: genet_scripted::LiveryScriptedDocument<E>) -> Self {
         Self::new_at(doc, "about:blank")
     }
@@ -251,48 +295,63 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     fn link_asker_at(&self, x: f32, y: f32) -> Option<genet_host_api::Asker> {
         self.doc.link_asker_at(x, y)
     }
-    fn click_at(&mut self, x: f32, y: f32) -> SessionClick {
-        match self.doc.click_at_result(x, y) {
-            genet_scripted::ScriptedClick::Miss => SessionClick::Miss,
-            genet_scripted::ScriptedClick::Handled => SessionClick::Handled,
-            genet_scripted::ScriptedClick::Navigate(target) => SessionClick::Navigate(target),
+    fn input(&mut self, input: SessionInput) -> SessionInputResult {
+        let (action, x, y, modifiers) = match input {
+            SessionInput::PointerMoved { x, y, modifiers } => (PointerAction::Move, x, y, modifiers),
+            SessionInput::PointerButton { x, y, button, state, modifiers } => {
+                let button = match button {
+                    SessionPointerButton::Primary => PointerButton::Primary,
+                    SessionPointerButton::Secondary => PointerButton::Secondary,
+                    SessionPointerButton::Auxiliary => PointerButton::Middle,
+                };
+                let action = match state {
+                    SessionButtonState::Pressed => PointerAction::Press(button),
+                    SessionButtonState::Released => PointerAction::Release(button),
+                };
+                (action, x, y, modifiers)
+            },
+            input => return dispatch_session_input(self, input),
+        };
+        let cursor = self.cursor_at(x, y);
+        let pointer = self.use_pointer(action, x, y, modifiers);
+        let effect = match action {
+            PointerAction::Release(PointerButton::Primary) => {
+                self.effect_for_click(session_click(pointer.click))
+            },
+            _ if pointer.is_cancelled => SessionEffect::Cancelled,
+            PointerAction::Move | PointerAction::Press(PointerButton::Primary)
+                if pointer.is_handled => SessionEffect::Handled,
+            _ => SessionEffect::Ignored,
+        };
+        SessionInputResult {
+            effect,
+            cursor: Some(cursor),
+            capture: (action != PointerAction::Move).then_some(pointer.is_held),
+            editable: self.editable_focus(),
         }
     }
+    fn click_at(&mut self, x: f32, y: f32) -> SessionClick {
+        session_click(self.doc.click_at_result(x, y))
+    }
     fn pointer_down(&mut self, x: f32, y: f32) -> SessionClick {
-        self.pending_key_text = None;
-        let pressed_target = self.doc.click_target_at(x, y);
-        if let Some(node) = pressed_target { let _ = self.doc.focus_host_node(node); }
-        self.pressed_target = pressed_target;
-        self.pointer_active = self.doc.begin_text_selection(x, y) || pressed_target.is_some();
-        if self.pointer_active {
-            SessionClick::Handled
-        } else {
-            SessionClick::Miss
+        let press = PointerAction::Press(PointerButton::Primary);
+        match self.use_pointer(press, x, y, SessionModifiers::default()).is_handled {
+            true => SessionClick::Handled,
+            false => SessionClick::Miss,
         }
     }
     fn pointer_move(&mut self, x: f32, y: f32) -> bool {
-        self.doc.extend_text_selection(x, y)
+        self.use_pointer(PointerAction::Move, x, y, SessionModifiers::default()).is_handled
     }
     fn pointer_up(&mut self, x: f32, y: f32) -> SessionClick {
-        if !std::mem::replace(&mut self.pointer_active, false) {
-            self.pressed_target = None;
-            return SessionClick::Miss;
-        }
-        let pressed_target = self.pressed_target.take();
-        if self.doc.finish_text_selection(x, y) {
-            SessionClick::Handled
-        } else if pressed_target.is_some() && self.doc.click_target_at(x, y) == pressed_target {
-            self.click_at(x, y)
-        } else {
-            SessionClick::Handled
-        }
+        let release = PointerAction::Release(PointerButton::Primary);
+        session_click(self.use_pointer(release, x, y, SessionModifiers::default()).click)
     }
     fn focus_input(&mut self, focused: bool) {
-        if !focused { self.doc.clear_host_focus(); self.pending_key_text = None; }
-        if !focused && self.pointer_active {
-            self.pointer_active = false;
-            self.pressed_target = None;
-            let _ = self.doc.cancel_text_selection();
+        if !focused {
+            self.doc.clear_host_focus();
+            self.pending_key_text = None;
+            self.release_pointer();
         }
     }
     fn focus_move(&mut self, direction: document_session_api::SessionFocusDirection) -> bool {
@@ -301,9 +360,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     }
     fn cancel_input(&mut self) -> bool {
         self.pending_key_text = None;
-        let had_pointer = std::mem::replace(&mut self.pointer_active, false)
-            || self.pressed_target.take().is_some();
-        self.pressed_target = None;
+        let had_pointer = self.release_pointer();
         let dismissed = self.doc.dismiss_validation_notice();
         let composition = self.doc.cancel_host_preedit();
         self.doc.cancel_text_selection() || had_pointer || dismissed || composition

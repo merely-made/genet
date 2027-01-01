@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+body { height: 2000px; }
+div, button, input { position: absolute; width: 100px; height: 40px; }
+#one { left: 0; top: 0; }
+#two { left: 0; top: 60px; }
+#box { left: 0; top: 120px; }
+#button { left: 0; top: 180px; }
+#mark, #sign { position: absolute; left: 0; top: 0; width: 20px; height: 20px; }
+#sign { left: 40px; }
+</style>
+<input id=one><input id=two>
+<div id=box tabindex=0></div>
+<button id=button><span id=mark></span><span id=sign></span></button>
+<script src="log.js"></script>
+<script>
+document.getElementById('two').onpointerdown = function(event) { event.preventDefault(); };
+logged.forEach(function(type) {
+  document.getElementById('box').addEventListener(type, function(event) {
+    if (!(event instanceof MouseEvent)) return;
+    var steps = event.getCoalescedEvents ? event.getCoalescedEvents().length : '-';
+    var foreseen = event.getPredictedEvents ? event.getPredictedEvents().length : '-';
+    say('  moved ' + [event.movementX, event.movementY] + ' screen ' + [event.screenX, event.screenY] +
+      ' steps ' + steps + ' foreseen ' + foreseen + ' pen ' + [event.tiltX, event.tiltY, event.twist,
+        event.altitudeAngle, event.azimuthAngle, event.tangentialPressure]);
+  });
+});
+var actions = [
+  ['move', 50, 20], ['down'], ['up'], ['eval', 'say(document.activeElement.id)'],
+  ['move', 50, 80], ['down'], ['up'], ['eval', 'say(document.activeElement.id)'],
+  ['down', 'left', 4], ['up', 'left', 4], ['down', 'left', 5], ['up', 'left', 5],
+  ['move', 50, 140], ['move', 53, 145], ['down'], ['up'],
+  ['move', 10, 190], ['down'], ['move', 50, 190], ['up'], ['down'], ['move', 90, 210], ['up'],
+  ['down'], ['move', 50, 190], ['up'], ['down'], ['move', 50, 140], ['up'],
+  ['down', 'left', 3], ['up', 'left', 3], ['down', 'left', 4], ['up', 'left', 4],
+  ['down', 'left', 2], ['move', 50, 200], ['up', 'left', 2],
+  ['down', 'right', 2], ['up', 'right', 2], ['down', 'middle', 2], ['up', 'middle', 2],
+];
+</script>

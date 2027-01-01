@@ -1,0 +1,245 @@
+> move 50 20
+pointermove one from - b-1/0 d0 at 50,20 p1 mouse primary 1x1 0
+mousemove one from - b0/0 d0 at 50,20
+> down
+pointerdown one from - b0/1 d0 at 50,20 p1 mouse primary 1x1 0.5
+mousedown one from - b0/1 d1 at 50,20
+focus one from -
+focusin one from -
+> up
+pointerup one from - b0/0 d0 at 50,20 p1 mouse primary 1x1 0
+mouseup one from - b0/0 d1 at 50,20
+click one from - b0/0 d1 at 50,20 p1 mouse other 1x1 0
+> eval say(document.activeElement.id)
+one
+> move 50 80
+pointerout one from two b-1/0 d0 at 50,80 p1 mouse primary 1x1 0
+pointerleave one from two b-1/0 d0 at 50,80 p1 mouse primary 1x1 0
+pointerover two from one b-1/0 d0 at 50,80 p1 mouse primary 1x1 0
+pointerenter two from one b-1/0 d0 at 50,80 p1 mouse primary 1x1 0
+mouseout one from two b0/0 d0 at 50,80
+mouseleave one from two b0/0 d0 at 50,80
+mouseover two from one b0/0 d0 at 50,80
+mouseenter two from one b0/0 d0 at 50,80
+pointermove two from - b-1/0 d0 at 50,80 p1 mouse primary 1x1 0
+mousemove two from - b0/0 d0 at 50,80
+> down
+pointerdown two from - b0/1 d0 at 50,80 p1 mouse primary 1x1 0.5
+> up
+pointerup two from - b0/0 d0 at 50,80 p1 mouse primary 1x1 0
+click two from - b0/0 d1 at 50,80 p1 mouse other 1x1 0
+> eval say(document.activeElement.id)
+one
+> down left 4
+pointerdown two from - b0/1 d0 at 50,80 p1 mouse primary 1x1 0.5
+> up left 4
+pointerup two from - b0/0 d0 at 50,80 p1 mouse primary 1x1 0
+click two from - b0/0 d4 at 50,80 p1 mouse other 1x1 0
+> down left 5
+pointerdown two from - b0/1 d0 at 50,80 p1 mouse primary 1x1 0.5
+> up left 5
+pointerup two from - b0/0 d0 at 50,80 p1 mouse primary 1x1 0
+click two from - b0/0 d5 at 50,80 p1 mouse other 1x1 0
+> move 50 140
+pointerout two from box b-1/0 d0 at 50,140 p1 mouse primary 1x1 0
+pointerleave two from box b-1/0 d0 at 50,140 p1 mouse primary 1x1 0
+pointerover box from two b-1/0 d0 at 50,140 p1 mouse primary 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+pointerenter box from two b-1/0 d0 at 50,140 p1 mouse primary 1x1 0
+mouseout two from box b0/0 d0 at 50,140
+mouseleave two from box b0/0 d0 at 50,140
+mouseover box from two b0/0 d0 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+mouseenter box from two b0/0 d0 at 50,140
+pointermove box from - b-1/0 d0 at 50,140 p1 mouse primary 1x1 0
+  moved 0,60 screen 50,140 steps 1 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousemove box from - b0/0 d0 at 50,140
+  moved 0,60 screen 50,140 steps - foreseen - pen ,,,,,
+> move 53 145
+pointermove box from - b-1/0 d0 at 53,145 p1 mouse primary 1x1 0
+  moved 3,5 screen 53,145 steps 1 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousemove box from - b0/0 d0 at 53,145
+  moved 3,5 screen 53,145 steps - foreseen - pen ,,,,,
+> down
+pointerdown box from - b0/1 d0 at 53,145 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 53,145 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousedown box from - b0/1 d1 at 53,145
+  moved 0,0 screen 53,145 steps - foreseen - pen ,,,,,
+blur one from box
+focusout one from box
+focus box from one
+focusin box from one
+> up
+pointerup box from - b0/0 d0 at 53,145 p1 mouse primary 1x1 0
+  moved 0,0 screen 53,145 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mouseup box from - b0/0 d1 at 53,145
+  moved 0,0 screen 53,145 steps - foreseen - pen ,,,,,
+click box from - b0/0 d1 at 53,145 p1 mouse other 1x1 0
+  moved 0,0 screen 53,145 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+> move 10 190
+pointerout box from mark b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+  moved 0,0 screen 10,190 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+pointerleave box from mark b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+pointerover mark from box b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+pointerenter button from box b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+pointerenter mark from box b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+mouseout box from mark b0/0 d0 at 10,190
+  moved 0,0 screen 10,190 steps - foreseen - pen ,,,,,
+mouseleave box from mark b0/0 d0 at 10,190
+mouseover mark from box b0/0 d0 at 10,190
+mouseenter button from box b0/0 d0 at 10,190
+mouseenter mark from box b0/0 d0 at 10,190
+pointermove mark from - b-1/0 d0 at 10,190 p1 mouse primary 1x1 0
+mousemove mark from - b0/0 d0 at 10,190
+> down
+pointerdown mark from - b0/1 d0 at 10,190 p1 mouse primary 1x1 0.5
+mousedown mark from - b0/1 d1 at 10,190
+blur box from button
+focusout box from button
+focus button from box
+focusin button from box
+> move 50 190
+pointerout mark from sign b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+pointerleave mark from sign b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+pointerover sign from mark b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+pointerenter sign from mark b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mouseout mark from sign b0/1 d0 at 50,190
+mouseleave mark from sign b0/1 d0 at 50,190
+mouseover sign from mark b0/1 d0 at 50,190
+mouseenter sign from mark b0/1 d0 at 50,190
+pointermove sign from - b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mousemove sign from - b0/1 d0 at 50,190
+> up
+pointerup sign from - b0/0 d0 at 50,190 p1 mouse primary 1x1 0
+mouseup sign from - b0/0 d1 at 50,190
+click button from - b0/0 d1 at 50,190 p1 mouse other 1x1 0
+> down
+pointerdown sign from - b0/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mousedown sign from - b0/1 d1 at 50,190
+> move 90 210
+pointerout sign from button b-1/1 d0 at 90,210 p1 mouse primary 1x1 0.5
+pointerleave sign from button b-1/1 d0 at 90,210 p1 mouse primary 1x1 0.5
+pointerover button from sign b-1/1 d0 at 90,210 p1 mouse primary 1x1 0.5
+mouseout sign from button b0/1 d0 at 90,210
+mouseleave sign from button b0/1 d0 at 90,210
+mouseover button from sign b0/1 d0 at 90,210
+pointermove button from - b-1/1 d0 at 90,210 p1 mouse primary 1x1 0.5
+mousemove button from - b0/1 d0 at 90,210
+> up
+pointerup button from - b0/0 d0 at 90,210 p1 mouse primary 1x1 0
+mouseup button from - b0/0 d1 at 90,210
+click button from - b0/0 d1 at 90,210 p1 mouse other 1x1 0
+> down
+pointerdown button from - b0/1 d0 at 90,210 p1 mouse primary 1x1 0.5
+mousedown button from - b0/1 d1 at 90,210
+> move 50 190
+pointerout button from sign b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+pointerover sign from button b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+pointerenter sign from button b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mouseout button from sign b0/1 d0 at 50,190
+mouseover sign from button b0/1 d0 at 50,190
+mouseenter sign from button b0/1 d0 at 50,190
+pointermove sign from - b-1/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mousemove sign from - b0/1 d0 at 50,190
+> up
+pointerup sign from - b0/0 d0 at 50,190 p1 mouse primary 1x1 0
+mouseup sign from - b0/0 d1 at 50,190
+click button from - b0/0 d1 at 50,190 p1 mouse other 1x1 0
+> down
+pointerdown sign from - b0/1 d0 at 50,190 p1 mouse primary 1x1 0.5
+mousedown sign from - b0/1 d1 at 50,190
+> move 50 140
+pointerout sign from box b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+pointerleave sign from box b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+pointerleave button from box b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+pointerover box from sign b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+pointerenter box from sign b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+mouseout sign from box b0/1 d0 at 50,140
+mouseleave sign from box b0/1 d0 at 50,140
+mouseleave button from box b0/1 d0 at 50,140
+mouseover box from sign b0/1 d0 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+mouseenter box from sign b0/1 d0 at 50,140
+pointermove box from - b-1/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+  moved 0,-50 screen 50,140 steps 1 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousemove box from - b0/1 d0 at 50,140
+  moved 0,-50 screen 50,140 steps - foreseen - pen ,,,,,
+> up
+pointerup box from - b0/0 d0 at 50,140 p1 mouse primary 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mouseup box from - b0/0 d1 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+click body from - b0/0 d1 at 50,140 p1 mouse other 1x1 0
+> down left 3
+pointerdown box from - b0/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousedown box from - b0/1 d3 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+blur button from box
+focusout button from box
+focus box from button
+focusin box from button
+> up left 3
+pointerup box from - b0/0 d0 at 50,140 p1 mouse primary 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mouseup box from - b0/0 d3 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+click box from - b0/0 d3 at 50,140 p1 mouse other 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+> down left 4
+pointerdown box from - b0/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousedown box from - b0/1 d4 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+> up left 4
+pointerup box from - b0/0 d0 at 50,140 p1 mouse primary 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mouseup box from - b0/0 d4 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+click box from - b0/0 d4 at 50,140 p1 mouse other 1x1 0
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+> down left 2
+pointerdown box from - b0/1 d0 at 50,140 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 50,140 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+mousedown box from - b0/1 d2 at 50,140
+  moved 0,0 screen 50,140 steps - foreseen - pen ,,,,,
+> move 50 200
+pointerout box from sign b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+  moved 0,0 screen 50,200 steps 0 foreseen 0 pen 0,0,0,1.5707963267948966,0,0
+pointerleave box from sign b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+pointerover sign from box b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+pointerenter button from box b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+pointerenter sign from box b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+mouseout box from sign b0/1 d0 at 50,200
+  moved 0,0 screen 50,200 steps - foreseen - pen ,,,,,
+mouseleave box from sign b0/1 d0 at 50,200
+mouseover sign from box b0/1 d0 at 50,200
+mouseenter button from box b0/1 d0 at 50,200
+mouseenter sign from box b0/1 d0 at 50,200
+pointermove sign from - b-1/1 d0 at 50,200 p1 mouse primary 1x1 0.5
+mousemove sign from - b0/1 d0 at 50,200
+> up left 2
+pointerup sign from - b0/0 d0 at 50,200 p1 mouse primary 1x1 0
+mouseup sign from - b0/0 d2 at 50,200
+click body from - b0/0 d2 at 50,200 p1 mouse other 1x1 0
+dblclick body from - b0/0 d2 at 50,200
+> down right 2
+pointerdown sign from - b2/2 d0 at 50,200 p1 mouse primary 1x1 0.5
+mousedown sign from - b2/2 d2 at 50,200
+blur box from button
+focusout box from button
+focus button from box
+focusin button from box
+contextmenu sign from - b2/2 d0 at 50,200 p1 mouse other 1x1 0
+> up right 2
+pointerup sign from - b2/0 d0 at 50,200 p1 mouse primary 1x1 0
+mouseup sign from - b2/0 d2 at 50,200
+auxclick sign from - b2/0 d2 at 50,200 p1 mouse other 1x1 0
+> down middle 2
+pointerdown sign from - b1/4 d0 at 50,200 p1 mouse primary 1x1 0.5
+mousedown sign from - b1/4 d2 at 50,200
+> up middle 2
+pointerup sign from - b1/0 d0 at 50,200 p1 mouse primary 1x1 0
+mouseup sign from - b1/0 d2 at 50,200
+auxclick sign from - b1/0 d2 at 50,200 p1 mouse other 1x1 0

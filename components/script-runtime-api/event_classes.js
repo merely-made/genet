@@ -234,7 +234,11 @@
   ], { settle: settlePen,
     members: [['coalescedEvents', pointers, EMPTY], ['predictedEvents', pointers, EMPTY]] });
   method('PointerEvent', {
-    getCoalescedEvents() { return copy(events.recordOf(this, 'PointerEvent').coalescedEvents); },
+    getCoalescedEvents() {
+      var record = events.recordOf(this, 'PointerEvent'), list = record.coalescedEvents;
+      if (typeof list === 'function') list = record.coalescedEvents = list(record);
+      return copy(list);
+    },
     getPredictedEvents() { return copy(events.recordOf(this, 'PointerEvent').predictedEvents); }
   });
   idl.secureOnly(events.types.PointerEvent.Interface.prototype, 'getCoalescedEvents');

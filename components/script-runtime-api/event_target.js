@@ -215,6 +215,7 @@
       (state.isStoppedNow ? 'i' : '') + (state.isCanceled ? 'x' : '') + (activation ? 'a' : '');
     if (source === 'script') flags += 'j';
     if (source === 'host') flags += 'h';
+    if (state.endsAtDisabled) flags += 'd';
     if (related) flags += 'r';
     var out = '00', savedPath = pathObjects, parentKeys = '';
     if (parents && parents.length) {

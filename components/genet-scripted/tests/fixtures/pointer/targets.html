@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+body { height: 2000px; }
+div, button, input, a, label { position: absolute; width: 100px; height: 40px; }
+#a { left: 0; top: 0; width: 200px; height: 200px; }
+#b { left: 20px; top: 20px; width: 120px; height: 120px; }
+#c { left: 20px; top: 20px; width: 60px; height: 60px; }
+#d { left: 300px; top: 0; }
+#button { left: 300px; top: 60px; }
+#input { left: 300px; top: 120px; }
+#link { left: 300px; top: 180px; }
+#box { left: 300px; top: 240px; width: 20px; height: 20px; }
+#label { left: 340px; top: 240px; }
+#off { left: 300px; top: 300px; }
+</style>
+<div id=a><div id=b><div id=c></div></div></div>
+<div id=d></div>
+<button id=button type=button>Button</button>
+<input id=input value="some text">
+<a id=link href="#there">link</a>
+<input type=checkbox id=box><label id=label for=box>label</label>
+<button id=off disabled>off</button>
+<script src="log.js"></script>
+<script>
+var actions = [
+  ['move', 50, 50], ['move', 55, 55], ['move', 10, 10], ['move', 350, 20], ['move', 250, 100],
+  ['move', 50, 50], ['down'], ['up'], ['down', 'left', 2], ['up', 'left', 2],
+  ['down', 'left', 3], ['up', 'left', 3],
+  ['down'], ['move', 10, 10], ['up'], ['down'], ['move', 350, 20], ['up'],
+  ['down', 'right'], ['up', 'right'], ['down', 'middle'], ['up', 'middle'],
+  ['down', 'left'], ['down', 'right'], ['up', 'left'], ['up', 'right'],
+  ['hold', 'Shift'], ['move', 351, 20], ['down'], ['up'], ['let', 'Shift'],
+  ['move', 350, 80], ['down'], ['up'], ['move', 350, 140], ['down'], ['up'],
+  ['move', 350, 250], ['down'], ['up'], ['move', 310, 250], ['down'], ['up'],
+  ['move', 350, 320], ['down'], ['up'], ['move', 350, 190], ['down'], ['up'],
+];
+</script>

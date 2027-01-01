@@ -446,6 +446,17 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
         let Some(mut path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
             return cx.make_string("00");
         };
+        if let (true, TargetKey::Node(id)) = (has('d'), target) {
+            resolve_owner(cx, id.raw())?.with_dom(|dom| {
+                let refusing = path.items.iter().position(
+                    |item| matches!(item.target, TargetKey::Node(node) if dom.refuses_clicks(node)),
+                );
+                path.items.truncate(refusing.unwrap_or(path.items.len()));
+            });
+            if path.items.is_empty() {
+                return cx.make_string("00");
+            }
+        }
         if let (Some(related), Some(TargetKey::Node(other))) = (related, other) {
             let place = if let TargetKey::Node(id) = target { id } else { other };
             resolve_owner(cx, place.raw())?.with_dom(|dom| path.relate(dom, &related));

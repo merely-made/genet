@@ -1,0 +1,281 @@
+> move 50 50
+pointerout a from c b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerover c from a b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerenter b from a b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerenter c from a b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+mouseout a from c b0/0 d0 at 50,50
+mouseover c from a b0/0 d0 at 50,50
+mouseenter b from a b0/0 d0 at 50,50
+mouseenter c from a b0/0 d0 at 50,50
+pointermove c from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+mousemove c from - b0/0 d0 at 50,50
+> move 55 55
+pointermove c from - b-1/0 d0 at 55,55 p1 mouse primary 1x1 0
+mousemove c from - b0/0 d0 at 55,55
+> move 10 10
+pointerout c from a b-1/0 d0 at 10,10 p1 mouse primary 1x1 0
+pointerleave c from a b-1/0 d0 at 10,10 p1 mouse primary 1x1 0
+pointerleave b from a b-1/0 d0 at 10,10 p1 mouse primary 1x1 0
+pointerover a from c b-1/0 d0 at 10,10 p1 mouse primary 1x1 0
+mouseout c from a b0/0 d0 at 10,10
+mouseleave c from a b0/0 d0 at 10,10
+mouseleave b from a b0/0 d0 at 10,10
+mouseover a from c b0/0 d0 at 10,10
+pointermove a from - b-1/0 d0 at 10,10 p1 mouse primary 1x1 0
+mousemove a from - b0/0 d0 at 10,10
+> move 350 20
+pointerout a from d b-1/0 d0 at 350,20 p1 mouse primary 1x1 0
+pointerleave a from d b-1/0 d0 at 350,20 p1 mouse primary 1x1 0
+pointerover d from a b-1/0 d0 at 350,20 p1 mouse primary 1x1 0
+pointerenter d from a b-1/0 d0 at 350,20 p1 mouse primary 1x1 0
+mouseout a from d b0/0 d0 at 350,20
+mouseleave a from d b0/0 d0 at 350,20
+mouseover d from a b0/0 d0 at 350,20
+mouseenter d from a b0/0 d0 at 350,20
+pointermove d from - b-1/0 d0 at 350,20 p1 mouse primary 1x1 0
+mousemove d from - b0/0 d0 at 350,20
+> move 250 100
+pointerout d from body b-1/0 d0 at 250,100 p1 mouse primary 1x1 0
+pointerleave d from body b-1/0 d0 at 250,100 p1 mouse primary 1x1 0
+pointerover body from d b-1/0 d0 at 250,100 p1 mouse primary 1x1 0
+mouseout d from body b0/0 d0 at 250,100
+mouseleave d from body b0/0 d0 at 250,100
+mouseover body from d b0/0 d0 at 250,100
+pointermove body from - b-1/0 d0 at 250,100 p1 mouse primary 1x1 0
+mousemove body from - b0/0 d0 at 250,100
+> move 50 50
+pointerout body from c b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerover c from body b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerenter a from body b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerenter b from body b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+pointerenter c from body b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+mouseout body from c b0/0 d0 at 50,50
+mouseover c from body b0/0 d0 at 50,50
+mouseenter a from body b0/0 d0 at 50,50
+mouseenter b from body b0/0 d0 at 50,50
+mouseenter c from body b0/0 d0 at 50,50
+pointermove c from - b-1/0 d0 at 50,50 p1 mouse primary 1x1 0
+mousemove c from - b0/0 d0 at 50,50
+> down
+pointerdown c from - b0/1 d0 at 50,50 p1 mouse primary 1x1 0.5
+mousedown c from - b0/1 d1 at 50,50
+> up
+pointerup c from - b0/0 d0 at 50,50 p1 mouse primary 1x1 0
+mouseup c from - b0/0 d1 at 50,50
+click c from - b0/0 d1 at 50,50 p1 mouse other 1x1 0
+> down left 2
+pointerdown c from - b0/1 d0 at 50,50 p1 mouse primary 1x1 0.5
+mousedown c from - b0/1 d2 at 50,50
+> up left 2
+pointerup c from - b0/0 d0 at 50,50 p1 mouse primary 1x1 0
+mouseup c from - b0/0 d2 at 50,50
+click c from - b0/0 d2 at 50,50 p1 mouse other 1x1 0
+dblclick c from - b0/0 d2 at 50,50
+> down left 3
+pointerdown c from - b0/1 d0 at 50,50 p1 mouse primary 1x1 0.5
+mousedown c from - b0/1 d3 at 50,50
+> up left 3
+pointerup c from - b0/0 d0 at 50,50 p1 mouse primary 1x1 0
+mouseup c from - b0/0 d3 at 50,50
+click c from - b0/0 d3 at 50,50 p1 mouse other 1x1 0
+> down
+pointerdown c from - b0/1 d0 at 50,50 p1 mouse primary 1x1 0.5
+mousedown c from - b0/1 d1 at 50,50
+> move 10 10
+pointerout c from a b-1/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+pointerleave c from a b-1/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+pointerleave b from a b-1/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+pointerover a from c b-1/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+mouseout c from a b0/1 d0 at 10,10
+mouseleave c from a b0/1 d0 at 10,10
+mouseleave b from a b0/1 d0 at 10,10
+mouseover a from c b0/1 d0 at 10,10
+pointermove a from - b-1/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+mousemove a from - b0/1 d0 at 10,10
+> up
+pointerup a from - b0/0 d0 at 10,10 p1 mouse primary 1x1 0
+mouseup a from - b0/0 d1 at 10,10
+click a from - b0/0 d1 at 10,10 p1 mouse other 1x1 0
+> down
+pointerdown a from - b0/1 d0 at 10,10 p1 mouse primary 1x1 0.5
+mousedown a from - b0/1 d1 at 10,10
+> move 350 20
+pointerout a from d b-1/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+pointerleave a from d b-1/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+pointerover d from a b-1/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+pointerenter d from a b-1/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+mouseout a from d b0/1 d0 at 350,20
+mouseleave a from d b0/1 d0 at 350,20
+mouseover d from a b0/1 d0 at 350,20
+mouseenter d from a b0/1 d0 at 350,20
+pointermove d from - b-1/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+mousemove d from - b0/1 d0 at 350,20
+> up
+pointerup d from - b0/0 d0 at 350,20 p1 mouse primary 1x1 0
+mouseup d from - b0/0 d1 at 350,20
+click body from - b0/0 d1 at 350,20 p1 mouse other 1x1 0
+> down right
+pointerdown d from - b2/2 d0 at 350,20 p1 mouse primary 1x1 0.5
+mousedown d from - b2/2 d1 at 350,20
+contextmenu d from - b2/2 d0 at 350,20 p1 mouse other 1x1 0
+> up right
+pointerup d from - b2/0 d0 at 350,20 p1 mouse primary 1x1 0
+mouseup d from - b2/0 d1 at 350,20
+auxclick d from - b2/0 d1 at 350,20 p1 mouse other 1x1 0
+> down middle
+pointerdown d from - b1/4 d0 at 350,20 p1 mouse primary 1x1 0.5
+mousedown d from - b1/4 d1 at 350,20
+> up middle
+pointerup d from - b1/0 d0 at 350,20 p1 mouse primary 1x1 0
+mouseup d from - b1/0 d1 at 350,20
+auxclick d from - b1/0 d1 at 350,20 p1 mouse other 1x1 0
+> down left
+pointerdown d from - b0/1 d0 at 350,20 p1 mouse primary 1x1 0.5
+mousedown d from - b0/1 d1 at 350,20
+> down right
+pointermove d from - b2/3 d0 at 350,20 p1 mouse primary 1x1 0.5
+mousedown d from - b2/3 d1 at 350,20
+contextmenu d from - b2/3 d0 at 350,20 p1 mouse other 1x1 0
+> up left
+pointermove d from - b0/2 d0 at 350,20 p1 mouse primary 1x1 0
+mouseup d from - b0/2 d1 at 350,20
+click d from - b0/2 d1 at 350,20 p1 mouse other 1x1 0
+> up right
+pointerup d from - b2/0 d0 at 350,20 p1 mouse primary 1x1 0
+mouseup d from - b2/0 d0 at 350,20
+> hold Shift
+> move 351 20
+pointermove d from - b-1/0 d0 at 351,20 shiftKey p1 mouse primary 1x1 0
+mousemove d from - b0/0 d0 at 351,20 shiftKey
+> down
+pointerdown d from - b0/1 d0 at 351,20 shiftKey p1 mouse primary 1x1 0.5
+mousedown d from - b0/1 d1 at 351,20 shiftKey
+> up
+pointerup d from - b0/0 d0 at 351,20 shiftKey p1 mouse primary 1x1 0
+mouseup d from - b0/0 d1 at 351,20 shiftKey
+click d from - b0/0 d1 at 351,20 shiftKey p1 mouse other 1x1 0
+> let Shift
+> move 350 80
+pointerout d from button b-1/0 d0 at 350,80 p1 mouse primary 1x1 0
+pointerleave d from button b-1/0 d0 at 350,80 p1 mouse primary 1x1 0
+pointerover button from d b-1/0 d0 at 350,80 p1 mouse primary 1x1 0
+pointerenter button from d b-1/0 d0 at 350,80 p1 mouse primary 1x1 0
+mouseout d from button b0/0 d0 at 350,80
+mouseleave d from button b0/0 d0 at 350,80
+mouseover button from d b0/0 d0 at 350,80
+mouseenter button from d b0/0 d0 at 350,80
+pointermove button from - b-1/0 d0 at 350,80 p1 mouse primary 1x1 0
+mousemove button from - b0/0 d0 at 350,80
+> down
+pointerdown button from - b0/1 d0 at 350,80 p1 mouse primary 1x1 0.5
+mousedown button from - b0/1 d1 at 350,80
+focus button from -
+focusin button from -
+> up
+pointerup button from - b0/0 d0 at 350,80 p1 mouse primary 1x1 0
+mouseup button from - b0/0 d1 at 350,80
+click button from - b0/0 d1 at 350,80 p1 mouse other 1x1 0
+> move 350 140
+pointerout button from input b-1/0 d0 at 350,140 p1 mouse primary 1x1 0
+pointerleave button from input b-1/0 d0 at 350,140 p1 mouse primary 1x1 0
+pointerover input from button b-1/0 d0 at 350,140 p1 mouse primary 1x1 0
+pointerenter input from button b-1/0 d0 at 350,140 p1 mouse primary 1x1 0
+mouseout button from input b0/0 d0 at 350,140
+mouseleave button from input b0/0 d0 at 350,140
+mouseover input from button b0/0 d0 at 350,140
+mouseenter input from button b0/0 d0 at 350,140
+pointermove input from - b-1/0 d0 at 350,140 p1 mouse primary 1x1 0
+mousemove input from - b0/0 d0 at 350,140
+> down
+pointerdown input from - b0/1 d0 at 350,140 p1 mouse primary 1x1 0.5
+mousedown input from - b0/1 d1 at 350,140
+blur button from input
+focusout button from input
+focus input from button
+focusin input from button
+> up
+pointerup input from - b0/0 d0 at 350,140 p1 mouse primary 1x1 0
+mouseup input from - b0/0 d1 at 350,140
+click input from - b0/0 d1 at 350,140 p1 mouse other 1x1 0
+> move 350 250
+pointerout input from label b-1/0 d0 at 350,250 p1 mouse primary 1x1 0
+pointerleave input from label b-1/0 d0 at 350,250 p1 mouse primary 1x1 0
+pointerover label from input b-1/0 d0 at 350,250 p1 mouse primary 1x1 0
+pointerenter label from input b-1/0 d0 at 350,250 p1 mouse primary 1x1 0
+mouseout input from label b0/0 d0 at 350,250
+mouseleave input from label b0/0 d0 at 350,250
+mouseover label from input b0/0 d0 at 350,250
+mouseenter label from input b0/0 d0 at 350,250
+pointermove label from - b-1/0 d0 at 350,250 p1 mouse primary 1x1 0
+mousemove label from - b0/0 d0 at 350,250
+> down
+pointerdown label from - b0/1 d0 at 350,250 p1 mouse primary 1x1 0.5
+mousedown label from - b0/1 d1 at 350,250
+blur input from -
+focusout input from -
+> up
+pointerup label from - b0/0 d0 at 350,250 p1 mouse primary 1x1 0
+mouseup label from - b0/0 d1 at 350,250
+click label from - b0/0 d1 at 350,250 p1 mouse other 1x1 0
+focus box from -
+focusin box from -
+click box from - b0/0 d1 at 350,250 p1 mouse other 1x1 0
+input box
+change box
+> move 310 250
+pointerout label from box b-1/0 d0 at 310,250 p1 mouse primary 1x1 0
+pointerleave label from box b-1/0 d0 at 310,250 p1 mouse primary 1x1 0
+pointerover box from label b-1/0 d0 at 310,250 p1 mouse primary 1x1 0
+pointerenter box from label b-1/0 d0 at 310,250 p1 mouse primary 1x1 0
+mouseout label from box b0/0 d0 at 310,250
+mouseleave label from box b0/0 d0 at 310,250
+mouseover box from label b0/0 d0 at 310,250
+mouseenter box from label b0/0 d0 at 310,250
+pointermove box from - b-1/0 d0 at 310,250 p1 mouse primary 1x1 0
+mousemove box from - b0/0 d0 at 310,250
+> down
+pointerdown box from - b0/1 d0 at 310,250 p1 mouse primary 1x1 0.5
+mousedown box from - b0/1 d1 at 310,250
+> up
+pointerup box from - b0/0 d0 at 310,250 p1 mouse primary 1x1 0
+mouseup box from - b0/0 d1 at 310,250
+click box from - b0/0 d1 at 310,250 p1 mouse other 1x1 0
+input box
+change box
+> move 350 320
+pointerout box from off b-1/0 d0 at 350,320 p1 mouse primary 1x1 0
+pointerleave box from off b-1/0 d0 at 350,320 p1 mouse primary 1x1 0
+pointerover off from box b-1/0 d0 at 350,320 p1 mouse primary 1x1 0
+pointerenter off from box b-1/0 d0 at 350,320 p1 mouse primary 1x1 0
+mouseout box from off b0/0 d0 at 350,320
+mouseleave box from off b0/0 d0 at 350,320
+mouseover off from box b0/0 d0 at 350,320
+mouseenter off from box b0/0 d0 at 350,320
+pointermove off from - b-1/0 d0 at 350,320 p1 mouse primary 1x1 0
+mousemove off from - b0/0 d0 at 350,320
+> down
+pointerdown off from - b0/1 d0 at 350,320 p1 mouse primary 1x1 0.5
+blur box from -
+focusout box from -
+> up
+pointerup off from - b0/0 d0 at 350,320 p1 mouse primary 1x1 0
+> move 350 190
+pointerout off from link b-1/0 d0 at 350,190 p1 mouse primary 1x1 0
+pointerleave off from link b-1/0 d0 at 350,190 p1 mouse primary 1x1 0
+pointerover link from off b-1/0 d0 at 350,190 p1 mouse primary 1x1 0
+pointerenter link from off b-1/0 d0 at 350,190 p1 mouse primary 1x1 0
+mouseout off from link b0/0 d0 at 350,190
+mouseleave off from link b0/0 d0 at 350,190
+mouseover link from off b0/0 d0 at 350,190
+mouseenter link from off b0/0 d0 at 350,190
+pointermove link from - b-1/0 d0 at 350,190 p1 mouse primary 1x1 0
+mousemove link from - b0/0 d0 at 350,190
+> down
+pointerdown link from - b0/1 d0 at 350,190 p1 mouse primary 1x1 0.5
+mousedown link from - b0/1 d1 at 350,190
+focus link from -
+focusin link from -
+> up
+pointerup link from - b0/0 d0 at 350,190 p1 mouse primary 1x1 0
+mouseup link from - b0/0 d1 at 350,190
+click link from - b0/0 d1 at 350,190 p1 mouse other 1x1 0

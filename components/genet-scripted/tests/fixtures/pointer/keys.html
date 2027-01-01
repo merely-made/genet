@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+input, button, a, iframe, div { position: absolute; width: 100px; height: 20px; }
+iframe { width: 300px; height: 100px; border: 0; }
+#button { top: 30px; } #frame { top: 60px; } #link { top: 170px; } #empty { top: 200px; } #last { top: 310px; }
+</style>
+<body>
+<input id=first>
+<button id=button>x</button>
+<iframe id=frame srcdoc="<!DOCTYPE html><style>* { margin: 0; padding: 0 } input, button, div { position: absolute; width: 100px; height: 20px }
+  #plain { top: 30px } #two { top: 60px }</style><body>
+  <input id=one><div id=plain></div><button id=two>y</button>
+  <script>var frame_name = 'inner ';</script><script src='log.js'></script><script src='typed.js'></script>"></iframe>
+<a id=link href="#x">link</a>
+<iframe id=empty srcdoc="<!DOCTYPE html><body>text<script>var frame_name = 'empty ';</script><script src='log.js'></script><script src='typed.js'></script>"></iframe>
+<input id=last>
+<script src="log.js"></script>
+<script src="typed.js"></script>
+<script>
+
+function states() {
+  state();
+  for (var i = 0; i < frames.length; i++) frames[i].state();
+}
+var actions = [
+  ['eval', 'states()'],
+  ['press', 'a'],
+  ['move', 50, 10], ['down'], ['up'], ['eval', 'states()'],
+  ['press', 'a'], ['press', 'b'], ['press', 'Tab'], ['eval', 'states()'],
+  ['press', 'Tab'], ['eval', 'states()'], ['press', 'c'], ['press', 'Tab'], ['eval', 'states()'],
+  ['press', 'Tab'], ['eval', 'states()'], ['press', 'Tab'], ['eval', 'states()'],
+  ['press', 'Tab'], ['eval', 'states()'], ['press', 'Tab'], ['eval', 'states()'],
+  ['press', 'Shift+Tab'], ['eval', 'states()'], ['press', 'Shift+Tab'], ['eval', 'states()'],
+  ['press', 'Shift+Tab'], ['eval', 'states()'], ['press', 'Shift+Tab'], ['eval', 'states()'],
+  ['press', 'Shift+Tab'], ['eval', 'states()'],
+  ['move', 50, 95], ['down'], ['up'], ['eval', 'states()'], ['press', 'x'],
+  ['press', 'Tab'], ['eval', 'states()'],
+  ['move', 600, 500], ['down'], ['up'], ['eval', 'states()'], ['press', 'y'],
+  ['move', 50, 10], ['down'], ['up'], ['press', 'z'], ['move', 50, 70], ['down'], ['up'], ['eval', 'states()'],
+  ['press', 'w'], ['eval', 'frames[0].document.activeElement.blur()'], ['eval', 'states()'], ['press', 'v'],
+  ['eval', 'document.getElementById("last").focus()'], ['eval', 'states()'],
+  ['eval', 'frames[0].document.getElementById("two").focus()'], ['eval', 'states()'],
+  ['eval', 'document.getElementById("frame").remove()'], ['eval', 'states()'], ['press', 'u'],
+  ['eval', 'document.getElementById("empty").focus()'], ['eval', 'states()'], ['press', 't'],
+  ['eval', 'window.focus()'], ['eval', 'states()'], ['press', 's'],
+  ['eval', 'frames[0].focus()'], ['eval', 'states()'], ['press', 'r'],
+];
+</script>

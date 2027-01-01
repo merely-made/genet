@@ -233,10 +233,11 @@ impl<'a> FocusScope<'a> {
         }
         Some(focused)
     }
+    /// What a press on `id` gives the focus to. The control of a label gets it with the click.
     pub fn pointer(&self, mut id: NodeId) -> Option<NodeId> {
         loop {
-            if let Some(meant) = self.dom.is_live(id).then(|| self.meant(id)).flatten() {
-                if let Some(found) = self.held(meant).or_else(|| self.focus_area(meant)) {
+            if self.dom.is_live(id) {
+                if let Some(found) = self.held(id).or_else(|| self.focus_area(id)) {
                     return Some(found);
                 }
             }

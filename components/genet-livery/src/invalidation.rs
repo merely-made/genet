@@ -101,7 +101,8 @@ where
         &self.snapshots
     }
 
-    pub(crate) fn restyles(&self) -> u64 {
+    /// Grows with every update that may have changed the style of an element.
+    pub fn restyles(&self) -> u64 {
         self.restyles
     }
 

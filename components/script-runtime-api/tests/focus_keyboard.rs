@@ -306,21 +306,22 @@ fn shown<E: ScriptEngineLive>(rt: &mut Runtime<E>) -> String {
     )
 }
 
-fn press<E: ScriptEngineLive>(rt: &mut Runtime<E>, id: &str) -> String {
-    let node = {
-        let host = rt.host().borrow();
-        let id = Some(id);
-        let name = (Namespace::default(), LocalName::from("id"));
-        let mut open = vec![host.dom.document()];
-        loop {
-            let node = open.pop().expect("a named element");
-            if host.dom.attribute(node, &name.0, &name.1) == id {
-                break node;
-            }
-            open.extend(host.dom.dom_children(node));
+fn named<E: ScriptEngineLive>(rt: &Runtime<E>, id: &str) -> u64 {
+    let host = rt.host().borrow();
+    let name = (Namespace::default(), LocalName::from("id"));
+    let mut open = vec![host.dom.document()];
+    loop {
+        let node = open.pop().expect("a named element");
+        if host.dom.attribute(node, &name.0, &name.1) == Some(id) {
+            break node.raw();
         }
-    };
-    rt.dispatch_pointer_focus(node.raw()).unwrap();
+        open.extend(host.dom.dom_children(node));
+    }
+}
+
+fn press<E: ScriptEngineLive>(rt: &mut Runtime<E>, id: &str) -> String {
+    let node = named(rt, id);
+    rt.dispatch_pointer_focus(node).unwrap();
     shown(rt)
 }
 
@@ -470,6 +471,12 @@ fn nested_delegation_in_a_modal<E: ScriptEngineLive>() {
     );
     eval(&mut rt, "nested.activeElement.blur()");
     press(&mut rt, "l");
+    assert_eq!(eval(&mut rt, "nested.activeElement === null"), "true");
+    let label = named(&rt, "l");
+    rt.dispatch_pointer_activation(label, None).unwrap();
+    assert_eq!(eval(&mut rt, "nested.activeElement?.id"), "inside");
+    press(&mut rt, "l");
+    rt.dispatch_pointer_activation(label, None).unwrap();
     assert_eq!(eval(&mut rt, "nested.activeElement?.id"), "inside");
 }
 

@@ -138,6 +138,15 @@ impl ScriptedDom {
             ) || self.is_own_control(node)))
         .then(|| self.is_disabled(node))
     }
+    /// Whether a press or a click of the user ends at `node`: a disabled button or field.
+    pub fn refuses_clicks(&self, node: NodeId) -> bool {
+        self.is_live(node)
+            && matches!(
+                self.html_name(node),
+                Some("button" | "input" | "select" | "textarea")
+            )
+            && self.is_disabled(node)
+    }
     pub fn form_control_implicit_submit_eligible(&self, field: NodeId) -> bool {
         self.is_live(field) && self.html_name(field) == Some("input") && matches!(
                     self.input_type_for_state(field).as_str(),
@@ -225,7 +234,8 @@ impl ScriptedDom {
         {
             return Err(FormEntryError::InvalidSubmitter);
         }
-        self.form_submission_entries_for_captured_submitter(form, submitter, encoding_name, image_position)
+        let position = (i64::from(image_position.0), i64::from(image_position.1));
+        self.form_submission_entries_for_captured_submitter(form, submitter, encoding_name, position)
     }
 
     pub fn form_submission_entries_for_captured_submitter(
@@ -233,7 +243,7 @@ impl ScriptedDom {
         form: NodeId,
         submitter: Option<NodeId>,
         encoding_name: &str,
-        image_position: (u32, u32),
+        image_position: (i64, i64),
     ) -> Result<Vec<FormEntry>, FormEntryError> {
         if !self.is_live(form) || self.html_name(form) != Some("form") {
             return Err(FormEntryError::InvalidForm);

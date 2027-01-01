@@ -4,6 +4,7 @@ mod exchange;
 mod finalize;
 pub(crate) mod metadata;
 mod mixed_content;
+mod nosniff;
 mod origin_header;
 mod preflight;
 mod redirect;

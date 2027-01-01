@@ -36,7 +36,10 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-compositor/interop/windows_dx12.rs`
 - `components/genet-compositor/lib.rs`
 - `components/genet-compositor/rendering_context_core.rs`
+- `components/genet-document-resources/direct_sheets.rs`
 - `components/genet-document-resources/imports.rs`
+- `components/genet-document-resources/sheet_owner.rs`
+- `components/genet-document-resources/sheet_type.rs`
 - `components/genet-documents/src/engines.rs`
 - `components/genet-documents/src/fetch.rs`
 - `components/genet-documents/src/href.rs`
@@ -80,6 +83,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-livery/src/style/sheets.rs`
 - `components/genet-livery/tests/cascade_order.rs`
 - `components/genet-livery/tests/held_sheets.rs`
+- `components/genet-livery/tests/live_sheets.rs`
 - `components/genet-render-host/src/lib.rs`
 - `components/genet-render-host/tests/image_gpu.rs`
 - `components/genet-render/src/a11y.rs`
@@ -104,6 +108,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted-dom/lib.rs`
 - `components/genet-scripted-dom/parser.rs`
 - `components/genet-scripted-dom/shadow.rs`
+- `components/genet-scripted-dom/style_owners.rs`
 - `components/genet-scripted-dom/tests/replacement_retention.rs`
 - `components/genet-scripted-dom/tests/root_closure.rs`
 - `components/genet-scripted-dom/tests/subtree_transfer.rs`
@@ -119,6 +124,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted/tests/import_rules.rs`
 - `components/genet-scripted/tests/layer_rules.rs`
 - `components/genet-scripted/tests/shared_events.rs`
+- `components/genet-scripted/tests/style_events.rs`
 - `components/genet-scripted/tests/style_sheets.rs`
 - `components/genet-static-dom/lib.rs`
 - `components/genet-static-dom/shadow.rs`
@@ -291,6 +297,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/netfetcher/src/fetch/finalize.rs`
 - `components/netfetcher/src/fetch/mixed_content.rs`
 - `components/netfetcher/src/fetch/mod.rs`
+- `components/netfetcher/src/fetch/nosniff.rs`
 - `components/netfetcher/src/fetch/preflight.rs`
 - `components/netfetcher/src/fetch/redirect.rs`
 - `components/netfetcher/src/fetch/request_headers.rs`
@@ -391,6 +398,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/self_window.js`
 - `components/script-runtime-api/streams.rs`
 - `components/script-runtime-api/structured_clone.rs`
+- `components/script-runtime-api/style_events.rs`
 - `components/script-runtime-api/subtle.rs`
 - `components/script-runtime-api/tests/attr_nodes.rs`
 - `components/script-runtime-api/tests/browsing_contexts.rs`
@@ -430,6 +438,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/streams_piping_regressions.rs`
 - `components/script-runtime-api/tests/streams_readable_regressions.rs`
 - `components/script-runtime-api/tests/streams_transform_regressions.rs`
+- `components/script-runtime-api/tests/style_events.rs`
 - `components/script-runtime-api/tests/style_sheets.rs`
 - `components/script-runtime-api/tests/support/network.rs`
 - `components/script-runtime-api/tests/support/sheets.rs`
@@ -466,6 +475,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/shared/engine-observables-api/stats.rs`
 - `components/shared/engine-observables-api/types.rs`
 - `components/shared/layout-dom/lib.rs`
+- `components/shared/layout-dom/style_owners.rs`
 - `components/webgl-essl/ast.rs`
 - `components/webgl-essl/ast/expressions.rs`
 - `components/webgl-essl/ast/sampler.rs`

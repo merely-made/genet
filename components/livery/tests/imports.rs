@@ -52,7 +52,7 @@ fn imports_are_read_like_in_a_browser() {
             failures.push(format!("{source}\n  {found}\n  {expected}"));
         }
         let numbers = sheet.imports().map(|(_, import)| import.number());
-        assert!(numbers.eq((0..).map(Some).take(sheet.imports().count())));
+        assert!(numbers.eq(0..sheet.imports().count()));
         let imports: Vec<_> = sheet.imports().map(|(_, import)| import.clone()).collect();
         assert_eq!(leading_imports(source).0, imports, "{source}");
     }
@@ -163,7 +163,8 @@ fn imports_are_inserted_where_they_may_stand() {
             },
         }
     }
-    assert!(sheet.imports().all(|(_, import)| import.number().is_none()));
+    let numbers = sheet.imports().map(|(_, import)| import.number());
+    assert!(numbers.eq([2, 0, 1]));
     assert!(matches!(
         sheet.insert_rule("@import a;", 0),
         Err(RuleMutationError::Syntax(_))
@@ -198,7 +199,7 @@ fn deleted_imports_leave_the_numbers_of_the_others() {
         .collect();
     assert_eq!(
         numbers,
-        [(0, "a", Some(0)), (1, "d", None), (2, "c", Some(2))]
+        [(0, "a", 0), (1, "d", 3), (2, "c", 2)]
     );
 }
 

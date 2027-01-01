@@ -223,6 +223,15 @@ impl ScriptSrcLoader for DiskLoader<'_> {
             tests_root: self.tests_root.to_path_buf(),
         }))
     }
+
+    fn stylesheet_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
+        Some(Box::new(crate::sheet_fetch::DiskSheets {
+            files: crate::disk_fetch::DiskFetch {
+                tests_root: self.tests_root.to_path_buf(),
+            },
+            others: self.resource_route()?,
+        }))
+    }
 }
 
 struct DiskResources {

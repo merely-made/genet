@@ -1,6 +1,8 @@
 # Style sheets for scripts
 
-**Status (2026-12-26).** Phase 1 built. Phases 2 to 4 are open.
+**Status (2027-01-01): in progress.** Phase 1 built, and the imports and events of phase 2.
+Reading sheets from other sites, replacement timing, alternate sheets and phases 3 and 4
+are open.
 
 A script could read the rules of a sheet and change some of them. Every rule object asked for its
 rule by the place it stood at, so an object went dead when its rule or its sheet left the page. A
@@ -39,6 +41,19 @@ collected.
 share, so `CSSRule.prototype` works on the rule of a frame, and a list has its places as its only
 keys.
 
+**An element tells how it went with its sheet.** The DOM notes which `<style>` and `<link>` elements
+got another sheet, and how often (`genet-scripted-dom/style_owners.rs`). The runtime makes `load`
+and `error` events of that in a task (`script-runtime-api/style_events.rs`). Sheets are loaded when a
+page needs its styles, so the host is asked how it went (`StyleSheetHandler::outcome`) only when
+somebody listens. An element without listeners costs nothing, and its sheet loads as late as before.
+A script that the parser finds waits for the sheets of the elements before it, and the `load` event
+of the window for all of them.
+
+**A sheet keeps the address that it was read with.** `history.pushState()` and a new `<base>` decide
+where the next sheets look for their files and leave the others alone
+(`genet-document-resources/sheet_owner.rs`). An import that a script inserts is loaded for the
+element that owns the sheet, and is still there when the page's sheets are read again.
+
 ## Phases
 
 ### Phase 1: sheets, lists and rules
@@ -50,10 +65,12 @@ elements, and `shadowRoot.styleSheets` lists the sheets of a shadow tree.
 
 ### Phase 2: sheets that come later
 
-An `@import` that a script inserts has no sheet, because only the loader of the page asks for
-sheets. `<style>` and `<link>` never fire `load` or `error`. A `<style>` whose children change keeps
-its sheet when the text stays the same, with all that scripts have put into it. `cssRules` of a
-sheet from another site isn't refused.
+An inserted `@import` now goes through the document's sheet loader. A change to the children
+of a `<style>` replaces the sheet even if its text stays the same. Each such change gets an
+event. A `<link>` instead drops superseded requests. An address change alone keeps the sheet.
+
+Still open: `cssRules` of a sheet from another site isn't refused. That needs the mode of the request
+and the headers of the answer, which `ResourceResponse` doesn't have.
 
 **Done when:** an inserted import loads and counts; both elements fire their events once their
 imports are there; WPT's `css-cascade/import-*` and `layer-import` pass.
@@ -74,6 +91,16 @@ set of trees that adopted it and its place in the order of each.
 
 ## Findings
 
+**2026-12-28.** The WPT server route asked for sheets without the page origin. That
+made an HTTP sheet look the same to the fetcher whether an HTTP or an HTTPS page
+asked for it. The page is still the requester when a data URL imports the sheet.
+The loader needs the internal response status and MIME type for cross-origin CSS.
+
+**2026-12-26.** Keeping a detached style node in the DOM arena does not keep its script
+object alive. A collection before the checkpoint or between the checkpoint and the task
+can discard its listener. `HostState::keeps_tree` must cover the same pending owners as
+the DOM collector, including after the node moves into another frame.
+
 Every answer of phase 1 was compared with Chrome 159. Genet follows the standard where Chrome
 doesn't:
 
@@ -92,7 +119,35 @@ written `from` has the `keyText` `0%`, a `<link>` with a new address gets a new 
 the `type` of a container rule is 0 (CSSOM numbers no rule that came after `@supports` and
 `@font-feature-values`).
 
+Of phase 2, with the answers of Chrome 159 in `genet-scripted/tests/fixtures/style_events.txt`:
+
+- Every change of the text nodes in a `<style>` makes a new sheet with an event of its own, so
+  `textContent` set twice gives four. Only the last sheet can have loaded anything. Chrome leaves out
+  the same text set again, HTML doesn't.
+- An import that is missing further down makes the element fire `error`, as HTML's critical
+  subresources ask. Chrome looks at the imports of the element's own sheet only.
+- A sheet without a `Content-Type` counts as CSS. One with another type doesn't, unless the page is
+  in quirks mode and the sheet comes from the page's own site. `X-Content-Type-Options: nosniff`
+  refuses it there too.
+- When the page's address changed, all sheets were read again. An app with a router lost every rule
+  that its scripts had inserted at the first `history.pushState()`.
+- A `<link>` with a new address loses its old sheet at once. HTML keeps it until the new one is
+  there.
+- Alternative style sheets aren't read, so they have no events, and a script can't switch them on.
+
 ## Progress
+
+- **2026-12-28.** Phase 2. Server sheets now use the page request path. The DOM and
+  the runtime share the rule for replacing a pending sheet. Delivery walks the saved
+  outcomes directly, checking listeners again after each callback.
+
+- **2026-12-26.** Phase 2. The document loader tracks import failures and sheet
+  generations. `genet-scripted-dom/style_owners.rs` keeps changed elements alive until the
+  checkpoint. Then `script-runtime-api/style_events.rs` holds them until
+  dispatch. Adoption transfers both kinds of pending work with the subtree. The tests cover
+  collection on either side of the checkpoint and moves into a frame before delivery.
+  Once the document is ready, only parser sheets with a listener still hold up window load.
+  The listener check includes handlers installed during `DOMContentLoaded`.
 
 - **2026-12-26.** Phase 1. Six libraries that write their styles from scripts were tried on pages of
   their own. With Emotion, styled-components, Stitches, Aphrodite and JSS no rule reached the page

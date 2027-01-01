@@ -447,6 +447,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
                 sheet_id: u64::MAX.saturating_sub(document_order as u64),
                 owner: StylesheetOwner::Inline,
                 owner_node: None,
+                owner_version: 0,
                 source_url: None,
                 requested_url: None,
                 content_type: None,

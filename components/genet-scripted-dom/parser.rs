@@ -222,6 +222,7 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
         }
         let mut anchor = self.anchor.borrow_mut();
         let element = self.element_of(node);
+        self.access.with(|dom| dom.close_style_owner(element));
         if anchor.is_some_and(|anchor| self.element_of(&anchor) == element) {
             *anchor = self.access.with(|dom| dom.parent(element));
         }

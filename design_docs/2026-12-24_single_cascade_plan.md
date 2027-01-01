@@ -244,6 +244,12 @@ engine) and `@namespace`.
 
 ## Progress
 
+- **2026-12-26.** Phase 5. Imports inserted through CSSOM get
+  stable numbers like parsed imports. `genet-livery/src/style/imports.rs` hands the new
+  requests to the document loader. The sheet owner reports nested failures to the event
+  dispatcher. A history step keeps the rules already inserted. Event timing and the
+  remaining sheet work belong to [phase 2 of the sheet plan](2026-12-26_style_sheets_for_scripts_plan.md).
+
 - **2026-12-26.** Phase 5, second half: `livery/src/stylesheet/{import,request_options}.rs`,
   `genet-document-resources/imports.rs`, `genet-livery/src/style/imports.rs`, and for scripts
   `layerName` and `supportsText` of `CSSImportRule`. 962 random pages with imported sheets, layers

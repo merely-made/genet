@@ -50,6 +50,7 @@ fn style_set(dom: &StaticDocument, extra_document_css: &str) -> StyleSet {
             sheet_id: u64::MAX,
             owner: StylesheetOwner::Inline,
             owner_node: None,
+            owner_version: 0,
             source_url: None,
             requested_url: None,
             content_type: None,

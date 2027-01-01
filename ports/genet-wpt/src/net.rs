@@ -61,6 +61,11 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                         let _ = reply.send(do_get(&url).await);
                     });
                 },
+                Ok(Job::GetSheet(request, reply)) => {
+                    tokio::spawn(async move {
+                        let _ = reply.send(do_get_sheet(&request).await);
+                    });
+                },
                 Ok(Job::GetDocument(url, options, reply)) => {
                     tokio::spawn(async move {
                         let _ = reply.send(do_get_document(&url, options).await);
@@ -254,6 +259,31 @@ async fn do_get(url: &str) -> Option<String> {
         .await
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+pub(crate) fn http_get_sheet(request: FetchRequest) -> Option<FetchOutcome> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    worker_jobs().send(Job::GetSheet(request, tx)).ok()?;
+    rx.recv().ok().flatten()
+}
+
+async fn do_get_sheet(sheet: &FetchRequest) -> Option<FetchOutcome> {
+    let request = netfetcher::Request::from_host(sheet)?;
+    let response = netfetcher::fetch(request, &base_context()).await;
+    if response.is_network_error() {
+        return None;
+    }
+    let address = response.url_list.last().map(ToString::to_string);
+    Some(FetchOutcome {
+        network_error: false,
+        status: response.internal_status(),
+        status_text: String::new(),
+        response_type: "basic".to_owned(),
+        url: address.unwrap_or_else(|| sheet.url.clone()),
+        redirected: response.url_list.len() > 1,
+        headers: response.internal_headers().to_vec(),
+        body: response.bytes().await.ok()?.to_vec(),
+    })
 }
 
 fn reason_phrase(status: u16) -> &'static str {
@@ -478,6 +508,7 @@ async fn run_websocket(
 pub enum Job {
     Report(FetchRequest),
     Get(String, std::sync::mpsc::Sender<Option<String>>),
+    GetSheet(FetchRequest, std::sync::mpsc::Sender<Option<FetchOutcome>>),
     GetDocument(
         String,
         script_runtime_api::HtmlDecodeOptions,

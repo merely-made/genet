@@ -9,6 +9,7 @@ use crate::{altsvc, hsts};
 
 use super::cache_phase::Answer;
 use super::exchange::Hop;
+use super::nosniff::refuses_sheet;
 use super::util::header_val;
 
 pub(super) fn record_response_metadata(
@@ -54,6 +55,9 @@ pub(super) async fn finalize_response(
         body,
         cache_state,
     } = answer;
+    if refuses_sheet(request.destination, &headers) {
+        return Response::network_error();
+    }
     let response_type = match cors::evaluate(
         request.origin.as_ref(),
         current_url,

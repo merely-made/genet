@@ -8,6 +8,7 @@ use crate::dom::markup_insertion::{ReadyState, refresh_names};
 use crate::frames;
 use crate::modules::{Loader, Page, STEP_AS_TASK, Step};
 use crate::scripts::{self, Deferred};
+use crate::style_events;
 use crate::{AgentState, NodeId};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -68,7 +69,7 @@ fn set_ready_state<'cx, E: ScriptEngine + 'cx>(
     fire::<E>(cx, page, "document", "readystatechange");
 }
 
-fn fire<'cx, E: ScriptEngine + 'cx>(
+pub(crate) fn fire<'cx, E: ScriptEngine + 'cx>(
     cx: &mut E::CallCx<'cx>,
     page: &Page,
     target: &str,
@@ -87,8 +88,10 @@ fn fire<'cx, E: ScriptEngine + 'cx>(
 
 pub(crate) fn end_parsing<'cx, E: ScriptEngine + 'cx>(loader: &mut Loader<'_, 'cx, E>) {
     refresh_names(loader);
-    checkpoint::image_births_from_call::<E>(loader.cx, &loader.page.agent);
-    loader.page.host.borrow_mut().load.stage = Stage::Deferred;
+    let page = loader.page.clone();
+    checkpoint::image_births_from_call::<E>(loader.cx, &page.agent);
+    style_events::collect(&page.agent, page.realm, &page.host, true);
+    page.host.borrow_mut().load.stage = Stage::Deferred;
     set_ready_state::<E>(loader.cx, &loader.page, ReadyState::Interactive);
 }
 
@@ -140,7 +143,7 @@ pub(crate) fn finish<'cx, E: ScriptEngine + 'cx>(
 ) {
     let mut next = Page::of(agent, realm);
     while let Some(page) = next {
-        if !is_complete(&page) {
+        if !is_complete(&page) || style_events::delays_load(&page) {
             return;
         }
         page.host.borrow_mut().load.stage = Stage::Loaded;

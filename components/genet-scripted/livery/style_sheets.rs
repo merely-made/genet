@@ -3,7 +3,9 @@ use std::cell::Ref;
 use genet_document_resources::StylesheetOwner;
 use genet_livery::AuthorStylesheet;
 use livery::stylesheet::{RuleEdit, RuleMutationError, Stylesheet};
-use script_runtime_api::{StyleSheetFacts, StyleSheetHandler, StyleSheetKey};
+use script_runtime_api::{
+    StyleSheetFacts, StyleSheetHandler, StyleSheetKey, StyleSheetOutcome,
+};
 
 use super::*;
 
@@ -36,6 +38,24 @@ impl LiveryStyleSheets {
             state.invalidate_frame();
         }
         result
+    }
+
+    /// Has the sheet loaded that the rule at the place asks for, if a script has just inserted an
+    /// import there. Its element hears how that went.
+    fn load_import(&self, sheet: StyleSheetKey, index: usize) {
+        let owner = {
+            let state = &mut *self.state.borrow_mut();
+            let wanted = state.styles.wanted_import(sheet, index);
+            let Some((live, wanted)) = state.live_sheets.as_mut().zip(wanted) else {
+                return;
+            };
+            let sheets = &mut live.acquisition;
+            sheets.add_import(wanted.owner, wanted.place, wanted.rule, &wanted.address);
+            NodeId::from_raw(wanted.owner)
+        };
+        if let Some(host) = self.host.upgrade() {
+            host.borrow_mut().dom.note_changed_style_owner(owner);
+        }
     }
 }
 
@@ -82,6 +102,19 @@ impl StyleSheetHandler for LiveryStyleSheets {
         })
     }
 
+    fn outcome(&self, owner: u64) -> Option<StyleSheetOutcome> {
+        self.synchronize();
+        let state = self.state.borrow();
+        let live = state.live_sheets.as_ref();
+        let has_failed = live.is_some_and(|live| live.resources.has_failed_sheet(owner));
+        let mut sheets = state.styles.document_sheets();
+        let sheet = sheets.find(|sheet| sheet.owner_node() == Some(owner));
+        (has_failed || sheet.is_some()).then(|| StyleSheetOutcome {
+            is_loaded: !has_failed,
+            was_asked_for: has_failed || sheet.is_some_and(AuthorStylesheet::was_asked_for),
+        })
+    }
+
     fn set_media(&self, sheet: StyleSheetKey, media: &str) {
         self.change(|styles| styles.set_cssom_sheet_media(sheet, media));
     }
@@ -107,8 +140,11 @@ impl StyleSheetHandler for LiveryStyleSheets {
         rule: &str,
         index: usize,
     ) -> Result<(), RuleMutationError> {
-        self.change(|styles| styles.insert_cssom_rule(sheet, group, rule, index))
-            .map(drop)
+        let place = self.change(|styles| styles.insert_cssom_rule(sheet, group, rule, index))?;
+        if group.is_empty() {
+            self.load_import(sheet, place);
+        }
+        Ok(())
     }
 
     fn delete_rule(

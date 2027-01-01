@@ -223,7 +223,7 @@ impl FetchHandler for DiskFetch {
         let response_type = if t.same_origin {
             "basic"
         } else if req.mode == "no-cors" {
-            if req.destination != Destination::Script {
+            if !matches!(req.destination, Destination::Script | Destination::Style) {
                 (status, headers) = (0, Vec::new());
             }
             "opaque"

@@ -4,6 +4,7 @@ use std::rc::Rc;
 use script_engine_api::{MAIN_REALM, RealmId, ScriptEngine};
 
 use crate::modules::Page;
+use crate::style_events;
 use crate::{AgentState, PendingTraceEvent, Runtime, SharedHost};
 
 pub(crate) trait CheckpointSite {
@@ -43,7 +44,7 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
         if let Some(error) = site.pump() {
             site.report(&format!("Job queue error: {error}"));
         }
-        start_waiting(agent, site);
+        start_loading(agent, site);
         let wakes = std::mem::take(&mut agent.borrow_mut().modules.wakes);
         if wakes.is_empty() {
             break;
@@ -69,11 +70,14 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
     agent.borrow().performing_microtask_checkpoint.set(false);
 }
 
-fn start_waiting(agent: &Rc<RefCell<AgentState>>, site: &impl CheckpointSite) {
-    let holds_requests =
-        |host: &crate::HostState| !host.held_fetches.is_empty() || !host.modules.held().is_empty();
-    for realm in realms_where(site, holds_requests) {
-        if let Some(page) = Page::of(agent, realm) {
+fn start_loading(agent: &Rc<RefCell<AgentState>>, site: &impl CheckpointSite) {
+    for (realm, host) in site.hosts() {
+        style_events::collect(agent, realm, &host, false);
+        let holds_requests = {
+            let host = host.borrow();
+            !host.held_fetches.is_empty() || !host.modules.held().is_empty()
+        };
+        if let Some(page) = holds_requests.then(|| Page::of(agent, realm)).flatten() {
             page.start_waiting();
         }
     }

@@ -5,6 +5,7 @@ mod fragment;
 mod pointer;
 mod scroll;
 mod states;
+mod style_owners;
 
 pub use focus::{PageFocus, flat_parent};
 pub use fragment::fragment_target;
@@ -14,6 +15,7 @@ pub use states::{
     ElementState, FormControl, MeterLevel, TextDirection, Tick, color_well, control_label,
     element_language, heading_level, language_matches, option_label, select_options,
 };
+pub use style_owners::{changed_sheet_owners, is_css_type, is_style, links_a_sheet};
 
 use std::fmt::Debug;
 use std::hash::Hash;

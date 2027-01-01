@@ -42,6 +42,7 @@ pub(crate) struct ReconcileObservation {
 impl ScriptedDom {
     #[inline]
     pub(crate) fn record_source_sensitive_mutation(&mut self, mutation: DomMutation<NodeId>) {
+        self.note_style_owners(&mutation);
         if let Some(observation) = &mut self.reconcile_observation {
             let source = match &mutation {
                 DomMutation::Moved { node, .. }

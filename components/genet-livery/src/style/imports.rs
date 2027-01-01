@@ -1,11 +1,47 @@
 use std::collections::HashMap;
 
-use genet_document_resources::ResolvedStylesheet;
+use genet_document_resources::{ResolvedStylesheet, resolve_url};
 use livery::stylesheet::{CssRule, ImportRule, RuleEdit};
 
 use super::{AuthorStylesheet, StyleSet};
 
+/// A sheet that has to be loaded for an import that a script has inserted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WantedImport {
+    /// The element whose sheet it is, or that brings in the sheet around it.
+    pub owner: u64,
+    /// For each sheet on the way from the element's sheet, which of its imports leads on.
+    pub place: Vec<usize>,
+    pub rule: ImportRule,
+    pub address: String,
+}
+
 impl StyleSet {
+    /// What the import rule at the index waits for, if its sheet was never asked for.
+    pub fn wanted_import(&self, sheet: u64, index: usize) -> Option<WantedImport> {
+        let importer = self.authors.iter().find(|author| author.key() == sheet)?;
+        let CssRule::Import(rule) = importer.items().get(index)? else {
+            return None;
+        };
+        let is_new = rule.number() >= importer.resolved_imports.len();
+        if !is_new || !rule.is_supported() || rule.url().is_empty() {
+            return None;
+        }
+        let mut place = Vec::new();
+        let mut around = importer;
+        while let Some(parent) = around.import_parent {
+            place.push(parent.import_index);
+            around = self.sheet(around.importer?)?;
+        }
+        place.reverse();
+        Some(WantedImport {
+            owner: importer.owner_node?,
+            place,
+            rule: rule.clone(),
+            address: resolve_url(importer.source_url(), rule.url()),
+        })
+    }
+
     /// The key of the sheet that an import rule has brought in, once it is loaded.
     pub fn cssom_imported_sheet(&self, sheet: u64, index: usize) -> Option<u64> {
         let sheet = self.sheet(sheet)?;
@@ -69,6 +105,31 @@ impl StyleSet {
         authors.position(|author| is_imported(author, importer, import_index))
     }
 
+    /// The sheets that count, each one behind those that it imports, which stand there in the
+    /// order of their rules.
+    pub(super) fn sheets_in_use(&self) -> Vec<usize> {
+        let mut sheets = Vec::with_capacity(self.authors.len());
+        for (sheet, author) in self.authors.iter().enumerate() {
+            if author.in_use && author.importer.is_none() {
+                self.add_with_imports(sheet, &mut sheets);
+            }
+        }
+        sheets
+    }
+
+    fn add_with_imports(&self, sheet: usize, sheets: &mut Vec<usize>) {
+        let author = &self.authors[sheet];
+        if !author.resolved_imports.is_empty() {
+            for (_, rule) in author.imports() {
+                let imported = self.imported_sheet(sheet, rule);
+                if let Some(imported) = imported.filter(|imported| !sheets.contains(imported)) {
+                    self.add_with_imports(imported, sheets);
+                }
+            }
+        }
+        sheets.push(sheet);
+    }
+
     /// Puts every imported sheet under the media queries of the rules that lead to it. A sheet
     /// that no rule leads to any more is out of use. Imported sheets stand before the sheet that
     /// imports them.
@@ -108,7 +169,7 @@ fn import_index(importer: &AuthorStylesheet, rule: &ImportRule) -> Option<usize>
         let import = imports.get(*index);
         import.is_some_and(|import| import.authored_url == rule.url())
     };
-    Some(rule.number()?)
+    Some(rule.number())
         .filter(names_it)
         .or_else(|| (0..imports.len()).find(names_it))
 }

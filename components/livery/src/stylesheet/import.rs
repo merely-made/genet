@@ -20,7 +20,7 @@ pub struct ImportRule {
     layer: Option<ImportLayer>,
     supports: Option<(String, bool)>,
     pub(super) media: MediaQueryList,
-    pub(super) number: Option<usize>,
+    pub(super) number: usize,
 }
 
 /// The cascade layer that takes an imported sheet.
@@ -50,7 +50,7 @@ impl ImportRule {
                 layer: attempt(input, read_layer),
                 supports: attempt(input, read_supports),
                 media: MediaQueryList::parse(rest(input)?),
-                number: None,
+                number: 0,
             })
         })
     }
@@ -83,9 +83,9 @@ impl ImportRule {
         &self.media
     }
 
-    /// Its place among the imports of the text that the sheet was read from. A rule that was
-    /// inserted later has none.
-    pub fn number(&self) -> Option<usize> {
+    /// Its place among all imports that the sheet has had: those of the text that it was read
+    /// from, and then those that were inserted.
+    pub fn number(&self) -> usize {
         self.number
     }
 }

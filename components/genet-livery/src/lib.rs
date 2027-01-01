@@ -96,7 +96,7 @@ pub use scroll_geometry::{
 };
 pub use style::{
     ActiveFontFaces, AuthorStylesheet, DraftRefusal, PageColors, PageDefaults, StylePlane,
-    StyleSet, explain_element_cascade, prepare_stylesheet_draft, resolve_styles,
+    StyleSet, WantedImport, explain_element_cascade, prepare_stylesheet_draft, resolve_styles,
     resolve_styles_with_presentational_hints, write_inline_stylesheet,
 };
 pub use text::{

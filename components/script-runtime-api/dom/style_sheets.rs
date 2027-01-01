@@ -23,12 +23,24 @@ pub struct StyleSheetFacts {
     pub is_attached: bool,
 }
 
+/// How it went with the style sheet of an element.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StyleSheetOutcome {
+    /// Whether the sheet is there, and all that it imports.
+    pub is_loaded: bool,
+    /// Whether anything had to be loaded for it.
+    pub was_asked_for: bool,
+}
+
 /// The style sheets of a document as its host keeps them.
 pub trait StyleSheetHandler {
     /// The sheets of a document or of a shadow tree in their order, without the imported ones.
     fn sheets_in(&self, root: u64) -> Vec<StyleSheetKey>;
     fn sheet_of(&self, owner: u64) -> Option<StyleSheetKey>;
     fn facts(&self, sheet: StyleSheetKey) -> Option<StyleSheetFacts>;
+    /// Loads what the sheet of an element needs, if it isn't there yet, and says how that went.
+    /// Nothing for an element that asks for no sheet.
+    fn outcome(&self, owner: u64) -> Option<StyleSheetOutcome>;
     fn set_media(&self, sheet: StyleSheetKey, media: &str);
     fn set_disabled(&self, sheet: StyleSheetKey, disabled: bool);
     /// Shows the rules of a sheet, if there is such a sheet.

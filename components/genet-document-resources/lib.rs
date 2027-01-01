@@ -3,12 +3,21 @@
 use std::collections::{HashMap, HashSet};
 
 pub use genet_host_api::{Destination, ResourceFetcher, ResourceResponse};
-use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
+use layout_dom_api::{
+    DomMutation, LayoutDom, LocalName, Namespace, QuirksMode, changed_sheet_owners,
+};
+use livery::stylesheet::ImportRule;
 
+mod direct_sheets;
 mod imports;
+mod sheet_owner;
+mod sheet_type;
 mod stylesheet_owner;
 mod stylesheet_urls;
-use imports::{ImportTrail, StylesheetOrder, expand_stylesheet};
+use direct_sheets::DirectSheets;
+use imports::ImportLoader;
+use sheet_owner::SheetOwners;
+use sheet_type::SheetTypes;
 use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
 use stylesheet_urls::stylesheet_urls;
 
@@ -42,6 +51,9 @@ pub struct ResolvedStylesheet {
     pub sheet_id: u64,
     pub owner: StylesheetOwner,
     pub owner_node: Option<u64>,
+    /// How often the element was read again. Another number means another sheet, even when the
+    /// text is the same.
+    pub owner_version: u64,
     pub source_url: Option<String>,
     pub requested_url: Option<String>,
     pub content_type: Option<String>,
@@ -182,6 +194,23 @@ pub enum ResourceDiagnostic {
     },
 }
 
+impl ResourceDiagnostic {
+    /// Whether it tells of a sheet that was asked for and can't be used.
+    fn is_failed_sheet(&self) -> bool {
+        matches!(
+            self,
+            Self::LinkedStylesheetUnavailable { .. }
+                | Self::LinkedStylesheetInvalidUtf8 { .. }
+                | Self::LinkedStylesheetUnsupportedContentType { .. }
+                | Self::LinkedStylesheetBodyLimit { .. }
+                | Self::ImportRuleUnavailable { .. }
+                | Self::ImportRuleInvalidUtf8 { .. }
+                | Self::ImportRuleUnsupportedContentType { .. }
+                | Self::ImportRuleBodyLimit { .. }
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResourceLimits {
     pub max_import_depth: usize,
@@ -225,6 +254,8 @@ pub struct ResolvedDocumentResources {
     pub stylesheets: Vec<ResolvedStylesheet>,
     pub resources: Vec<ResolvedResource>,
     pub frames: Vec<ResolvedFrame>,
+    /// The elements whose sheet, or one that it imports, was asked for and didn't come.
+    pub failed_sheet_owners: Vec<u64>,
     pub diagnostics: Vec<ResourceDiagnostic>,
 }
 
@@ -298,6 +329,8 @@ pub struct RetainedResourceResolution {
     owners: HashMap<u64, ResourceOwnerFact>,
     owner_order: Vec<u64>,
     invalidated_owners: HashSet<u64>,
+    sheet_owners: SheetOwners,
+    has_new_imports: bool,
     responses: Answers,
     resolved: Option<ResolvedDocumentResources>,
 }
@@ -400,27 +433,43 @@ impl RetainedResourceResolution {
         mutations: &[DomMutation<D::NodeId>],
     ) {
         for mutation in mutations {
+            let mut changed = changed_sheet_owners(dom, mutation)
+                .into_iter()
+                .map(|node| dom.opaque_id(node))
+                .collect::<Vec<_>>();
             if let DomMutation::Inserted { node, .. } = mutation
                 && dom.is_live(*node)
             {
-                let mut facts = HashMap::new();
-                let mut order = Vec::new();
                 collect_resource_owner_facts(
                     dom,
                     *node,
                     document_url,
-                    &mut facts,
-                    &mut order,
+                    &self.sheet_owners,
+                    &mut HashMap::new(),
+                    &mut changed,
                     true,
                 );
-                self.invalidated_owners.extend(
-                    facts
-                        .keys()
-                        .filter(|id| self.owners.contains_key(id))
-                        .copied(),
-                );
             }
+            changed.retain(|id| self.owners.contains_key(id));
+            self.invalidated_owners.extend(changed);
         }
+    }
+
+    /// Adds an import that a script has inserted into a sheet of the element. `place` says for
+    /// each sheet on the way there which of its imports leads on, `address` where the import is
+    /// to be found. An answer that it isn't there is asked for again.
+    pub fn add_import(&mut self, owner: u64, place: Vec<usize>, rule: ImportRule, address: &str) {
+        self.sheet_owners.add_import(owner, place, rule);
+        self.has_new_imports = true;
+        let asked = (address.to_owned(), Destination::Style);
+        if self.responses.get(&asked).is_some_and(Option::is_none) {
+            self.responses.remove(&asked);
+        }
+    }
+
+    /// Whether imports have been added that no answer knows of yet.
+    pub fn has_new_imports(&self) -> bool {
+        self.has_new_imports
     }
 
     pub fn reconcile<D: LayoutDom, Fetch: ResourceFetcher + ?Sized>(
@@ -430,27 +479,30 @@ impl RetainedResourceResolution {
         fetcher: &Fetch,
         limits: ResourceLimits,
     ) -> &ResolvedDocumentResources {
-        if self.document_url.as_deref() != document_url {
-            self.responses.clear();
-            self.owners.clear();
-            self.owner_order.clear();
-            self.invalidated_owners.clear();
-            self.resolved = None;
+        let document_url_changed = self.document_url.as_deref() != document_url;
+        if document_url_changed {
             self.document_url = document_url.map(str::to_owned);
         }
         let limits_changed = self.limits != Some(limits);
         self.limits = Some(limits);
+        let has_new_imports = std::mem::take(&mut self.has_new_imports);
+        for &owner in &self.invalidated_owners {
+            self.sheet_owners.renew(owner, document_url);
+        }
         let mut next_owners = HashMap::new();
         let mut next_order = Vec::new();
         collect_resource_owner_facts(
             dom,
             dom.document(),
             document_url,
+            &self.sheet_owners,
             &mut next_owners,
             &mut next_order,
             true,
         );
         if !limits_changed
+            && !document_url_changed
+            && !has_new_imports
             && self.owners == next_owners
             && self.owner_order == next_order
             && self.invalidated_owners.is_empty()
@@ -488,6 +540,9 @@ impl RetainedResourceResolution {
             }
         }
 
+        let sheet_owners = next_order.iter().filter(|id| next_owners[*id].is_stylesheet());
+        self.sheet_owners.follow(sheet_owners.copied(), document_url);
+
         let mut reached = HashSet::new();
         let mut fetch = |url: &str, destination| {
             let asked = (url.to_owned(), destination);
@@ -503,6 +558,7 @@ impl RetainedResourceResolution {
             Some(&mut fetch),
             limits,
             self.acquisition,
+            &self.sheet_owners,
         );
         self.responses.retain(|asked, _| reached.contains(asked));
         self.owners = next_owners;
@@ -553,6 +609,7 @@ fn collect_resource_owner_facts<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
     document_url: Option<&str>,
+    sheet_owners: &SheetOwners,
     facts: &mut HashMap<u64, ResourceOwnerFact>,
     order: &mut Vec<u64>,
     document_resources: bool,
@@ -573,8 +630,9 @@ fn collect_resource_owner_facts<D: LayoutDom>(
     let fact = if let Some(sheet) = inline_stylesheet(dom, node) {
         Some(ResourceOwnerFact::InlineStyle(sheet))
     } else if let Some(link) = stylesheet_link(dom, node) {
+        let base = sheet_owners.base(dom.opaque_id(node), document_url);
         Some(ResourceOwnerFact::LinkedStyle {
-            url: resolve_url(document_url, &link.href),
+            url: resolve_url(base, &link.href),
             authored_url: link.href,
             media: link.media,
         })
@@ -612,11 +670,22 @@ fn collect_resource_owner_facts<D: LayoutDom>(
         facts.insert(id, fact);
         order.push(id);
     }
+    let mut look_into = |node, document_resources| {
+        collect_resource_owner_facts(
+            dom,
+            node,
+            document_url,
+            sheet_owners,
+            facts,
+            order,
+            document_resources,
+        );
+    };
     for child in dom.dom_children(node) {
-        collect_resource_owner_facts(dom, child, document_url, facts, order, document_resources);
+        look_into(child, document_resources);
     }
     if let Some(root) = dom.shadow_root(node) {
-        collect_resource_owner_facts(dom, root, document_url, facts, order, false);
+        look_into(root, false);
     }
 }
 
@@ -727,6 +796,16 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
 }
 
 impl ResolvedDocumentResources {
+    fn note_failed_sheet(&mut self, owner: Option<u64>) {
+        let known = &self.failed_sheet_owners;
+        let owner = owner.filter(|owner| !known.contains(owner));
+        self.failed_sheet_owners.extend(owner);
+    }
+
+    pub fn has_failed_sheet(&self, owner: u64) -> bool {
+        self.failed_sheet_owners.contains(&owner)
+    }
+
     pub fn files(&self, kind: ResourceKind) -> impl Iterator<Item = (String, Vec<u8>)> + '_ {
         self.resources
             .iter()
@@ -808,6 +887,7 @@ impl ResolvedDocumentResources {
             None,
             ResourceLimits::default(),
             Acquisition::Resolver,
+            &SheetOwners::default(),
         )
     }
 
@@ -875,6 +955,7 @@ where
         Some(fetch),
         limits,
         Acquisition::Resolver,
+        &SheetOwners::default(),
     )
 }
 
@@ -884,6 +965,7 @@ fn collect<D>(
     mut fetch: Option<&mut ResponseFetcher<'_>>,
     limits: ResourceLimits,
     acquisition: Acquisition,
+    owners: &SheetOwners,
 ) -> ResolvedDocumentResources
 where
     D: LayoutDom,
@@ -892,31 +974,23 @@ where
         document_url: document_url.map(str::to_owned),
         ..Default::default()
     };
-    let mut direct_sheets = Vec::new();
-    collect_stylesheets(
-        dom,
-        dom.document(),
+    let types = SheetTypes {
+        quirky_page: document_url.filter(|_| dom.quirks_mode() == QuirksMode::Quirks),
+    };
+    let mut direct = DirectSheets {
         document_url,
-        &mut fetch,
-        &mut direct_sheets,
-        &mut result.diagnostics,
+        fetch: &mut fetch,
         limits,
-    );
-
-    let mut order = StylesheetOrder::default();
-    let mut cached_sheets = HashMap::<String, Option<ResourceResponse>>::new();
-    for sheet in direct_sheets {
-        let mut sheet = sheet;
-        sheet.sheet_id = order.allocate_sheet_id();
-        expand_stylesheet(
-            sheet,
-            &mut fetch,
-            &mut cached_sheets,
-            &mut ImportTrail::default(),
-            limits,
-            &mut order,
-            &mut result,
-        );
+        types,
+        owners,
+        result: &mut result,
+        sheets: Vec::new(),
+    };
+    direct.read(dom, dom.document());
+    let sheets = direct.sheets;
+    let mut loader = ImportLoader::new(&mut fetch, limits, types, owners, &mut result);
+    for sheet in sheets {
+        loader.add(sheet);
     }
 
     let mut cached = Answers::new();
@@ -941,101 +1015,6 @@ where
         );
     }
     result
-}
-
-fn collect_stylesheets<D>(
-    dom: &D,
-    node: D::NodeId,
-    document_url: Option<&str>,
-    fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    sheets: &mut Vec<ResolvedStylesheet>,
-    diagnostics: &mut Vec<ResourceDiagnostic>,
-    limits: ResourceLimits,
-) where
-    D: LayoutDom,
-{
-    if let Some(sheet) = inline_stylesheet(dom, node) {
-        sheets.push(ResolvedStylesheet {
-            sheet_id: 0,
-            owner: StylesheetOwner::Inline,
-            owner_node: Some(dom.opaque_id(node)),
-            source_url: document_url.map(str::to_owned),
-            requested_url: None,
-            content_type: None,
-            media: sheet.media,
-            imports: Vec::new(),
-            import_parent: None,
-            text: sheet.text,
-            document_order: 0,
-        });
-    }
-
-    if let Some(link) = stylesheet_link(dom, node) {
-        let authored_url = link.href;
-        let resolved_url = resolve_url(document_url, &authored_url);
-        match fetch.as_deref_mut() {
-            None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetNoByteAuthority {
-                authored_url,
-                resolved_url,
-            }),
-            Some(fetch) => match fetch(&resolved_url, Destination::Style) {
-                Some(response) if !is_css_response(response.content_type.as_deref()) => {
-                    diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnsupportedContentType {
-                        authored_url,
-                        resolved_url,
-                        content_type: response.content_type.unwrap_or_default(),
-                    });
-                },
-                Some(response) if response.bytes.len() > limits.max_stylesheet_bytes => {
-                    diagnostics.push(ResourceDiagnostic::LinkedStylesheetBodyLimit {
-                        authored_url,
-                        resolved_url,
-                        max_bytes: limits.max_stylesheet_bytes,
-                    });
-                },
-                Some(response) => match String::from_utf8(response.bytes) {
-                    Ok(text) => sheets.push(ResolvedStylesheet {
-                        sheet_id: 0,
-                        owner: StylesheetOwner::Linked,
-                        owner_node: Some(dom.opaque_id(node)),
-                        source_url: Some(response.final_url),
-                        requested_url: Some(resolved_url),
-                        content_type: response.content_type,
-                        media: link.media,
-                        imports: Vec::new(),
-                        import_parent: None,
-                        text,
-                        document_order: 0,
-                    }),
-                    Err(_) => diagnostics.push(ResourceDiagnostic::LinkedStylesheetInvalidUtf8 {
-                        authored_url,
-                        resolved_url,
-                    }),
-                },
-                None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnavailable {
-                    authored_url,
-                    resolved_url,
-                }),
-            },
-        }
-    }
-
-    for child in dom.dom_children(node) {
-        collect_stylesheets(dom, child, document_url, fetch, sheets, diagnostics, limits);
-    }
-    if let Some(root) = dom.shadow_root(node) {
-        collect_stylesheets(dom, root, document_url, fetch, sheets, diagnostics, limits);
-    }
-}
-
-fn is_css_response(content_type: Option<&str>) -> bool {
-    content_type.is_none_or(|content_type| {
-        content_type
-            .split_once(';')
-            .map_or(content_type, |(primary, _)| primary)
-            .trim()
-            .eq_ignore_ascii_case("text/css")
-    })
 }
 
 fn collect_document_resources<D>(
@@ -1746,7 +1725,8 @@ mod tests {
 
     #[test]
     fn non_css_link_response_does_not_enter_the_cascade() {
-        let document = StaticDocument::parse(r#"<link rel="stylesheet" href="not-css">"#);
+        let document =
+            StaticDocument::parse(r#"<!DOCTYPE html><link rel="stylesheet" href="not-css">"#);
         let mut fetch = |url: &str, _| {
             Some(
                 ResourceResponse::new(url, b"<html>not a stylesheet</html>".to_vec())

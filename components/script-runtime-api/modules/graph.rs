@@ -13,7 +13,7 @@ use super::{
 use crate::fetch::{FetchOutcome, encode_outcome};
 use crate::request_client::Client;
 use crate::scripts::{self, ScriptResult, classic};
-use crate::{NodeId, document_load, worker};
+use crate::{NodeId, document_load, style_events, worker};
 
 struct Failure {
     value: Held,
@@ -57,6 +57,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
             Some(Step::Root(load, script)) => self.root_found(load, script),
             Some(Step::Ended(owner, end)) => self.end_script(owner, end),
             Some(Step::Settled(id, outcome)) => self.settle_page_fetch(id, &outcome),
+            Some(Step::StyleEvents) => style_events::send(self),
             Some(Step::Advance) | None => {},
         }
         document_load::advance(self);

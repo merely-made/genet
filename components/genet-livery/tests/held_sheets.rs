@@ -8,6 +8,7 @@ fn sheet(sheet_id: u64, node: u64, text: &str) -> ResolvedStylesheet {
         sheet_id,
         owner: StylesheetOwner::Inline,
         owner_node: Some(node),
+        owner_version: 0,
         source_url: None,
         requested_url: None,
         content_type: None,

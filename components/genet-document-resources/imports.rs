@@ -3,124 +3,151 @@ use std::collections::HashMap;
 use genet_host_api::{Destination, ResourceResponse};
 use livery::stylesheet::{ImportRule, leading_imports};
 
+use crate::sheet_owner::SheetOwners;
+use crate::sheet_type::SheetTypes;
 use crate::{
     ResolvedDocumentResources, ResolvedImportRule, ResolvedStylesheet, ResourceDiagnostic,
-    ResourceLimits, ResponseFetcher, StylesheetImportParent, StylesheetOwner, is_css_response,
-    resolve_url,
+    ResourceLimits, ResponseFetcher, StylesheetImportParent, StylesheetOwner, resolve_url,
 };
 
-/// The sheets around the one that is read, by their addresses.
-#[derive(Default)]
-pub(crate) struct ImportTrail {
-    active: Vec<String>,
-    depth: usize,
-}
-
-#[derive(Default)]
-pub(crate) struct StylesheetOrder {
+/// Finds the sheets that other sheets import and puts them into the result.
+pub(crate) struct ImportLoader<'a, 'b, 'c> {
+    pub(crate) fetch: &'a mut Option<&'b mut ResponseFetcher<'c>>,
+    pub(crate) limits: ResourceLimits,
+    types: SheetTypes<'a>,
+    pub(crate) owners: &'a SheetOwners,
+    pub(crate) result: &'a mut ResolvedDocumentResources,
+    cached: HashMap<String, Option<ResourceResponse>>,
     document_order: u64,
     next_sheet_id: u64,
 }
 
-impl StylesheetOrder {
-    pub(crate) fn allocate_sheet_id(&mut self) -> u64 {
-        let id = self.next_sheet_id;
-        self.next_sheet_id = self.next_sheet_id.saturating_add(1);
-        id
-    }
+/// The way to the sheet that is read: the addresses of the sheets around it, and which of their
+/// imports leads on.
+#[derive(Default)]
+struct ImportTrail {
+    active: Vec<String>,
+    place: Vec<usize>,
 }
 
-/// Adds the sheet to the result, behind the sheets that it imports.
-pub(crate) fn expand_stylesheet(
-    mut sheet: ResolvedStylesheet,
-    fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
-    trail: &mut ImportTrail,
-    limits: ResourceLimits,
-    order: &mut StylesheetOrder,
-    result: &mut ResolvedDocumentResources,
-) {
-    let source_url = sheet.source_url.clone();
-    let entered = source_url
-        .clone()
-        .filter(|source| !trail.active.contains(source));
-    let left_at = trail.active.len();
-    trail.active.extend(entered);
-
-    let (imports, some_are_late) = leading_imports(&sheet.text);
-    let resolved = |import: &ImportRule| ResolvedImportRule {
-        authored_url: import.url().to_owned(),
-        resolved_url: resolve_url(source_url.as_deref(), import.url()),
-        child_sheet_id: None,
-    };
-    sheet.imports = imports.iter().map(resolved).collect();
-    if some_are_late {
-        result
-            .diagnostics
-            .push(ResourceDiagnostic::ImportRuleOutOfOrder {
-                source_url: source_url.clone(),
-            });
-    }
-    for (import_index, import) in imports.iter().enumerate() {
-        if !import.is_supported() || import.url().is_empty() {
-            continue;
-        }
-        if !import.request_options().is_empty() {
-            result
-                .diagnostics
-                .push(ResourceDiagnostic::ImportRuleUnsupportedCondition {
-                    source_url: source_url.clone(),
-                    authored_url: import.url().to_owned(),
-                    condition: import.request_options().to_owned(),
-                });
-            continue;
-        }
-        let request = SheetRequest {
-            source_url: &source_url,
-            rule: &sheet.imports[import_index],
+impl<'a, 'b, 'c> ImportLoader<'a, 'b, 'c> {
+    pub(crate) fn new(
+        fetch: &'a mut Option<&'b mut ResponseFetcher<'c>>,
+        limits: ResourceLimits,
+        types: SheetTypes<'a>,
+        owners: &'a SheetOwners,
+        result: &'a mut ResolvedDocumentResources,
+    ) -> Self {
+        Self {
+            fetch,
             limits,
-        };
-        let (response, text) = match request.answer(fetch, cached, trail) {
-            Ok(answer) => answer,
-            Err(diagnostic) => {
-                result.diagnostics.push(diagnostic);
-                continue;
-            },
-        };
-        let sheet_id = order.allocate_sheet_id();
-        let import_parent = StylesheetImportParent {
-            sheet_id: sheet.sheet_id,
-            import_index,
-        };
-        let media = import.media().to_string();
-        let child = ResolvedStylesheet {
-            sheet_id,
-            owner: StylesheetOwner::Imported,
-            owner_node: sheet.owner_node,
-            source_url: Some(response.final_url),
-            requested_url: Some(sheet.imports[import_index].resolved_url.clone()),
-            content_type: response.content_type,
-            media: (!media.is_empty()).then_some(media),
-            imports: Vec::new(),
-            import_parent: Some(import_parent),
-            text,
+            types,
+            owners,
+            result,
+            cached: HashMap::new(),
             document_order: 0,
-        };
-        sheet.imports[import_index].child_sheet_id = Some(sheet_id);
-        trail.depth += 1;
-        expand_stylesheet(child, fetch, cached, trail, limits, order, result);
-        trail.depth -= 1;
+            next_sheet_id: 0,
+        }
     }
-    sheet.document_order = order.document_order;
-    order.document_order = order.document_order.saturating_add(1);
-    result.stylesheets.push(sheet);
-    trail.active.truncate(left_at);
+
+    /// Adds the sheet of an element to the result, behind the sheets that it imports.
+    pub(crate) fn add(&mut self, sheet: ResolvedStylesheet) {
+        self.expand(sheet, &mut ImportTrail::default());
+    }
+
+    fn expand(&mut self, mut sheet: ResolvedStylesheet, trail: &mut ImportTrail) {
+        sheet.sheet_id = self.next_sheet_id;
+        self.next_sheet_id = self.next_sheet_id.saturating_add(1);
+        let source_url = sheet.source_url.clone();
+        let entered = source_url
+            .clone()
+            .filter(|source| !trail.active.contains(source));
+        let left_at = trail.active.len();
+        trail.active.extend(entered);
+
+        let (mut imports, some_are_late) = leading_imports(&sheet.text);
+        let added = sheet
+            .owner_node
+            .map(|owner| self.owners.added_imports(owner, &trail.place));
+        imports.extend(added.into_iter().flatten().cloned());
+        let resolved = |import: &ImportRule| ResolvedImportRule {
+            authored_url: import.url().to_owned(),
+            resolved_url: resolve_url(source_url.as_deref(), import.url()),
+            child_sheet_id: None,
+        };
+        sheet.imports = imports.iter().map(resolved).collect();
+        if some_are_late {
+            self.result
+                .diagnostics
+                .push(ResourceDiagnostic::ImportRuleOutOfOrder {
+                    source_url: source_url.clone(),
+                });
+        }
+        for (import_index, import) in imports.iter().enumerate() {
+            if !import.is_supported() || import.url().is_empty() {
+                continue;
+            }
+            if !import.request_options().is_empty() {
+                self.result
+                    .diagnostics
+                    .push(ResourceDiagnostic::ImportRuleUnsupportedCondition {
+                        source_url: source_url.clone(),
+                        authored_url: import.url().to_owned(),
+                        condition: import.request_options().to_owned(),
+                    });
+                continue;
+            }
+            let request = SheetRequest {
+                source_url: &source_url,
+                rule: &sheet.imports[import_index],
+                limits: self.limits,
+                types: self.types,
+            };
+            let (response, text) = match request.answer(self.fetch, &mut self.cached, trail) {
+                Ok(answer) => answer,
+                Err(diagnostic) => {
+                    if self.fetch.is_some() && diagnostic.is_failed_sheet() {
+                        self.result.note_failed_sheet(sheet.owner_node);
+                    }
+                    self.result.diagnostics.push(diagnostic);
+                    continue;
+                },
+            };
+            let media = import.media().to_string();
+            let child = ResolvedStylesheet {
+                sheet_id: 0,
+                owner: StylesheetOwner::Imported,
+                owner_node: sheet.owner_node,
+                owner_version: sheet.owner_version,
+                source_url: Some(response.final_url),
+                requested_url: Some(sheet.imports[import_index].resolved_url.clone()),
+                content_type: response.content_type,
+                media: (!media.is_empty()).then_some(media),
+                imports: Vec::new(),
+                import_parent: Some(StylesheetImportParent {
+                    sheet_id: sheet.sheet_id,
+                    import_index,
+                }),
+                text,
+                document_order: 0,
+            };
+            sheet.imports[import_index].child_sheet_id = Some(self.next_sheet_id);
+            trail.place.push(import_index);
+            self.expand(child, trail);
+            trail.place.pop();
+        }
+        sheet.document_order = self.document_order;
+        self.document_order = self.document_order.saturating_add(1);
+        self.result.stylesheets.push(sheet);
+        trail.active.truncate(left_at);
+    }
 }
 
 struct SheetRequest<'a> {
     source_url: &'a Option<String>,
     rule: &'a ResolvedImportRule,
     limits: ResourceLimits,
+    types: SheetTypes<'a>,
 }
 
 impl SheetRequest<'_> {
@@ -133,7 +160,7 @@ impl SheetRequest<'_> {
         let source_url = || self.source_url.clone();
         let authored_url = || self.rule.authored_url.clone();
         let resolved_url = || self.rule.resolved_url.clone();
-        if trail.depth >= self.limits.max_import_depth {
+        if trail.place.len() >= self.limits.max_import_depth {
             return Err(ResourceDiagnostic::ImportRuleDepthLimit {
                 source_url: source_url(),
                 resolved_url: resolved_url(),
@@ -153,7 +180,7 @@ impl SheetRequest<'_> {
                 resolved_url: resolved_url(),
             });
         };
-        if !is_css_response(response.content_type.as_deref()) {
+        if !self.types.accept(&response) {
             return Err(ResourceDiagnostic::ImportRuleUnsupportedContentType {
                 source_url: source_url(),
                 authored_url: authored_url(),

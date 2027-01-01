@@ -177,6 +177,7 @@ impl StyleSet {
                 sheet_id: document_order as u64,
                 owner: StylesheetOwner::Inline,
                 owner_node: None,
+                owner_version: 0,
                 source_url: None,
                 requested_url: None,
                 content_type: None,
@@ -229,8 +230,8 @@ impl StyleSet {
         named.add_keyframes(None, self.ua.keyframes(), None);
         named.add_counter_styles(None, self.ua.counter_styles());
         let mut source_order = 0_u64;
-        let sheets = self.authors.iter().enumerate();
-        for (index, author) in sheets.filter(|(_, sheet)| sheet.in_use) {
+        for index in self.sheets_in_use() {
+            let author = &self.authors[index];
             self.diagnostics.extend_from_slice(author.diagnostics());
             self.rules.extend(author.reindexed_rules(source_order));
             self.rule_sheets.resize(self.rules.len(), Some(index));
@@ -303,6 +304,7 @@ impl StyleSet {
 mod author_sheets;
 mod imports;
 mod sheets;
+pub use imports::WantedImport;
 pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
 pub use sheets::AuthorStylesheet;
 mod explanation;
@@ -1288,6 +1290,7 @@ mod tests {
                 sheet_id,
                 owner: StylesheetOwner::Linked,
                 owner_node: Some(sheet_id),
+                owner_version: 0,
                 source_url: Some(source_url.to_owned()),
                 requested_url: Some(source_url.to_owned()),
                 content_type: Some("text/css".to_owned()),

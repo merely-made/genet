@@ -1095,25 +1095,24 @@ fn run_parsed_with<E: ScriptEngine>(
     }
     rt.run_microtasks();
     match completion {
-        None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs),
+        None => drive_virtual(rt, &render, drive_deadline()),
+        Some(cs) => drive_wall(rt, &render, cs, drive_deadline()),
     }
 }
 
-fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -> HarnessOutcome {
+fn drive_virtual<E: ScriptEngine>(
+    rt: &mut Runtime<E>,
+    render: &RenderSession,
+    deadline: Duration,
+) -> HarnessOutcome {
     let start = Instant::now();
     let clock = rt.clock();
     let mut now_ms = rt.timer_time_ms();
     let mut skipped_ms = now_ms;
     let mut turns = 0u64;
-    let mut stop_reason = "harness-incomplete";
     loop {
-        if start.elapsed() >= drive_deadline() {
-            rt.fail_all_pending("test timed out");
-            rt.run_microtasks();
-            let _ = rt.pump_workers();
-            stop_reason = "drive-deadline";
-            break;
+        if start.elapsed() >= deadline {
+            return stop_at_deadline(rt, false);
         }
         turns += 1;
         harness_gc_turn(rt, turns);
@@ -1183,31 +1182,25 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
         now_ms += step;
         skipped_ms += step;
     }
-    finish_drive(rt, stop_reason)
+    finish_drive(rt)
 }
 
 fn drive_wall<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
     cs: &dyn CompletionSource,
+    deadline: Duration,
 ) -> HarnessOutcome {
     let start = Instant::now();
-    let deadline = drive_deadline();
     let skipping = rt.clock();
     let elapsed_ms =
         |start: Instant| (Instant::now().saturating_duration_since(start)).as_millis() as f64;
     let mut turns = 0u64;
-    let mut stop_reason = "harness-incomplete";
     loop {
         turns += 1;
         harness_gc_turn(rt, turns);
         if elapsed_ms(start) >= deadline.as_millis() as f64 {
-            rt.fail_all_pending("test timed out");
-            rt.fail_all_websockets();
-            rt.run_microtasks();
-            let _ = rt.pump_workers();
-            stop_reason = "drive-deadline";
-            break;
+            return stop_at_deadline(rt, true);
         }
         rt.run_microtasks();
         let mut delivery_error = None;
@@ -1367,20 +1360,26 @@ fn drive_wall<E: ScriptEngine>(
             }
         }
     }
-    finish_drive(rt, stop_reason)
+    finish_drive(rt)
 }
 
-fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>, stop_reason: &'static str) -> HarnessOutcome {
-    let results = rt.results();
-    if stop_reason == "drive-deadline" {
-        return HarnessOutcome::Stopped {
-            results,
-            reason: stop_reason,
-            message: rt
-                .harness_completion()
-                .and_then(|completion| completion.message),
-        };
+fn stop_at_deadline<E: ScriptEngine>(rt: &mut Runtime<E>, close_sockets: bool) -> HarnessOutcome {
+    let outcome = HarnessOutcome::Stopped {
+        results: rt.results(),
+        reason: "drive-deadline",
+        message: rt.harness_completion().and_then(|completion| completion.message),
+    };
+    rt.fail_all_pending("test timed out");
+    if close_sockets {
+        rt.fail_all_websockets();
     }
+    rt.run_microtasks();
+    let _ = rt.pump_workers();
+    outcome
+}
+
+fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>) -> HarnessOutcome {
+    let results = rt.results();
     match rt.harness_completion() {
         Some(HarnessCompletion { status: 0, .. }) => HarnessOutcome::Ran(results),
         Some(HarnessCompletion { status: 2, message }) => HarnessOutcome::Stopped {
@@ -1395,7 +1394,7 @@ fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>, stop_reason: &'static str) -> 
         },
         None => HarnessOutcome::Stopped {
             results,
-            reason: stop_reason,
+            reason: "harness-incomplete",
             message: None,
         },
     }
@@ -1623,6 +1622,9 @@ fn truncate(s: &str, max: usize) -> String {
 }
 
 #[cfg(test)]
+mod deadline;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1747,7 +1749,7 @@ late.step_timeout(function() {
 }, 11000);
 </script>"#;
 
-    fn real_testharness_source() -> String {
+    pub(super) fn real_testharness_source() -> String {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
         fs::read_to_string(root.join("resources/testharness.js")).expect("real WPT harness")
     }

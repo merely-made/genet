@@ -85,7 +85,7 @@ landing notes and the Realms status history, is archived whole as
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Fast changes to a page from a script](2026-12-26_script_dom_speed_plan.md): one call into the host per plain move, an index of ids and names, named elements behind the window, built; `insertAdjacentHTML`, `cloneNode` and `querySelectorAll` open.
 - [Members that scripts expect](2026-12-26_everyday_members_plan.md): `closest`, tables, form lists, numbers and dates, navigator, idle callbacks, `ResizeObserver`, history, dialogs, popovers, `innerText`, `ElementInternals` and the ARIA members, built; console, document creation, token lists and traversal tested on both engines. The rarer interfaces remain open.
-- [Windows that pages open](2026-12-26_opened_windows_plan.md): `window.open`, links and forms with a new target, names, openers and closing, several top windows, tested on both engines. Shared site agents and live child sessions passed the sign-in tests. Children survive the opener and can open another child. See D1 for the report format and web-test mismatch.
+- [Windows that pages open](2026-12-26_opened_windows_plan.md): `window.open`, links and forms with a new target, names, openers and closing, several top windows, tested on both engines. Shared site agents and live child sessions passed the sign-in tests. Children survive the opener and can open another child. See D1 for the report format and web-test mismatch and D2 for results at the drive deadline.
 - [Component model](2026-10-20_component_model_plan.md): reactions, creation and upgrade by the standard, customized built-ins, `ElementInternals`, form-associated elements and scoped registries landed; `slotchange` and focus delegation tested on both engines. Declarative attachment remains open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): headed integration (P3) open. Async timing (P1) landed with the page modules plan; XML and foreign scripts (P2) are in the XML documents plan.
@@ -209,6 +209,8 @@ the plans retired that day; open items were carried to a live plan first.
 - **WPT file acceptance requires successful harness completion.** Keep the
   overall callback status separate from individual assertions. An incomplete
   worker report can contain only passing assertions and still have timed out.
+  Record assertions before cancelling pending work. Callbacks triggered by
+  cancellation can report both passes and failures. See [opened windows D2](2026-12-26_opened_windows_plan.md#decisions).
   Honor long-timeout metadata before evaluating testharness, or configure the
   cached timeout before tests start. Compare matched runner/settings pairs and
   retain missing subtests explicitly. See E3 in the Encoding API plan.

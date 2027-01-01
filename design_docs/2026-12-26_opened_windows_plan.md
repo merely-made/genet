@@ -1,6 +1,6 @@
 # Windows that pages open
 
-**Status (2026-12-31).** Partial. Both engines passed the focused tests for
+**Status (2027-01-01).** Partial. Both engines passed the focused tests for
 opening, naming, closing, sharing storage at creation, links, forms, policy
 callbacks and exchanging messages across sites. The default answer is still
 `Refuse`. The web tests include failures and timeouts. A host can take a
@@ -8,7 +8,8 @@ live child session. A sign-in form accepted text and sent the result
 back across sites on both engines. Child sessions can survive the
 opener and admit a further window through their own policy. Opener
 policy reports reached an HTTPS collector. Some reports differ from the
-web tests. See D1 and What remains.
+web tests. See D1 and What remains. D2 sets the cutoff for reporting
+assertions in a file that reaches the drive deadline.
 
 About 460 files of the web platform tests open a window, and
 sign-in and payment pages depend on it. This plan gives Genet several top windows, those of one
@@ -36,6 +37,14 @@ What binds it:
   accessed whom.
 
   Links: area web platform · plans opened-windows P4 · summary Use HTML's field names and type for access reports.
+
+- **D2. Results at the drive deadline (Mark, 2027-01-01).**
+  Cancelling a fetch in a form test can make a promise handler report
+  either a pass or a failure after time has run out. Mark answered
+  "Publish only results recorded before cancellation, keep the file timeout, and retain the current deadlines and GC cadence."
+  Outcome is new. The same cutoff applies to virtual and served runs.
+
+  Links: area web platform · plans opened-windows P2 · summary Save the assertions before the runner cancels pending work.
 
 ## Design
 
@@ -133,6 +142,11 @@ the named leftovers are all that fails in `html/browsers/the-window-object/open-
 `target` on links, forms and `base`, `rel=noopener`, `noreferrer` and `opener`, sandbox flags for popups,
 the use of the activation, and session storage. Done when a click on `<a target=_blank>` asks the host the
 same question as `open`, and the tests in `fetch/metadata` that open a window run.
+
+For a test that reaches the drive deadline, save the assertions already
+reported, then cancel pending work. Done when a fetch rejection can
+neither add to nor replace those assertions on either engine, and the
+file still reports the deadline even if cleanup completes the harness.
 
 ### 3. Hosts
 
@@ -242,6 +256,13 @@ leftovers.
   Genet aborts the navigation and retires a popup that must separate.
   It does not present an error document for that popup.
 
+- 2027-01-01. In `ports/genet-wpt/src/harness.rs`, both drive loops
+  used to read results after `fail_all_pending`. That method runs a microtask
+  checkpoint in `components/script-runtime-api/lib.rs`. A pending
+  header lookup in a form test could therefore report a rejection
+  caused by the runner. A page can also treat that rejection as success.
+  Matching the error text cannot distinguish these from real assertions.
+
 ## Progress
 
 - 2026-12-26: plan.
@@ -295,3 +316,9 @@ leftovers.
   Tests of a forbidden sandboxed response failed on both engines before
   the check above and passed afterwards. Report-only and explicit
   permission to escape the sandbox still allowed the response.
+
+- 2027-01-01. The WPT runner saves results before cancelling pending
+  requests in both drive loops. Both engines retained the original pass
+  and failure when a fetch rejection triggered further assertions.
+  The file still timed out. The form submission file can reach the
+  deadline before a header lookup finishes.

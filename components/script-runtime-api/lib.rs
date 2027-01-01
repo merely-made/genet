@@ -45,6 +45,7 @@ mod fetch;
 mod file_reader;
 mod forbidden;
 pub mod form_encoding;
+mod focus;
 mod form_data;
 mod form_submission;
 pub use form_submission::FormKeyModifiers;
@@ -66,6 +67,7 @@ mod pointer_input;
 mod policy;
 mod request_client;
 mod scripts;
+mod scroll;
 mod secure_context;
 mod selector;
 mod streams;
@@ -218,12 +220,15 @@ pub struct HostState {
     pub console: Vec<String>,
     pub viewport_scroll: (f32, f32),
     pub viewport_size: (f32, f32),
+    pub(crate) view_events: scroll::ViewEvents,
     pub window_metrics: Option<SharedWindowMetrics>,
     pub scroll_into_view: Option<NodeId>,
     pub dom: ScriptedDom,
     /// What the fragment of the page's address points to.
     pub target_node: Option<NodeId>,
     pub(crate) focused_node: Option<NodeId>,
+    pub(crate) enters_frame: bool,
+    pub(crate) focus_start: Option<NodeId>,
     pub(crate) focus_cue: genet_events::focus::FocusCue,
     pub pointer: Option<(f32, f32)>,
     /// What got the focus and has to be scrolled into view with the next layout.
@@ -341,6 +346,11 @@ impl HostState {
 
     pub fn page_focus(&self) -> PageFocus<NodeId> {
         self.focused_node
+            .filter(|&id| self.dom.is_live(id))
+            .filter(|&id| {
+                !self.dom.element_name(id).is_some_and(|name| &*name.local == "iframe")
+                    && !self.agent.upgrade().is_some_and(|a| a.borrow().host_sleeps(self))
+            })
             .filter(|&id| FocusScope::new(&self.dom, self.dom.document()).available(id))
             .map(|id| PageFocus::on(&self.dom, id, self.focus_cue.shows()))
             .unwrap_or_default()
@@ -699,6 +709,9 @@ pub(crate) struct AgentState {
     pub(crate) dom_adoption: dom::adoption::AgentDomState,
     pub(crate) events: Rc<RefCell<genet_events::Registry>>,
     pub(crate) pointers: pointer_input::Pointers,
+    pub(crate) window_blurred: bool,
+    /// The windows that gave up focus to whatever surrounds their page, by their root.
+    pub(crate) focus_outside: std::collections::HashSet<RealmId>,
     /// The control in which an input method is composing text.
     pub(crate) composing: Option<NodeId>,
     pub(crate) foreign_invoker: Option<Rc<RefCell<Box<dyn genet_events::Invoker>>>>,
@@ -1375,10 +1388,13 @@ impl<E: ScriptEngine> Runtime<E> {
         delta_y: f64,
         delta_mode: u32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_event_task_top("__dispatchWheel", &[
+        let Some((realm, _)) = dom::adoption::owner_host(&self.host, NodeId::from_raw(raw_node_id)) else {
+            return Ok(false);
+        };
+        let v = self.call_event_task(realm, "__dispatchWheel", &[
             &raw_node_id.to_string(), &x.to_string(), &y.to_string(),
             &delta_x.to_string(), &delta_y.to_string(), &delta_mode.to_string(),
-        ])?;
+        ]).map_err(|error| self.engine_error(&error.to_string()))?;
         let proceed = self.task_boolean(&v)?;
         self.perform_microtask_checkpoint();
         Ok(proceed)
@@ -1799,6 +1815,7 @@ impl<E: ScriptEngine> Runtime<E> {
             Some(format!("now_ms={now_ms}")),
         );
         self.flush_autofocus()?;
+        self.send_view_events()?;
         self.publish_webgl_completions();
         let mut ran = 0usize;
         for agent in self.site_agents() {
@@ -1854,7 +1871,7 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn has_animation_frame_callbacks(&mut self) -> Result<bool, E::Error> {
-        if self.autofocus_pending() {
+        if self.autofocus_pending() || self.view_events_pending() {
             return Ok(true);
         }
         for agent in self.site_agents() {

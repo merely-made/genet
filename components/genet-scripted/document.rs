@@ -599,6 +599,8 @@ impl ResourceFetcher for EmptyResourceFetcher {
 #[cfg(feature = "livery")]
 mod authoring;
 #[cfg(feature = "livery")]
+mod input;
+#[cfg(feature = "livery")]
 mod windows;
 #[cfg(feature = "livery")]
 pub use windows::LiveWindow;
@@ -1290,190 +1292,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.cssom.scroll()
     }
 
-    pub fn scroll_for_key(&mut self, key: ScrollKey) -> bool {
-        let (_, height) = self.cssom.viewport();
-        let current = self.cssom.scroll();
-        let next = match key {
-            ScrollKey::Up => (current.0, current.1 - 40.0),
-            ScrollKey::Down => (current.0, current.1 + 40.0),
-            ScrollKey::Left => (current.0 - 40.0, current.1),
-            ScrollKey::Right => (current.0 + 40.0, current.1),
-            ScrollKey::PageUp => (current.0, current.1 - height as f32 * 0.9),
-            ScrollKey::PageDown => (current.0, current.1 + height as f32 * 0.9),
-            ScrollKey::Home => (0.0, 0.0),
-            ScrollKey::End => (0.0, f32::MAX),
-        };
-        self.cssom.scroll_to(next.0, next.1);
-        let moved = self.cssom.scroll() != current;
-        if moved {
-            self.rt.host().borrow_mut().viewport_scroll = self.cssom.scroll();
-        }
-        moved
-    }
-
     pub fn current_document_address(&self) -> String {
         let host = self.rt.host().borrow();
         NavigationFragment::parse(host.base_url.as_deref().unwrap_or("about:blank")).script_visible_url
     }
     pub fn document_resolution_base(&self) -> Option<String> {
         self.rt.host().borrow().document_base_url()
-    }
-    fn host_focus_is_current(&self, node: NodeId) -> bool {
-        let host = self.rt.host().borrow();
-        genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(node)
-    }
-    fn clear_host_focus_step(&mut self) -> bool {
-        if let Some(node) = self.rt.focused_node() {
-            let _ = self.rt.dispatch_host_focus_step(node.raw(), false);
-            true
-        } else { false }
-    }
-    pub fn clear_host_focus(&mut self) {
-        if self.clear_host_focus_step() {
-            self.rt.finish_host_input();
-        }
-    }
-    /// A press on `node`: what can have the focus there gets it, and otherwise nothing has it.
-    pub fn focus_host_node(&mut self, node: NodeId) -> bool {
-        self.rt.note_focus_press(node);
-        let focused = self.rt.focused_node();
-        let target = self.with_dom(|dom| {
-            genet_events::focus::FocusScope::new(dom, dom.document()).having(focused).pointer(node)
-        });
-        if target.is_none() {
-            self.clear_host_focus();
-        }
-        target.is_some_and(|node| self.move_focus_to(node))
-    }
-    fn move_focus_to(&mut self, node: NodeId) -> bool {
-        if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
-        if self.rt.focused_node() == Some(node) { return true; }
-        self.clear_host_focus_step();
-        if !self.host_focus_is_current(node) { self.rt.finish_host_input(); return false; }
-        if self.rt.dispatch_host_focus_step(node.raw(), true).unwrap_or(false) {
-            if !self.host_focus_is_current(node) {
-                let _ = self.rt.dispatch_host_focus_step(node.raw(), false);
-                self.rt.finish_host_input();
-                return false;
-            }
-            self.rt.finish_host_input();
-            true
-        } else { self.rt.finish_host_input(); false }
-    }
-    pub fn host_editable_focus(&self) -> bool {
-        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
-            && self.with_dom(|dom| dom.can_user_edit_text_control(node)))
-    }
-    pub fn host_text_input_state(&self) -> Option<genet_render::text_input::SessionTextInputState> {
-        let node = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node))?;
-        self.with_dom(|dom| {
-            let editing = dom.form_control_editing_value(node)?;
-            let focus = match editing.selection_direction {
-                layout_dom_api::SelectionDirection::Backward => editing.selection_start,
-                _ => editing.selection_end,
-            }.unwrap_or_else(|| editing.value.encode_utf16().count().min(u32::MAX as usize) as u32);
-            let byte = genet_scripted_dom::form_edit_byte_offset_from_utf16(&editing.value, focus);
-            let caret = self.cssom.text_control_caret(dom, node, byte)?;
-            genet_render::text_input::text_input_state(dom, node, caret)
-        })
-    }
-    pub fn host_selected_text(&self) -> Option<String> {
-        self.rt.focused_node()
-            .filter(|node| self.host_focus_is_current(*node))
-            .and_then(|node| self.with_dom(|dom| genet_render::text_input::selected_text(dom, node)))
-            .or_else(|| self.text_under_selection())
-    }
-    pub fn host_has_focus(&self) -> bool { self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)) }
-    pub fn host_focused_is_textarea(&self) -> bool {
-        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
-            && self.with_dom(|dom| dom.element_name(node).is_some_and(|name| name.local.as_str() == "textarea")))
-    }
-    pub fn host_text_input(&mut self, operation: &str, text: &str, input_type: &str) -> bool {
-        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
-        if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
-        let result = self.rt.dispatch_host_text_edit(node.raw(), operation, text, input_type).unwrap_or_else(|_| "rejected".into());
-        if !self.host_focus_is_current(node) { self.clear_host_focus(); }
-        self.rt.finish_host_input();
-        self.drain_validation_reports();
-        self.flush_dom_capture();
-        result != "rejected"
-    }
-    pub fn host_composition(&mut self, phase: &str, text: &str) -> bool {
-        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
-        if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
-        let _ = self.rt.dispatch_host_composition(node.raw(), phase, text);
-        if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
-        self.rt.finish_host_input();
-        true
-    }
-    pub fn host_has_preedit(&self) -> bool { self.rt.is_composing() }
-    pub fn cancel_host_preedit(&mut self) -> bool {
-        if !self.rt.is_composing() { return false; }
-        if let Some(node) = self.rt.focused_node() {
-            let _ = self.rt.dispatch_host_composition(node.raw(), "compositionend", "");
-        }
-        self.rt.finish_host_input();
-        true
-    }
-    pub fn move_host_focus(&mut self, backward: bool) -> bool {
-        let current = self.rt.focused_node();
-        let next = self.with_dom(|dom| {
-            genet_events::focus::FocusScope::new(dom, dom.document())
-                .sequential_where(current, backward, true, |node| {
-                    self.cssom.fragment_rect(node)
-                        .is_some_and(|[_, _, w, h]| w > 0.0 && h > 0.0)
-                })
-        });
-        if let Some(node) = next {
-            self.rt.note_focus_key(node);
-            let moved = self.move_focus_to(node);
-            if moved {
-                self.rt.host().borrow_mut().focus_to_show = Some(node);
-            }
-            moved
-        } else {
-            self.clear_host_focus();
-            false
-        }
-    }
-    pub fn dispatch_host_key(
-        &mut self,
-        key: &str,
-        down: bool,
-        repeat: bool,
-        alt: bool,
-        ctrl: bool,
-        meta: bool,
-        shift: bool,
-    ) -> bool {
-        let Some(node) = self.rt.focused_node() else {
-            return false;
-        };
-        if !self.host_focus_is_current(node) {
-            self.clear_host_focus();
-            return false;
-        }
-        let allowed = self
-            .rt
-            .dispatch_host_key_step(
-                node.raw(),
-                key,
-                down,
-                repeat,
-                script_runtime_api::FormKeyModifiers {
-                    alt,
-                    ctrl,
-                    meta,
-                    shift,
-                },
-            )
-            .unwrap_or(false);
-        if !self.host_focus_is_current(node) {
-            self.clear_host_focus();
-        }
-        self.drain_validation_reports();
-        self.flush_dom_capture();
-        !allowed
     }
     pub fn click_target_at(&self, x: f32, y: f32) -> Option<NodeId> {
         self.cssom.activation_target_at(&self.rt, x, y)

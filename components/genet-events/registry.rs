@@ -158,29 +158,31 @@ impl Registry {
     }
 
     pub fn has_listener(&self, target: TargetKey, event_type: &str) -> bool {
-        self.lists
-            .get(&target)
-            .is_some_and(|list| list.iter().any(|l| *l.event_type == *event_type))
+        self.listeners(target, event_type, None).next().is_some()
+    }
+
+    pub(crate) fn listeners<'a>(
+        &'a self,
+        target: TargetKey,
+        event_type: &'a str,
+        fallback: Option<&'a str>,
+    ) -> impl Iterator<Item = &'a Rc<Listener>> {
+        let list = self.lists.get(&target).map(Vec::as_slice).unwrap_or_default();
+        let name = match fallback {
+            Some(legacy) if !list.iter().any(|l| *l.event_type == *event_type) => legacy,
+            _ => event_type,
+        };
+        list.iter().filter(move |l| *l.event_type == *name)
     }
 
     pub fn snapshot(&self, target: TargetKey, event_type: &str) -> Vec<Rc<Listener>> {
-        self.lists
-            .get(&target)
-            .map(|list| {
-                list.iter()
-                    .filter(|l| *l.event_type == *event_type)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.listeners(target, event_type, None).cloned().collect()
     }
 
     pub fn has_non_passive(&self, targets: &[TargetKey], event_type: &str) -> bool {
-        targets.iter().any(|t| {
-            self.lists.get(t).is_some_and(|list| {
-                list.iter()
-                    .any(|l| *l.event_type == *event_type && !l.passive)
-            })
+        let fallback = crate::trusted_fallback(event_type);
+        targets.iter().any(|&target| {
+            self.listeners(target, event_type, fallback).any(|l| !l.passive)
         })
     }
 

@@ -21,6 +21,11 @@ pub struct EventInit {
     pub activation_event: bool,
 }
 
+/// Alternate listener name for a trusted input event.
+pub fn trusted_fallback(event_type: &str) -> Option<&'static str> {
+    (event_type == "wheel").then_some("mousewheel")
+}
+
 pub struct Invocation<'a> {
     pub listener: &'a Listener,
     pub dispatch: u64,
@@ -41,6 +46,11 @@ pub struct InvokeResult {
 
 pub trait Invoker {
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult;
+
+    /// An older name for the same event, only at targets without a listener for its type.
+    fn fallback_type(&self) -> Option<&'static str> {
+        None
+    }
 
     fn listener_generation(&self, _target: TargetKey, _listener: &Listener) -> Option<u64> {
         None
@@ -84,6 +94,7 @@ pub fn dispatch_walk(
     invoker: &mut dyn Invoker,
 ) -> DispatchOutcome {
     let items = Rc::new(path.items);
+    let fallback = invoker.fallback_type();
     let mut stop = event.stop_propagation || event.stop_immediate;
     let mut stop_immediate = event.stop_immediate;
     let mut canceled = event.canceled;
@@ -124,7 +135,11 @@ pub fn dispatch_walk(
             }
             let target = items[..=index].iter().rev().find_map(|i| i.adjusted);
             registry.borrow_mut().set_current(dispatch_id, Some(item.target));
-            let listeners = registry.borrow().snapshot(item.target, &event.event_type);
+            let listeners: Vec<_> = registry
+                .borrow()
+                .listeners(item.target, &event.event_type, fallback)
+                .cloned()
+                .collect();
             for listener in listeners {
                 if listener.is_removed() {
                     continue;

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style>
+* { margin: 0; padding: 0; }
+body { height: 500px; }
+iframe { position: absolute; left: 200px; top: 100px; width: 300px; height: 200px; border: 0; }
+#input, #last { position: absolute; left: 0; top: 200px; width: 150px; height: 20px; }
+#last { top: 400px; }
+</style>
+<input id=input>
+<iframe id=frame sandbox=allow-scripts srcdoc="<!DOCTYPE html><style>* { margin: 0 }
+  #field { display: block; width: 150px; height: 20px }</style><input id=field>
+  <script src='log.js'></script>
+  <script>say = function(text) { parent.postMessage('inner ' + text, '*'); };</script>"></iframe>
+<input id=last>
+<script>var frame_name = 'outer ';</script>
+<script src="log.js"></script>
+<script>
+onmessage = function(event) { console.log(event.data); };
+var actions = [
+  ['move', 5, 205], ['down'], ['up'],
+  ['move', 205, 105], ['down'], ['up'],
+  ['eval', 'say(document.activeElement.id + document.hasFocus())'],
+  ['press', 'x'], ['press', 'Tab'], ['press', 'Shift+Tab'],
+  ['move', 206, 105], ['move', 5, 205], ['down'], ['up'],
+  ['eval', 'say(document.activeElement.id + document.hasFocus())'],
+];
+</script>

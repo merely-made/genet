@@ -272,6 +272,7 @@ struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
     foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>,
     agent: Rc<RefCell<AgentState>>,
     from_task: bool,
+    fallback: Option<&'static str>,
     activation: Option<genet_scripted_dom::activation::Activation>,
     dispatch_id: Option<u64>,
 }
@@ -297,6 +298,8 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
 }
 
 impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
+    fn fallback_type(&self) -> Option<&'static str> { self.fallback }
+
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult {
         self.dispatch_id = Some(call.dispatch);
         if call.listener.owner != Owner::SCRIPT {
@@ -435,7 +438,9 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
                 .with_dom(|dom| dom.is_live(node).then(|| RelatedNode::new(dom, node))),
             _ => None,
         };
-        let is_heard = event.activation_event || registry.borrow().has_type(&event_type);
+        let fallback = if has('t') { genet_events::trusted_fallback(&event_type) } else { None };
+        let is_heard = event.activation_event || registry.borrow().has_type(&event_type)
+            || fallback.is_some_and(|name| registry.borrow().has_type(name));
         if !is_heard && !leaves_a_shadow_tree(cx, target, related.as_ref())? {
             return cx.make_string(if event.canceled { "10" } else { "00" });
         }
@@ -481,7 +486,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             failure: None,
             foreign,
             agent,
-            from_task,
+            from_task, fallback,
             activation: None,
             dispatch_id: None,
         };

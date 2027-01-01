@@ -80,9 +80,27 @@ pub trait GeometryHandler {
 
     fn client_rects(&self, node: u64) -> Vec<[f32; 4]>;
 
+    fn rendered_for_focus(&self, node: u64) -> bool {
+        !self.client_rects(node).is_empty()
+    }
+
     fn metrics(&self, node: u64) -> Option<ElementMetrics>;
 
     fn set_scroll(&self, node: u64, left: Option<f32>, top: Option<f32>);
+
+    /// Scroll from the hit box outwards. Return the new viewport offset if any box moved.
+    fn scroll_from(&self, _node: u64, _dx: f32, _dy: f32) -> Option<(f32, f32)> {
+        None
+    }
+
+    fn has_scroll_targets(&self) -> bool {
+        false
+    }
+
+    /// In order of first movement, with None standing for the document.
+    fn take_scroll_targets(&self) -> Vec<Option<u64>> {
+        Vec::new()
+    }
 
     fn viewport_scroll(&self) -> (f32, f32);
 
@@ -279,7 +297,8 @@ impl<E: ScriptEngine> NativeFn<E> for Metrics {
         let Some(node) = cx.owned_node(&value)? else {
             return cx.make_string("");
         };
-        let Some(m) = handler::<E>(cx).and_then(|h| h.metrics(node.raw())) else {
+        let geometry = node.host().borrow().geometry.clone();
+        let Some(m) = geometry.and_then(|h| h.metrics(node.raw())) else {
             return cx.make_string("");
         };
         let parent = m.offset_parent.map_or(-1.0, |id| id as f64);
@@ -310,8 +329,11 @@ impl<E: ScriptEngine> NativeFn<E> for SetScroll {
         if let Some(node) = cx.owned_node(&value)? {
             let left = number_arg::<E>(cx, 1)?;
             let top = number_arg::<E>(cx, 2)?;
-            if let Some(handler) = handler::<E>(cx) {
+            let geometry = node.host().borrow().geometry.clone();
+            if let Some(handler) = geometry {
                 handler.set_scroll(node.raw(), left, top);
+                let scroll = handler.viewport_scroll();
+                node.with_host(|host| host.viewport_scroll = scroll);
             }
         }
         Ok(cx.undefined())

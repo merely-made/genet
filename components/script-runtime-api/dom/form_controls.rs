@@ -24,9 +24,13 @@ impl<E: ScriptEngine> NativeFn<E> for PublishFocus {
         if let Some(node) = cx.owned_node(&value)? {
             let shows = cx.arg(1);
             let shows = cx.value_to_string(&shows)?;
+            let descends = cx.arg(2);
+            let descends = cx.value_to_string(&descends)? == "true";
             node.with_host(|host| {
                 host.focused_node = (node.id() != host.dom.document()).then_some(node.id());
+                host.enters_frame = descends && host.focused_node.is_some();
                 if let Some(id) = host.focused_node {
+                    host.focus_start = None;
                     let scope =
                         genet_events::focus::FocusScope::new(&host.dom, host.dom.document());
                     host.focus_cue
@@ -101,9 +105,6 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
                     "available" => scope.available(id).then_some(id),
                     "current" => scope.focusable(id).then_some(id),
                     "holds" => scope.held_in_shadow(id),
-                    "next" | "previous" => scope.sequential(
-                        (id != dom.document()).then_some(id), action == "previous", true
-                    ),
                     _ => None,
                 }
             });

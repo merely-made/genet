@@ -90,24 +90,25 @@ pub(crate) fn resolve_owner<C: CallCx + ?Sized>(
     cx: &mut C,
     raw: u64,
 ) -> Result<OwnedNode, C::Error> {
+    let node = find_owner(cx, raw)?;
+    let realm = cx.current_realm();
+    let agent = node.host.borrow().agent.upgrade();
+    if agent.is_some_and(|agent| !agent.borrow().frames.same_origin(realm, node.realm)) {
+        return Err(cx.error("SecurityError: cross-origin DOM access"));
+    }
+    Ok(node)
+}
+
+/// For the browser's own steps, which also cross into documents of other origins.
+pub(crate) fn find_owner<C: CallCx + ?Sized>(cx: &mut C, raw: u64) -> Result<OwnedNode, C::Error> {
     let Some(start) = current_host(cx) else {
         return Err(cx.error("DOM host is unavailable"));
     };
     let id = NodeId::from_raw(raw);
-    let Some((owner, host)) = owner_host(&start, id) else {
+    let Some((realm, host)) = owner_host(&start, id) else {
         return Err(cx.error("DOM node is no longer live"));
     };
-    let realm = cx.current_realm();
-    if let Some(agent) = start.borrow().agent.upgrade() {
-        if !agent.borrow().frames.same_origin(realm, owner) {
-            return Err(cx.error("SecurityError: cross-origin DOM access"));
-        }
-    }
-    Ok(OwnedNode {
-        host,
-        realm: owner,
-        id,
-    })
+    Ok(OwnedNode { host, realm, id })
 }
 
 pub(crate) fn current_host<C: CallCx + ?Sized>(cx: &C) -> Option<SharedHost> {

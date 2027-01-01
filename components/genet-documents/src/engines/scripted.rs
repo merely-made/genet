@@ -272,6 +272,9 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     fn scroll_by(&mut self, dx: f32, dy: f32) -> bool {
         self.doc.scroll_by(dx, dy)
     }
+    fn scroll_at(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        self.doc.scroll_at(x, y, dx, dy)
+    }
     fn scroll_for_key(&mut self, key: SessionScrollKey) -> bool {
         self.doc.scroll_for_key(scripted_scroll_key(key))
     }
@@ -348,8 +351,8 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         session_click(self.use_pointer(release, x, y, SessionModifiers::default()).click)
     }
     fn focus_input(&mut self, focused: bool) {
+        self.doc.set_window_focus(focused);
         if !focused {
-            self.doc.clear_host_focus();
             self.pending_key_text = None;
             self.release_pointer();
         }
@@ -373,6 +376,9 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         repeat: bool,
     ) -> document_session_api::SessionEffect {
         use document_session_api::{SessionButtonState, SessionEffect, SessionKey};
+        if !self.doc.window_has_focus() {
+            return SessionEffect::Ignored;
+        }
         let name = windows::key_name(&key);
         let had_focus = self.doc.host_has_focus();
         if state == SessionButtonState::Released { self.pending_key_text = None; }
@@ -394,7 +400,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         };
         let escape = matches!(&key, SessionKey::Escape);
         let handled = match key {
-            SessionKey::Tab => self.doc.move_host_focus(modifiers.shift),
+            SessionKey::Tab if unmodified => self.doc.move_host_focus(modifiers.shift),
             SessionKey::Escape => self.cancel_input(),
             SessionKey::Enter if unmodified && self.doc.host_focused_is_textarea() =>
                 self.doc.host_text_input("insert", "\n", "insertLineBreak"),

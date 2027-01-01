@@ -10,7 +10,8 @@ mod trace;
 mod tests;
 
 pub use dispatch::{
-    dispatch, dispatch_walk, DispatchOutcome, EventInit, Invocation, InvokeResult, Invoker, Phase,
+    dispatch, dispatch_walk, trusted_fallback, DispatchOutcome, EventInit, Invocation, InvokeResult,
+    Invoker, Phase,
 };
 pub use path::{build_path, composed_path, EventPath, PathItem, RelatedNode};
 pub use registry::{Listener, ListenerSpec, Owner, Registry, TargetKey};

@@ -116,7 +116,7 @@ impl FrameState {
             .find_map(|(&realm, &id)| (context == id).then_some(realm))
     }
 
-    pub(super) fn root_of(&self, realm: RealmId) -> RealmId {
+    pub(crate) fn root_of(&self, realm: RealmId) -> RealmId {
         self.tree
             .as_ref()
             .and_then(|tree| tree.top_of(self.context_of(realm)?))

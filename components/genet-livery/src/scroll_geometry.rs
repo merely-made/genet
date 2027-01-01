@@ -1,7 +1,7 @@
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, ScrollPlace};
-use livery::values::{Direction, Display, WritingMode};
+use livery::values::{Direction, Display, Overflow, WritingMode};
 
 use self::extent::{ScrollAxes, ScrollableContent, Scroller};
 use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
@@ -52,6 +52,41 @@ pub fn clamp_element_scroll_offset<Id: Copy + Eq + Hash>(
         .principal_box(node)
         .map_or(buckram::FlowAxes::HORIZONTAL_LTR, |id| boxes[id].flow);
     ScrollAxes::of(style, flow).clamp(offset, range)
+}
+
+/// The first box with room for a user scroll. The caller handles the viewport.
+pub fn scroll_step<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    offsets: &HashMap<D::NodeId, (f32, f32)>,
+    hit: D::NodeId,
+    delta: (f32, f32),
+    holds_page: impl Fn(D::NodeId) -> bool,
+) -> Option<(D::NodeId, (f32, f32))>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let allows = |overflow| matches!(overflow, Overflow::Auto | Overflow::Scroll);
+    std::iter::once(hit)
+        .chain(carriers(fragments, hit))
+        .find_map(|node| {
+            let style = styles.get(node)?;
+            let x = allows(style.overflow_x);
+            let y = allows(style.overflow_y);
+            if (!x && !y) || holds_page(node) {
+                return None;
+            }
+            let max = scroll_metrics(dom, styles, fragments, node)?.max_offset();
+            let old = offsets.get(&node).copied().unwrap_or_default();
+            let wanted = (
+                old.0 + if x { delta.0 } else { 0.0 },
+                old.1 + if y { delta.1 } else { 0.0 },
+            );
+            let next = clamp_element_scroll_offset(style, fragments, node, wanted, max);
+            (next != old).then_some((node, next))
+        })
 }
 
 pub fn page_extent<Id: Copy + Eq + Hash>(

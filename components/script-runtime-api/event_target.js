@@ -161,7 +161,8 @@
       var store = current && evApply(evGet, callbackStores, [current]);
       var listener = store && store[b];
       if (!listener) return '0';
-      var callback = listener.callback;
+      var callback = listener.callback, originalType = state.type;
+      state.type = listener.type;
       if (listener.once) delete store[b];
       state.target = d ? state.standIn || resolveKey(d, g) : null;
       state.currentTarget = current;
@@ -183,8 +184,8 @@
         if (keep) { exception = ex; threw = 8; }
         else reportException(ex, '', 'Uncaught (in listener): ');
       } finally {
-        if (keep) evApply(evSet, pending, [c, { slot: slot, previous: previous, exception: exception }]);
-        else { slot.value = previous; state.isPassive = false; }
+        if (keep) evApply(evSet, pending, [c, { slot: slot, previous: previous, exception: exception, type: originalType }]);
+        else { slot.value = previous; state.isPassive = false; state.type = originalType; }
       }
       return evString(eventBits(state) + threw);
     }
@@ -197,6 +198,7 @@
       } finally {
         frame.slot.value = frame.previous;
         finished.isPassive = false;
+        finished.type = frame.type;
       }
       return evString(eventBits(finished));
     }
@@ -215,6 +217,7 @@
       (state.isStoppedNow ? 'i' : '') + (state.isCanceled ? 'x' : '') + (activation ? 'a' : '');
     if (source === 'script') flags += 'j';
     if (source === 'host') flags += 'h';
+    if (state.isTrusted) flags += 't';
     if (state.endsAtDisabled) flags += 'd';
     if (related) flags += 'r';
     var out = '00', savedPath = pathObjects, parentKeys = '';

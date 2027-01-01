@@ -132,7 +132,6 @@
     prompt(message = '', value = '') { idl.text(message); idl.text(value); return null; },
     print() {},
     stop() {},
-    focus() {},
     blur() {},
     close() {},
     captureEvents() {},

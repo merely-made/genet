@@ -1,0 +1,110 @@
+> move 5 205
+outer pointerout body from input b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer pointerover input from body b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer pointerenter input from body b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mouseout body from input b0/0 d0 at 5,205
+outer mouseover input from body b0/0 d0 at 5,205
+outer mouseenter input from body b0/0 d0 at 5,205
+outer pointermove input from - b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mousemove input from - b0/0 d0 at 5,205
+> down
+outer pointerdown input from - b0/1 d0 at 5,205 p1 mouse primary 1x1 0.5
+outer mousedown input from - b0/1 d1 at 5,205
+outer focus input from -
+outer focusin input from -
+> up
+outer pointerup input from - b0/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mouseup input from - b0/0 d1 at 5,205
+outer click input from - b0/0 d1 at 5,205 p1 mouse other 1x1 0
+> move 205 105
+outer pointerout input from frame b-1/0 d0 at 205,105 p1 mouse primary 1x1 0
+outer pointerleave input from frame b-1/0 d0 at 205,105 p1 mouse primary 1x1 0
+outer pointerover frame from input b-1/0 d0 at 205,105 p1 mouse primary 1x1 0
+outer pointerenter frame from input b-1/0 d0 at 205,105 p1 mouse primary 1x1 0
+outer mouseout input from frame b0/0 d0 at 205,105
+outer mouseleave input from frame b0/0 d0 at 205,105
+outer mouseover frame from input b0/0 d0 at 205,105
+outer mouseenter frame from input b0/0 d0 at 205,105
+inner pointerover field from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner pointerenter document from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner pointerenter html from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner pointerenter body from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner pointerenter field from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner mouseover field from - b0/0 d0 at 5,5
+inner mouseenter document from - b0/0 d0 at 5,5
+inner mouseenter html from - b0/0 d0 at 5,5
+inner mouseenter body from - b0/0 d0 at 5,5
+inner mouseenter field from - b0/0 d0 at 5,5
+inner pointermove field from - b-1/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner mousemove field from - b0/0 d0 at 5,5
+> down
+outer blur input from -
+outer focusout input from -
+outer blur window
+inner pointerdown field from - b0/1 d0 at 5,5 p1 mouse primary 1x1 0.5
+inner mousedown field from - b0/1 d1 at 5,5
+inner focus window
+inner focus field from -
+inner focusin field from -
+> up
+inner pointerup field from - b0/0 d0 at 5,5 p1 mouse primary 1x1 0
+inner mouseup field from - b0/0 d1 at 5,5
+inner click field from - b0/0 d1 at 5,5 p1 mouse other 1x1 0
+> eval say(document.activeElement.id + document.hasFocus())
+outer frametrue
+> press x
+inner input field
+> press Tab
+outer focus window
+outer focus last from -
+outer focusin last from -
+inner change field
+inner blur field from -
+inner focusout field from -
+inner blur window
+> press Shift+Tab
+outer blur last from -
+outer focusout last from -
+outer blur window
+inner focus window
+inner focus field from -
+inner focusin field from -
+> move 206 105
+inner pointermove field from - b-1/0 d0 at 6,5 p1 mouse primary 1x1 0
+inner mousemove field from - b0/0 d0 at 6,5
+> move 5 205
+outer pointerout frame from input b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer pointerleave frame from input b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer pointerover input from frame b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer pointerenter input from frame b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mouseout frame from input b0/0 d0 at 5,205
+outer mouseleave frame from input b0/0 d0 at 5,205
+outer mouseover input from frame b0/0 d0 at 5,205
+outer mouseenter input from frame b0/0 d0 at 5,205
+outer pointermove input from - b-1/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mousemove input from - b0/0 d0 at 5,205
+inner pointerout field from - b-1/0 d0 at -195,105 p1 mouse primary 1x1 0
+inner pointerleave field from - b-1/0 d0 at -195,105 p1 mouse primary 1x1 0
+inner pointerleave body from - b-1/0 d0 at -195,105 p1 mouse primary 1x1 0
+inner pointerleave html from - b-1/0 d0 at -195,105 p1 mouse primary 1x1 0
+inner pointerleave document from - b-1/0 d0 at -195,105 p1 mouse primary 1x1 0
+inner mouseout field from - b0/0 d0 at -195,105
+inner mouseleave field from - b0/0 d0 at -195,105
+inner mouseleave body from - b0/0 d0 at -195,105
+inner mouseleave html from - b0/0 d0 at -195,105
+inner mouseleave document from - b0/0 d0 at -195,105
+> down
+outer pointerdown input from - b0/1 d0 at 5,205 p1 mouse primary 1x1 0.5
+outer mousedown input from - b0/1 d1 at 5,205
+outer focus window
+outer focus input from -
+outer focusin input from -
+inner blur field from -
+inner focusout field from -
+inner blur window
+> up
+outer pointerup input from - b0/0 d0 at 5,205 p1 mouse primary 1x1 0
+outer mouseup input from - b0/0 d1 at 5,205
+outer click input from - b0/0 d1 at 5,205 p1 mouse other 1x1 0
+> eval say(document.activeElement.id + document.hasFocus())
+outer inputtrue

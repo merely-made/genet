@@ -10,10 +10,16 @@
   var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
-  function setFocusRef(ref, shows) {
-    if (!ref) focusedChild = null;
+  var focusFact = globalThis.__focusFact;
+  delete globalThis.__focusFact;
+  var focusSteps = globalThis.__agentTimers;
+  if (focusSteps.focusGeneration === undefined) focusSteps.focusGeneration = 0;
+  function setFocusRef(ref, shows, child, told, force) {
+    focusedChild = child || null;
+    toldFrame = !!told;
+    forcedFocus = !!force;
     hostFocusedRef = ref;
-    publishFocus(ref || docRef, shows);
+    publishFocus(ref || docRef, shows, !!child);
   }
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
   var focusBody = globalThis.__documentBody, focusRoot = globalThis.__documentElement;
@@ -282,6 +288,14 @@
       platform.registry = pageRegistry;
       platform.readFocus = function() { return projectedFocus(docRef); };
       platform.changeFocus = changeFocus;
+      platform.focusDocument = function() { return docRef; };
+      platform.focused = currentFocus;
+      platform.toldFrame = function() { return toldFrame; };
+      platform.setFocus = setFocusRef;
+      platform.endEdit = finishEdit;
+      platform.clearFocus = function() { if (formBindings) formBindings.blur(); setFocusRef(null); };
+      platform.tellFocus = fireFocus;
+      platform.tellWindow = function(type) { eventCore.fire(globalThis, 'Event', type, {__proto__:null}); };
       platform.layers = layers;
       platform.blurElement = blurElement;
       platform.readCookie = function() { return nativeReadCookie(); };
@@ -291,6 +305,7 @@
       platform.drainHandlerChanges = drainHandlerChanges;
       platform.eraseWindowListeners = function() { eraseListeners(bodyLoadWindow); };
       privateSet(documentPlatforms, document, platform);
+      privateSet(documentPlatforms, docRef, platform);
     };
   }
   function documentPlatformFor(doc) {
@@ -2882,7 +2897,10 @@
       return (platform && platform.readFocus()) || wrapNode(focusBody(ref) || focusRoot(ref));
     }
   });
-  Document.prototype.hasFocus = function() { return this === document; };
+  Document.prototype.hasFocus = function() {
+    var platform = documentPlatformFor(this);
+    return !!platform && !!focusFact(platform.focusDocument(), 'has');
+  };
   Object.defineProperty(Document.prototype, 'defaultView', {
     get: function() {
       var platform = documentPlatformFor(this);
@@ -6360,19 +6378,14 @@
   };
 
   globalThis.__dispatchWheel = function(rawId, x, y, deltaX, deltaY, deltaMode) {
-    var node = wrapNode(__reflectNode(userAgentString(rawId)));
+    var node = wrapNode(nativeFormReflect(userAgentString(rawId)));
     if (!node) { return false; }
-    var proceed = true;
-    for (var i = 0; i < 2; i++) {
-      var type = (i === 0) ? 'wheel' : 'mousewheel';
-      var given = { __proto__: null, bubbles: true, cancelable: hasNonPassiveListener(node, type), view: globalThis,
-        clientX: userAgentNumber(x), clientY: userAgentNumber(y),
-        screenX: userAgentNumber(x), screenY: userAgentNumber(y),
-        deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaMode: userAgentNumber(deltaMode),
-        wheelDeltaX: -userAgentNumber(deltaX) * 120, wheelDeltaY: -userAgentNumber(deltaY) * 120 };
-      if (!fireAt(node, 'WheelEvent', type, given)) proceed = false;
-    }
-    return proceed;
+    return fireAt(node, 'WheelEvent', 'wheel', { __proto__: null,
+      bubbles: true, composed: true, cancelable: hasNonPassiveListener(node, 'wheel'), view: globalThis,
+      clientX: userAgentNumber(x), clientY: userAgentNumber(y),
+      screenX: userAgentNumber(x), screenY: userAgentNumber(y),
+      deltaX: userAgentNumber(deltaX), deltaY: userAgentNumber(deltaY), deltaMode: userAgentNumber(deltaMode),
+      wheelDeltaX: -userAgentNumber(deltaX) * 120, wheelDeltaY: -userAgentNumber(deltaY) * 120 });
   };
 
   Object.defineProperty(globalThis, 'frames', {
@@ -7399,12 +7412,13 @@
     if (formNamespace(ref) !== XHTML_NS || +formNodeType(ref) !== 1) throw new formTypeError('Expected HTMLElement');
     return ref;
   }
-  var focusGeneration = 0, forcedFocus = false, focusedChild = null;
+  var forcedFocus = false, focusedChild = null, toldFrame = false;
   globalThis.__flushAutofocus = function(raw) {
     if (!currentFocus()) changeFocus(nativeFormReflect(raw));
   };
   function currentFocus() {
     if (hostFocusedRef && !layers.keepsFocus && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
+      if (focusedChild) focusFact(docRef, 'leave');
       setFocusRef(null);
       if (formBindings) formBindings.blur();
     }
@@ -7434,50 +7448,113 @@
     }
     if (nativeControlGet(ref, 'edit:commit')) formsDOM.hostChange(wrapNode(ref));
   }
-  function changeFocus(next, source, force, child, shows) {
-    var platform = privateGet(documentPlatforms, document);
+  function platformOfDocument(ref) {
+    return ref && privateGet(documentPlatforms, ref);
+  }
+  function focusPath(here) {
+    var path = [];
+    while (here) {
+      var frame = focusFact(here.focusDocument(), 'around');
+      path[path.length] = { __proto__: null, place: here, frame: frame };
+      here = frame && platformOfDocument(focusFact(frame, 'place'));
+    }
+    return path;
+  }
+  function changeFocus(next, source, options) {
+    var here = privateGet(documentPlatforms, document);
+    if (!here) return false;
     if (next) {
       var owner = focusPlatform(next);
-      if (owner && owner !== platform) return owner.changeFocus(next, source, force, child, shows);
+      if (owner && owner !== here) return owner.changeFocus(next, source, options);
     }
-    var old = currentFocus(), oldChild = focusedChild;
-    if (old === next && oldChild === (child || null)) {
-      if (next && shows !== undefined) setFocusRef(next, shows);
+    var force = options && options.force, shows = options && options.shows;
+    var outside = options && options.outside, windowOnly = options && options.windowOnly;
+    var before = platformOfDocument(focusFact(docRef, 'holder'));
+    var old = before && before.focused();
+    if (windowOnly && before === here) return true;
+    var from = focusPath(before), to = focusPath(outside ? null : here);
+    var i, j, parent, outer, frame, notified = [];
+    if (windowOnly) {
+      for (i = 1; i < from.length; i++) {
+        if (from[i].place === here) next = from[i - 1].frame;
+      }
+    }
+    var shown = next && !windowOnly && platformOfDocument(focusFact(next, 'shown'));
+    if (before === here && old === next && !outside && !shown) {
+      if (next && shows !== undefined) setFocusRef(next, shows, null, false, force);
       return true;
     }
-    var turn = ++focusGeneration;
-    if (old && !oldChild) {
-      finishEdit(old);
-      if (turn !== focusGeneration) return false;
+    var turn = ++focusSteps.focusGeneration;
+    function current() { return turn === focusSteps.focusGeneration; }
+    function pair(p, ref, entering, related) {
+      p.tellFocus(ref, entering ? 'focus' : 'blur', related, false, source);
+      if (!current() || entering && p.focused() !== ref) return false;
+      p.tellFocus(ref, entering ? 'focusin' : 'focusout', related, true, source);
+      return current();
     }
-    if (formBindings) formBindings.blur();
-    setFocusRef(null);
-    if (oldChild) {
-      oldChild.changeFocus(null, source);
-    } else if (old) {
-      fireFocus(old, 'blur', child ? null : next, false, source);
-      if (turn !== focusGeneration) return false;
-      fireFocus(old, 'focusout', child ? null : next, true, source);
+    var awake = !focusFact(docRef, 'sleeping');
+    if (old) {
+      before.endEdit(old);
+      if (!current()) return false;
+      before.clearFocus();
+      if (awake && !pair(before, old, false, before === here ? next : null)) return false;
     }
-    if (turn !== focusGeneration) return false;
-    if (!next) return true;
-    var frame = platform && platform.embeddingFrame && platform.embeddingFrame();
-    if (frame) {
-      var container = privateGet(formRefs, frame);
-      var parent = container && focusPlatform(container);
-      if (!parent || parent === platform ||
-          !parent.changeFocus(container, source, false, platform)) return false;
+    for (i = 1; i < from.length; ++i) {
+      outer = from[i].place;
+      frame = from[i - 1].frame;
+      for (j = 1; j < to.length; ++j) if (to[j - 1].frame === frame) break;
+      if (j < to.length) continue;
+      if (outer.toldFrame() && frame !== next) {
+        notified[notified.length] = {__proto__:null, place:outer, ref:frame};
+      }
+      outer.clearFocus();
     }
-    if (turn !== focusGeneration || nativeOwnerDocumentOfRef(next) !== document ||
+    if (windowOnly && next) {
+      setFocusRef(next);
+      if (awake && !pair(here, next, true, null)) return false;
+    }
+    if (before !== here || outside) {
+      if (awake && before) before.tellWindow('blur');
+      if (!current()) return false;
+      focusFact(docRef, outside ? 'leave' : 'enter');
+      for (i = to.length - 1; i > 0; --i) {
+        parent = to[i].place;
+        frame = to[i - 1].frame;
+        if (parent.focused() !== frame) parent.setFocus(frame, undefined, to[i - 1].place, false, true);
+      }
+      if (awake && !outside) here.tellWindow('focus');
+      if (!current()) return false;
+    }
+    for (i = 0; awake && i < notified.length; ++i) {
+      if (!pair(notified[i].place, notified[i].ref, false, null)) return false;
+    }
+    if (!next || windowOnly || outside) return true;
+    if (nativeOwnerDocumentOfRef(next) !== document ||
         !nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
-    forcedFocus = !!force;
-    focusedChild = child || null;
-    setFocusRef(next, shows);
-    if (child) return true;
-    fireFocus(next, 'focus', oldChild ? null : old, false, source);
-    if (turn !== focusGeneration || currentFocus() !== next) return false;
-    fireFocus(next, 'focusin', oldChild ? null : old, true, source);
-    return currentFocus() === next;
+    setFocusRef(next, shows, shown, !!shown, force);
+    if (awake && shown) {
+      here.tellWindow('blur');
+      if (!current()) return false;
+      shown.tellWindow('focus');
+      if (!current()) return false;
+    }
+    return (!awake || pair(here, next, true, before === here ? old : null)) && currentFocus() === next;
+  }
+  function hostWindowFocus(gains) {
+    var turn = ++focusSteps.focusGeneration, old = currentFocus();
+    var here = privateGet(documentPlatforms, document);
+    if (gains) here.tellWindow('focus');
+    if (old && !gains) finishEdit(old);
+    if (turn !== focusSteps.focusGeneration) return;
+    if (old) {
+      fireFocus(old, gains ? 'focus' : 'blur', null, false);
+      if (turn !== focusSteps.focusGeneration || old !== currentFocus()) return;
+      fireFocus(old, gains ? 'focusin' : 'focusout', null, true);
+    }
+    if (!gains && turn === focusSteps.focusGeneration) here.tellWindow('blur');
+  }
+  if (globalThis.window === globalThis) {
+    globalThis.focus = function focus() { changeFocus(null, 'script', { __proto__: null, windowOnly: true }); };
   }
   function installFocus(focusPrototype, namespace) {
     function focusRef(node) {
@@ -7493,7 +7570,7 @@
         stays = !!options.preventScroll;
       }
       var next = nativeControlGet(ref, 'focus:resolve');
-      if (next && changeFocus(next, 'script', false, null, shows) && !stays) nativeControlGet(next, 'focus:show');
+      if (next && changeFocus(next, 'script', { __proto__: null, shows }) && !stays) nativeControlGet(next, 'focus:show');
     };
     focusPrototype.blur = function() {
       var ref = focusRef(this);
@@ -7516,7 +7593,7 @@
     var ch = d.key.length === 1;
     var code = ch ? applyDOMBrand(keyPoint, applyDOMBrand(keyUpper,d.key,[]), [0]) : keyNumbers[d.key] || 0;
     var character = press ? (ch ? applyDOMBrand(keyPoint,d.key,[0]) : 13) : 0;
-    var physical = d.code || (d.key === ' ' ? 'Space' : !ch ? d.key :
+    var physical = d.code || (d.key === 'Shift' ? 'ShiftLeft' : d.key === ' ' ? 'Space' : !ch ? d.key :
       code >= 65 && code <= 90 ? 'Key' + applyDOMBrand(keyUpper,d.key,[]) :
       code >= 48 && code <= 57 ? 'Digit' + d.key : '');
     return fireAt(target, 'KeyboardEvent', type, { __proto__: null, bubbles: true, cancelable: true, composed: true,
@@ -7600,21 +7677,28 @@
         }
         case 'formFocusRaw': {
           var focusRef = nativeFormReflect(a);
-          if (b === 'true') return changeFocus(focusRef, undefined, true);
+          if (b === 'true') return changeFocus(focusRef, undefined, { __proto__: null, force: true });
           return currentFocus() !== focusRef || changeFocus(null);
         }
         case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
+        case 'selectStart': return fireAt(wrapNode(nativeFormReflect(a)), 'Event', 'selectstart',
+          {__proto__:null, bubbles:true, cancelable:true});
         case 'pressLayers': return pressPointer(b, wrapNode(nativeFormReflect(a)));
-        case 'focusKey': {
-          var target = currentFocus() || focusBody(docRef) || docRef;
-          if (!pressKey(wrapNode(target), b)) return false;
-          var details = applyDOMBrand(formParse,undefined,[b]);
-          if (details.down && details.key === 'Tab' && !details.alt && !details.ctrl && !details.meta) {
-            var tabbed = nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next');
-            if (changeFocus(tabbed) && tabbed) nativeControlGet(tabbed,'focus:show');
-          }
+        case 'windowFocus': hostWindowFocus(b === 'yes'); return true;
+        case 'viewEvent': {
+          if (b === 'resize') return eventCore.fire(globalThis, 'Event', b, {__proto__:null});
+          var scroller = wrapNode(nativeFormReflect(a));
+          return fireAt(scroller, 'Event', b, {__proto__:null, bubbles:scroller === document});
+        }
+        case 'focusOutside': return changeFocus(null, undefined, { __proto__: null, outside: true });
+        case 'focusTab': {
+          var tabbed = nativeFormReflect(a);
+          if (tabbed === docRef) return changeFocus(null);
+          if (!changeFocus(tabbed)) return false;
+          nativeControlGet(tabbed, 'focus:show');
           return true;
         }
+        case 'focusKey': return pressKey(wrapNode(currentFocus() || focusBody(docRef) || docRef), b);
         case 'formKeyRaw':
         case 'hostKeyRaw': return pressKey(wrapNode(nativeFormReflect(a)), b);
         case 'hostTextRaw': return formsDOM.hostEdit(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
@@ -7693,7 +7777,7 @@
       var platform = privateGet(documentPlatforms, document);
       return platform && platform.embeddingFrame ? platform.embeddingFrame() : null;
     },
-    focus: function(ref, force) { return changeFocus(ref, 'script', force); }, focused: currentFocus,
+    focus: function(ref, force) { return changeFocus(ref, 'script', { __proto__: null, force }); }, focused: currentFocus,
     removeAttribute: moRemoveAttribute, forget: privateDelete, attributeNames: globalThis.__attributeNames,
     scrollPage: globalThis.__scrollTo, scrollIntoView: scrollNodeIntoView,
     internals: nativeInternals, labelsOf: labelsOf, formOwner: formOwner,

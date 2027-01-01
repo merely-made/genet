@@ -124,7 +124,10 @@ impl<E: ScriptEngine> NativeFn<E> for Layers {
                 let key = cx.key_from_value(&given)?;
                 if op.as_str() == "fragment" {
                     let target = node.with_dom(|dom| layout_dom_api::fragment_target(dom, &key));
-                    node.with_host(|host| host.target_node = target);
+                    node.with_host(|host| {
+                        host.target_node = target;
+                        host.focus_start = target;
+                    });
                 }
                 let found = node.with_dom(|dom| match op.as_str() {
                     "flatParent" => flat_parent(dom, id),

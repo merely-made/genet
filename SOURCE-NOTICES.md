@@ -116,15 +116,18 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted-worker/lib.rs`
 - `components/genet-scripted/capture.rs`
 - `components/genet-scripted/document.rs`
+- `components/genet-scripted/document/input.rs`
 - `components/genet-scripted/document/pointer.rs`
 - `components/genet-scripted/host.rs`
 - `components/genet-scripted/lib.rs`
 - `components/genet-scripted/livery.rs`
+- `components/genet-scripted/livery/scroll.rs`
 - `components/genet-scripted/resource_bridge.rs`
 - `components/genet-scripted/script_fetch.rs`
 - `components/genet-scripted/livery/style_sheets.rs`
 - `components/genet-scripted/tests/fixtures/pointer/log.js`
 - `components/genet-scripted/tests/fixtures/pointer/typed.js`
+- `components/genet-scripted/tests/host_input.rs`
 - `components/genet-scripted/tests/import_rules.rs`
 - `components/genet-scripted/tests/layer_rules.rs`
 - `components/genet-scripted/tests/pointer_input.rs`
@@ -366,6 +369,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/events.rs`
 - `components/script-runtime-api/events/erase.rs`
 - `components/script-runtime-api/fetch.rs`
+- `components/script-runtime-api/focus.rs`
 - `components/script-runtime-api/font_loading.js`
 - `components/script-runtime-api/harness.rs`
 - `components/script-runtime-api/indexeddb.rs`
@@ -405,6 +409,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/scripts/facts.rs`
 - `components/script-runtime-api/scripts/mod.rs`
 - `components/script-runtime-api/scripts/prepare.rs`
+- `components/script-runtime-api/scroll.rs`
 - `components/script-runtime-api/secure_context.js`
 - `components/script-runtime-api/secure_context.rs`
 - `components/script-runtime-api/selector.rs`
@@ -428,6 +433,8 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/event_types.rs`
 - `components/script-runtime-api/tests/fetch_binding.rs`
 - `components/script-runtime-api/tests/fixtures/event_targets.js`
+- `components/script-runtime-api/tests/focus_foreign_frames.rs`
+- `components/script-runtime-api/tests/focus_windows.rs`
 - `components/script-runtime-api/tests/host_modules.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`

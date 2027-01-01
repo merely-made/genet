@@ -139,6 +139,10 @@ impl Drop for ActiveCall<'_> {
 }
 
 impl Invoker for TracedInvoker<'_> {
+    fn fallback_type(&self) -> Option<&'static str> {
+        self.inner.fallback_type()
+    }
+
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult {
         let record = TraceCall {
             dispatch: self.id,

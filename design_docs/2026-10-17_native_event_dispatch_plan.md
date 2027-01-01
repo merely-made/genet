@@ -3,8 +3,8 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phase 3 in progress (2026-12-14), Phase 4 open. Of phase 5, host pointer
-dispatch is built (2026-12-27).** The event classes for
+2026-10-28); Phase 3 in progress (2026-12-14), Phase 4 open. Of phase 5, pointer, key, focus
+and scroll dispatch from the host are built (2026-12-27).** The event classes for
 scripts come from one table since 2026-12-26 (§10). Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
@@ -456,9 +456,46 @@ cuts the paths in both cases, including shadow replacements, and drops
 retired or exported IDs during collection and adoption. A slotted element
 can stay connected after its slot leaves.
 
-Still open: wheel and keyboard input across frames, native pen and touch
-translation, test-driver migration, value and file registries and dispatch,
-and the host entry point that drives both owners in one walk.
+### Phase 5: host keys, focus and scroll (2026-12-27)
+
+`script-runtime-api/focus.rs` follows the active frame
+elements to the innermost document. Tab uses each document's own focus
+scope and climbs back through the embedding elements. The document session
+keeps wrapping at the edge. A browser host can leave the page instead.
+The two paths share the same walk. A host window losing focus keeps the
+field active, commits pending edits and suppresses input until it returns.
+The focus generation in `dom/bootstrap.js` belongs to the agent: even a
+listener in another document can overtake the current change. Windows that
+a page opened share the agent and have a focus each (2027-01-01).
+The steps also walk through frames of other origins (2027-01-01). Only the
+runtime asks across that boundary, so a page still gets no foreign node.
+
+Tab checks whether CSS renders a candidate, not whether the box has
+positive area. Even an empty container can be a tab stop.
+
+The wheel follows the hit path, independently of focus and capture. It
+fires once. As in [Blink](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/dom/events/event_target.cc#L987-L1018),
+a target without a `wheel` listener can receive that same trusted event
+under the older name `mousewheel`. Cancellation and object identity carry
+through to the next target. Unless cancelled, the first box or viewport with room consumes
+the movement. Livery records actual changes, including script and focus
+scrolls. `script-runtime-api/scroll.rs` takes one snapshot across documents
+before dispatching resize, scroll and scrollend ahead of animation callbacks.
+Only document scroll events bubble. Scrolls caused by listeners wait for the next turn.
+
+**2026-12-28.** Livery's `scroll_step` finds the first box that can move
+for both document types. The caller still handles the page and frame edges.
+Wheel cancellation and dispatch use the same listener rule. Dispatch checks
+again at each target because an earlier listener may have changed the list.
+Focus resolves the document and field together. Only keyboard scrolling
+needs to save the frame path to walk it backwards.
+
+Still open: native pen and touch translation, test-driver migration, smooth
+scrolling and gesture-end timing beyond the instant scrolls here, value and
+file registries and dispatch, and a host entry point driving both owners
+in one walk. Chrome 159 also keeps a sandboxed frame from taking focus by
+script before the user has clicked in it (`focus-without-user-activation`);
+Genet lets it.
 
 ## 8. Listener-boundary microtask checkpoint (2026-12-09)
 
@@ -538,7 +575,7 @@ check then resolves on the preceding Meta+v. Keep modifier releases and
 listener checkpoints intact. Two keyboard files require manual input.
 Evidence: `Code/testing/genet/shaders-focus-1214/{baseline,verified}`.
 
-Remaining boundaries: rendering-time fixup (including ResizeObserver),
+Remaining boundaries as of 2026-12-14: rendering-time fixup (including ResizeObserver),
 computed visibility, cross-document focus chains, focus scrolling and
 directional focusgroup behavior. The shared native/Cambium traversal and
 focus-exit gates are still open. These are automated scripted-host checks,
@@ -657,3 +694,15 @@ there.
 Open: `StorageEvent` (with web storage), `DeviceMotionEvent`,
 `DeviceOrientationEvent`, `SecurityPolicyViolationEvent`,
 `PromiseRejectionEvent`.
+
+## Decisions
+
+### native_event_dispatch D1 (2026-12-27, new)
+
+Mark: "Keep session wrapping and support leaving the page for browser hosts, using one traversal with a host option (Recommended)"
+
+`Runtime::move_focus(back, wrap)` applies the option only after the top
+document runs out of candidates. The document session passes `true`;
+a browser host passes `false` and can take focus when the walk exits.
+
+Links: area input · summary Let the host choose whether Tab wraps at the page edge

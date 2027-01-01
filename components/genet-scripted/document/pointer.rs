@@ -68,6 +68,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.rt.set_pointer_settings(settings);
     }
 
+    pub fn place_mouse(&mut self, place: (f64, f64)) {
+        if let Err(error) = self.rt.place_mouse(place) {
+            report_runtime_task_error(&mut self.rt, "place mouse", error);
+        }
+    }
+
     /// Tells the page what a pointing device did. A move waits for the next [`Self::pump`] or for
     /// the next input of another kind: the page hears of all moves in between with one event.
     pub fn pointer_input(&mut self, mut input: PointerInput) -> ScriptedPointer {
@@ -230,6 +236,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     fn begin_selection(&mut self, spot: PointerSpot) {
+        if !self.rt.start_selection(spot).unwrap_or(false) {
+            return;
+        }
         self.cancel_text_selection();
         let begins = self.cssom_of(spot.realm).is_some_and(|cssom| {
             cssom.begin_text_selection(spot.place.0 as f32, spot.place.1 as f32)
@@ -249,7 +258,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         ScriptedClick::Handled
     }
 
-    fn cssom_of(&self, realm: RealmId) -> Option<LiveryCssom> {
+    pub(super) fn cssom_of(&self, realm: RealmId) -> Option<LiveryCssom> {
         if realm == self.rt.top_realm() {
             return Some((*self.cssom).clone());
         }

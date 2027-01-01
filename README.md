@@ -46,7 +46,7 @@ are indexed in [`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
 ## Build and run
 
-Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `ports/ortet` is
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.101). `ports/ortet` is
 the default member and pulls zero Mere crates:
 
 ```sh

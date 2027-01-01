@@ -5,7 +5,7 @@ authors.workspace = true
 license.workspace = true
 edition.workspace = true
 publish.workspace = true
-rust-version = "1.97.1"
+rust-version = "1.101"
 repository.workspace = true
 description = "Graphics-independent command and reply types for Genet WebGL contexts."
 

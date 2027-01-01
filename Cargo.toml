@@ -71,7 +71,7 @@ license = "MPL-2.0"
 edition = "2024"
 publish = false
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 
 [workspace.dependencies]
 accesskit = { version = "0.25.1", features = ["serde"] }

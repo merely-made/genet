@@ -34,7 +34,7 @@ landing notes and the Realms status history, is archived whole as
 - **Boundary.** Cambium, Pelt and Genet's upper application components live
   in Mere and Graphshell since 2026-09-03. Genet keeps web-platform
   implementation, raw host contracts, WPT and the minimal Ortet host.
-- **Rust policy.** Working toolchain 1.99.1, shared MSRV 1.97.1. Canonical
+- **Rust policy.** Working toolchain 1.101.0, shared MSRV 1.101. Canonical
   policy: `mere/design_docs/2026-08-12_family_composition_thesis_brief.md`,
   "Shared Rust toolchain and minimum version".
 - **Receipts.** Historical run evidence lives under `Code/testing/genet/`:

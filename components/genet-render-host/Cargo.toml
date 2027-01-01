@@ -6,7 +6,7 @@ license.workspace = true
 repository = "https://github.com/merely-made/genet"
 publish = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 description = "Target-neutral Genet present core: boot wgpu + a netrender Renderer, configure a surface on any wgpu target, and rasterize scenes into composable textures."
 
 [lib]

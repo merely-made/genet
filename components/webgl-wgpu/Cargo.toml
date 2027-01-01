@@ -6,7 +6,7 @@ license.workspace = true
 edition.workspace = true
 publish = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 repository = "https://github.com/merely-made/genet"
 description = "WebGL over wgpu for Genet: canvas textures on the compositor's device, WebGL state and the shader translation seam."
 

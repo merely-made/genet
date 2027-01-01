@@ -6,7 +6,7 @@ license.workspace = true
 repository = "https://github.com/merely-made/genet"
 publish = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 description = "Shared Genet-on-winit presentation plumbing: a wgpu surface, netrender Renderer, wheel translation, and AccessKit bridge."
 
 [lib]

@@ -6,7 +6,7 @@ license.workspace = true
 edition.workspace = true
 publish = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 repository = "https://github.com/merely-made/genet"
 description = "Genet host render driver: neutral DOM -> owned Livery/Buckram paint list -> netrender scene, plus host spatial, caret, selection, and accessibility queries."
 

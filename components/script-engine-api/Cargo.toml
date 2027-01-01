@@ -1,5 +1,5 @@
 [package]
-rust-version = "1.97.1"
+rust-version = "1.101"
 name = "script-engine-api"
 version = "0.3.0"
 repository = "https://github.com/merely-made/genet"

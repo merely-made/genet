@@ -1,5 +1,5 @@
 [package]
-rust-version = "1.97.1"
+rust-version = "1.101"
 name = "genet-didge"
 version = "0.0.0"
 edition = "2021"

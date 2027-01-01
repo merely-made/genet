@@ -6,7 +6,7 @@ license.workspace = true
 edition.workspace = true
 publish.workspace = true
 repository.workspace = true
-rust-version = "1.97.1"
+rust-version = "1.101"
 description = "Caller-driven native WebRTC host for Genet documents"
 
 [dependencies]

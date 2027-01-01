@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 edition.workspace = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 description = "Profile-neutral DOM trait consumed by Livery/Buckram and other read-only DOM walkers (reader mode, serialization, selectors)."
 
 [lib]

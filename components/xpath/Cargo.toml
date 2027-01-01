@@ -6,7 +6,7 @@ license.workspace = true
 edition.workspace = true
 publish = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 repository = "https://github.com/merely-made/genet"
 description = "XPath 1.0 parsing and evaluation over a caller-supplied DOM trait, for Genet. Derived from Servo's xpath component."
 

@@ -5,7 +5,7 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 repository = "https://github.com/merely-made/genet"
 description = "Render-free live-document extraction into index and structured reader shapes."
 readme = "README.md"

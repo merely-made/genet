@@ -1,4 +1,9 @@
 use super::*;
+mod access;
+mod delivery;
+pub(super) use access::Tracking;
+pub(crate) use access::property;
+pub use access::{Access, Relation};
 use browsing_context_api::{OpenerPolicies, OpenerPolicy};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -9,6 +14,7 @@ pub enum ReportDisposition {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum OpenerReportBody {
+    Access(Access),
     From {
         next_response_url: Option<String>,
     },
@@ -86,6 +92,12 @@ pub(super) fn inherited_policy(a: &crate::AgentState, from: RealmId) -> OpenerPo
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Navigation {
+    pub(crate) switch: bool,
+    pub(crate) network_error: bool,
+}
+
 pub(crate) fn enforce(
     a: &crate::AgentState,
     target: RealmId,
@@ -93,15 +105,15 @@ pub(crate) fn enforce(
     response_headers: &[(String, String)],
     referrer: &str,
     self_navigation: bool,
-) -> bool {
+) -> Navigation {
     let Some(tree) = a.frames.tree.as_ref() else {
-        return false;
+        return Navigation::default();
     };
     let Some(id) = a.frames.context_of(target) else {
-        return false;
+        return Navigation::default();
     };
     let Some(context) = tree.get(id) else {
-        return false;
+        return Navigation::default();
     };
     let document = context.document();
     let active = active_policy(a, target);
@@ -109,16 +121,28 @@ pub(crate) fn enforce(
         response_headers,
         crate::secure_context::potentially_trustworthy(url).unwrap_or(false),
     );
-    let same = !context.sandbox().contains(SandboxFlags::ORIGIN)
+    let flags = response_headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("content-security-policy"))
+        .flat_map(|(_, value)| value.split(','))
+        .filter_map(|policy| crate::dom::body_load::directive(policy, "sandbox"))
+        .fold(context.sandbox(), |flags, tokens| {
+            flags.union(SandboxFlags::parse(Some(tokens)))
+        });
+    let same = !flags.contains(SandboxFlags::ORIGIN)
         && document
             .origin
             .is_same_origin(&Origin::of_url(url, u64::MAX));
     let split = active.group_switch(&response, document.initial_about_blank, same);
-    let Some(handler) = a.frames.windows.report.as_deref() else {
-        return split.enforced;
+    let navigation = Navigation {
+        switch: split.enforced,
+        network_error: !flags.is_empty() && response.enforced != OpenerPolicy::UnsafeNone,
     };
+    if split.report_only || split.enforced {
+        a.frames.windows.tracking.switch(id);
+    }
     if !tree.has_group_peer(id) {
-        return split.enforced;
+        return navigation;
     }
     for (needed, disposition) in [
         (split.enforced, ReportDisposition::Enforce),
@@ -126,17 +150,22 @@ pub(crate) fn enforce(
     ] {
         if needed {
             emit(
-                handler,
+                &|report| delivery::deliver(a, target, response_headers, report),
                 &response,
                 disposition,
                 url,
                 OpenerReportBody::To {
                     previous_response_url: if same { sanitized(&document.url) } else { None },
-                    referrer: referrer.to_owned(),
+                    referrer: sanitized(referrer).unwrap_or_default(),
                 },
             );
             emit(
-                handler,
+                &|report| {
+                    if let Some(host) = a.hosts.get(&target) {
+                        let headers = host.borrow().document_response_headers.clone();
+                        delivery::deliver(a, target, &headers, report);
+                    }
+                },
                 &active,
                 disposition,
                 &document.url,
@@ -150,7 +179,7 @@ pub(crate) fn enforce(
             );
         }
     }
-    split.enforced
+    navigation
 }
 
 #[cfg(test)]

@@ -9,7 +9,13 @@ use std::{
 
 pub(super) type Presentations = BTreeMap<WindowId, Weak<RefCell<View>>>;
 
+pub(super) type Admission = (WindowId, WindowRequest, LiveWindow);
+type Policy = Rc<dyn Fn(&WindowRequest) -> genet_host_api::WindowAnswer>;
+
 pub(super) struct View {
+    children: std::collections::VecDeque<Admission>,
+    policy: Rc<RefCell<Option<genet_host_api::WindowPolicy>>>,
+    _decision: Policy,
     generation: u64,
     host: SharedHost,
     cssom: LiveryCssom,
@@ -30,6 +36,14 @@ enum Input {
 pub struct LiveWindow(Rc<RefCell<View>>);
 
 impl LiveWindow {
+    pub fn set_window_policy(&self, policy: genet_host_api::WindowPolicy) {
+        self.0.borrow().policy.replace(Some(policy));
+    }
+
+    pub fn take_opened_window(&self) -> Option<Admission> {
+        self.0.borrow_mut().children.pop_front()
+    }
+
     pub fn revision(&self) -> (u64, u64) {
         let v = self.0.borrow();
         let h = v.host.borrow();
@@ -226,7 +240,21 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                     Device::screen(w, h),
                 )
             });
+        let policy = Rc::new(RefCell::new(None::<genet_host_api::WindowPolicy>));
+        let rules = policy.clone();
+        let decision: Policy = Rc::new(move |request| {
+            rules
+                .borrow()
+                .as_ref()
+                .map_or(genet_host_api::WindowAnswer::Refuse, |policy| {
+                    policy(request)
+                })
+        });
+        self.rt.register_window_policy(id, &decision);
         Some(View {
+            children: Default::default(),
+            policy,
+            _decision: decision,
             generation: 1,
             host,
             cssom,
@@ -238,15 +266,37 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         })
     }
 
-    pub fn take_opened_window(&mut self) -> Option<(WindowId, WindowRequest, LiveWindow)> {
-        while let Some((id, request)) = self.rt.take_opened_window() {
-            if let Some(view) = self.window_view(id) {
-                let view = Rc::new(RefCell::new(view));
-                self.windows.insert(id, Rc::downgrade(&view));
-                return Some((id, request, LiveWindow(view)));
+    pub fn take_opened_window(&mut self) -> Option<Admission> {
+        self.receive_windows();
+        self.new_windows.pop_front()
+    }
+
+    fn receive_windows(&mut self) {
+        while let Some((source, id, request)) = self.rt.take_window_admission() {
+            let Some(view) = self.window_view(id) else {
+                continue;
+            };
+            let view = Rc::new(RefCell::new(view));
+            self.windows.insert(id, Rc::downgrade(&view));
+            let child = (id, request, LiveWindow(view));
+            if let Some(source) = source {
+                if let Some(owner) = self.windows.get(&source).and_then(Weak::upgrade) {
+                    owner.borrow_mut().children.push_back(child);
+                }
+            } else {
+                self.new_windows.push_back(child);
             }
         }
-        None
+    }
+
+    pub fn retire_opener(&mut self) -> Result<(), String> {
+        self.lifecycle.resume();
+        self.lifecycle.set_hidden(false);
+        self.new_windows.clear();
+        self.rt
+            .retire_host_window()
+            .map_err(|error| self.rt.describe_error(&error))?;
+        Ok(())
     }
 
     pub(super) fn retire_presentations(&self) {
@@ -332,6 +382,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 Some(_) => {
                     if let Some(mut next) = self.window_view(id) {
                         next.generation = v.generation.wrapping_add(1);
+                        next.children = std::mem::take(&mut v.children);
+                        next.policy.replace(v.policy.take());
                         *v = next
                     }
                 },
@@ -340,5 +392,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         for id in retired {
             self.windows.remove(&id);
         }
+        self.receive_windows();
     }
 }

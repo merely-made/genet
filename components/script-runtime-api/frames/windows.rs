@@ -2,6 +2,7 @@ use super::*;
 use genet_page_storage::WindowId;
 
 mod features;
+mod presentations;
 pub(crate) mod remote;
 pub(crate) mod reports;
 pub(crate) use features::Features;
@@ -12,37 +13,19 @@ type Policy = Rc<dyn Fn(&WindowRequest) -> WindowAnswer>;
 #[derive(Default)]
 pub(super) struct Windows {
     policy: Option<Policy>,
-    created: Option<std::collections::VecDeque<(WindowId, WindowRequest)>>,
+    created: Option<Rc<RefCell<presentations::Admissions>>>,
     storage: BTreeMap<BrowsingContextId, WindowId>,
     host_close: bool,
     pub(super) closing: std::collections::VecDeque<RealmId>,
     pub(super) unloading: usize,
     pub(super) inherited: BTreeMap<BrowsingContextId, browsing_context_api::OpenerPolicies>,
     report: Option<Rc<dyn Fn(reports::OpenerReport)>>,
+    tracking: reports::Tracking,
 }
 
 impl<E: ScriptEngine> crate::Runtime<E> {
     pub fn set_window_policy(&mut self, policy: impl Fn(&WindowRequest) -> WindowAnswer + 'static) {
         self.agent.borrow_mut().frames.windows.policy = Some(Rc::new(policy));
-    }
-
-    pub fn collect_opened_windows(&mut self) {
-        self.agent
-            .borrow_mut()
-            .frames
-            .windows
-            .created
-            .get_or_insert_with(Default::default);
-    }
-
-    pub fn take_opened_window(&mut self) -> Option<(WindowId, WindowRequest)> {
-        self.agent
-            .borrow_mut()
-            .frames
-            .windows
-            .created
-            .as_mut()?
-            .pop_front()
     }
 
     fn window_realm(&self, id: WindowId) -> Option<RealmId> {
@@ -59,7 +42,10 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     }
 
     pub fn presented_window(&self, id: WindowId) -> Option<(Option<RealmId>, SharedHost, String)> {
-        let realm = self.window_realm(id)?;
+        let Some(realm) = self.window_realm(id) else {
+            let (_, host, address) = self.window_agent(id)?.borrow().presented_window(id)?;
+            return Some((None, host, address));
+        };
         let (local, host) = if let Some(page) = self.remote_pages.get(&realm) {
             let remote = page.borrow();
             let guest = remote.agent.borrow().frames.guest_realm(realm)?;
@@ -83,6 +69,11 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         dispatch: impl FnOnce(&mut Self, NodeId) -> Result<(), E::Error>,
     ) -> Result<(), E::Error> {
         let Some(realm) = self.window_realm(id) else {
+            if let Some(site) = self.window_agent(id) {
+                return site
+                    .borrow_mut()
+                    .with_window_input(id, expected, node, dispatch);
+            }
             return Ok(());
         };
         let Some((_, host, _)) = self.presented_window(id) else {
@@ -107,6 +98,8 @@ impl<E: ScriptEngine> crate::Runtime<E> {
                 .closing
                 .push_back(realm);
             self.call_task_top("__queueFrameStep", &["closeWindow"])?;
+        } else if let Some(site) = self.window_agent(id) {
+            return site.borrow_mut().dismiss_window(id);
         }
         Ok(())
     }
@@ -154,6 +147,7 @@ impl FrameState {
     }
 
     pub(super) fn retire_window(&mut self, context: BrowsingContextId) -> Option<WindowId> {
+        self.windows.tracking.remove(context);
         self.windows.inherited.remove(&context);
         self.windows.storage.remove(&context)
     }
@@ -233,7 +227,8 @@ pub(crate) fn choose<E: ScriptEngine>(
     if blocked {
         return Ok(None);
     }
-    let Some(policy) = agent.borrow().frames.windows.policy.clone() else {
+    let (source_window, policy) = presentations::policy(&agent.borrow(), from);
+    let Some(policy) = policy else {
         return Ok(None);
     };
     let name = if name.eq_ignore_ascii_case("_blank") {
@@ -272,6 +267,9 @@ pub(crate) fn choose<E: ScriptEngine>(
     let (context, scripts) = {
         let mut a = agent.borrow_mut();
         let inherited = (!features.noopener).then(|| reports::inherited_policy(&a, from));
+        let creator = a.frames.root_of(from);
+        let owner = a.frames.context_of(creator);
+        let origin = a.frames.origin_in_tree(from).cloned();
         let tree = a.frames.tree.as_mut().expect("initialized");
         let Some(id) = tree.create_window(source, name, features.noopener, features.popup) else {
             return Ok(None);
@@ -279,6 +277,9 @@ pub(crate) fn choose<E: ScriptEngine>(
         let context = tree.get_mut(id).expect("new window");
         context.set_asker(ask.asker.clone());
         let scripts = !context.sandbox().contains(SandboxFlags::SCRIPTS);
+        if !features.noopener {
+            a.frames.windows.tracking.open(id, owner, origin, &ask.address);
+        }
         if let Some(policy) = inherited {
             a.frames.windows.inherited.insert(id, policy);
         }
@@ -328,8 +329,10 @@ pub(crate) fn choose<E: ScriptEngine>(
         Ok(realm) => {
             let mut a = agent.borrow_mut();
             let windows = &mut a.frames.windows;
-            if let Some(queue) = windows.created.as_mut() {
-                queue.push_back((windows.storage[&context], ask));
+            if let Some(queue) = &windows.created {
+                queue
+                    .borrow_mut()
+                    .push(source_window, windows.storage[&context], ask);
             }
             Ok(Some(realm))
         },
@@ -510,6 +513,8 @@ pub(super) fn local_site(frames: &FrameState, url: &str) -> bool {
 
 impl crate::HostState {
     pub fn active_focus(&self) -> Option<NodeId> {
-        self.focused_node.filter(|&id| genet_events::focus::FocusScope::new(&self.dom,self.dom.document()).available(id))
+        self.focused_node.filter(|&id| {
+            genet_events::focus::FocusScope::new(&self.dom, self.dom.document()).available(id)
+        })
     }
 }

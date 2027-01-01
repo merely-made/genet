@@ -16,7 +16,7 @@ pub(super) fn document_body(dom: &ScriptedDom, document: NodeId) -> Option<NodeI
     html_child(dom, root, &["body", "frameset"])
 }
 
-fn directive<'a>(policy: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn directive<'a>(policy: &'a str, name: &str) -> Option<&'a str> {
     policy.split(';').find_map(|value| {
         let value = value.trim_ascii();
         let token = value.split_ascii_whitespace().next()?;

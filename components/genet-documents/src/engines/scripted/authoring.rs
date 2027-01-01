@@ -123,7 +123,7 @@ impl<E: script_engine_api::ScriptEngine> ScriptedDocumentSession<E> {
         address: impl Into<String>,
     ) -> Self {
         Self {
-            doc,
+            doc: doc.into(),
             address: address.into(),
             authored_events: None,
             source_mount: None,

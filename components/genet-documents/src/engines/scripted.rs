@@ -12,6 +12,7 @@ use netrender::Scene;
 use super::*;
 mod authoring;
 mod windows;
+mod group;
 #[cfg(feature = "scripted")]
 mod authored_events;
 pub use authored_events::{AuthoredScriptedCallback, DeferredDomWork};
@@ -151,7 +152,7 @@ where
 
 #[cfg(feature = "scripted")]
 pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
-    doc: genet_scripted::LiveryScriptedDocument<E>,
+    doc: group::Owner<E>,
     address: String,
     authored_events: Option<authored_events::BindingsHandle>,
     source_mount: Option<super::source_mount::SourceMount>,
@@ -238,7 +239,7 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         Some(document_session_api::session_engine::OpenedWindow {
             id,
             request,
-            session: Box::new(windows::Child::new(view)),
+            session: Box::new(windows::Child::new(view, self.doc.group.clone())),
         })
     }
     fn take_window_close_request(&mut self) -> bool {

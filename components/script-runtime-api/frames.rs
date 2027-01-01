@@ -283,11 +283,15 @@ impl FrameState {
     }
 
     fn detach_subtree(&mut self, root: RealmId) -> bool {
-        let group = self.realm_tree(root);
         if !self.records.contains_key(&root) && !self.opened(root) {
             return false;
         }
-        let detached = group
+        self.detach_document_tree(root, None);
+        true
+    }
+
+    fn detach_document_tree(&mut self, root: RealmId, keep: Option<BrowsingContextId>) {
+        let detached = self.realm_tree(root)
             .into_iter()
             .map(|realm| {
                 if let Some(record) = self.records.remove(&realm) {
@@ -295,11 +299,10 @@ impl FrameState {
                 }
                 self.ancestor_origins.remove(&realm);
                 self.detached_documents.insert(realm);
-                (realm, self.contexts.remove(&realm))
+                (realm, self.contexts.remove(&realm).filter(|id| Some(*id) != keep))
             })
             .collect();
         self.pending_teardown.push(detached);
-        true
     }
 
     pub(crate) fn bind_context(&mut self, realm: RealmId, key: ContextKey) {
@@ -1684,9 +1687,15 @@ impl<E: ScriptEngine> NativeFn<E> for WindowProxyHost {
             "sameOrigin" => {
                 let from = realm_arg(cx, 1)?;
                 let target = realm_arg(cx, 2)?;
+                let property = cx.arg(3);
+                let property = cx.value_to_string(&property)?;
                 let same = host::<E>(cx)
                     .and_then(|h| h.borrow().agent.upgrade())
-                    .map(|agent| agent.borrow().frames.same_origin(from, target))
+                    .map(|agent| {
+                        let a = agent.borrow();
+                        windows::reports::property(&a, from, target, &property);
+                        a.frames.same_origin(from, target)
+                    })
                     .unwrap_or(true);
                 eval::<E>(cx, if same { "true" } else { "false" })
             },
@@ -2335,9 +2344,20 @@ fn perform_navigation<E: ScriptEngine>(
         }
     }
     let referrer = shown_referrer.unwrap_or_else(|| asker.document_referrer(&url));
-    let split = container.is_none() && !blank && windows::reports::enforce(
-        &agent.borrow(), target, &url, &response_headers, &referrer, self_navigation,
-    );
+    let policy = if container.is_none() && !blank {
+        windows::reports::enforce(
+            &agent.borrow(), target, &url, &response_headers, &referrer, self_navigation,
+        )
+    } else {
+        Default::default()
+    };
+    let split = policy.switch;
+    if policy.network_error {
+        if split && !top_level {
+            windows::close::<E>(cx, target, target)?;
+        }
+        return Ok(());
+    }
     let remote = {
         let a = agent.borrow();
         let frames = &a.frames;

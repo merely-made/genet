@@ -187,6 +187,8 @@ impl<E: ScriptEngine> Runtime<E> {
                 let parent = self.agent.borrow();
                 a.fetch_serial = parent.fetch_serial.clone();
                 a.modules.steps = parent.modules.steps.clone();
+                a.frames.windows.report = parent.frames.windows.report.clone();
+                a.frames.windows.created = parent.frames.windows.created.clone();
                 if parent.frames.windows.created.is_none() {
                     a.frames.windows.policy = parent.frames.windows.policy.clone();
                 }

@@ -31,6 +31,7 @@ impl Packet {
 }
 
 enum Reply {
+    Access(String),
     Message(Packet),
     Load(Box<PendingNavigation>),
     Navigate { address: String, replace: bool },
@@ -195,6 +196,7 @@ impl<E: ScriptEngine> NativeFn<E> for Respond {
             return Ok(cx.undefined());
         };
         let reply = match action.as_str() {
+            "access" => Reply::Access(text::<E>(cx, 1)?),
             "post" => Reply::Message(Packet {
                 sender: None,
                 recipient: None,
@@ -269,6 +271,21 @@ pub(crate) fn post<E: ScriptEngine>(
 }
 
 impl<E: ScriptEngine> Runtime<E> {
+    pub(super) fn disconnect_retired_opener(&mut self) -> Result<(), E::Error> {
+        let pages = self.remote_pages.clone();
+        for (realm, page) in pages {
+            if self.agent.borrow().frames.opener(realm).is_some() {
+                continue;
+            }
+            let mut remote = page.borrow_mut();
+            let top = remote.agent.borrow().frames.guest_realm(realm);
+            if let Some(top) = top {
+                self.connect_guest(&mut remote, realm, top, None)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn remote_window_count(&self) -> usize {
         self.remote_pages.len()
     }
@@ -376,6 +393,9 @@ impl<E: ScriptEngine> Runtime<E> {
                 };
                 match reply {
                     Reply::Load(_) => unreachable!(),
+                    Reply::Access(name) => {
+                        reports::property(&self.agent.borrow(), realm, viewer, &name);
+                    },
                     Reply::Message(packet) => {
                         work += self.deliver(
                             viewer,

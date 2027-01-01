@@ -1,7 +1,10 @@
 use super::*;
 use document_session_api::SessionExternalTextureDraw;
 
-pub(super) struct Child {
+type Shared<E> = std::rc::Rc<std::cell::RefCell<group::Group<E>>>;
+
+pub(super) struct Child<E: script_engine_api::ScriptEngine> {
+    group: Shared<E>,
     seen: (u64, u64),
     changed: bool,
     cache: std::cell::RefCell<Option<document_session_api::DocumentA11yProjection>>,
@@ -10,9 +13,10 @@ pub(super) struct Child {
     height: u32,
 }
 
-impl Child {
-    pub(super) fn new(view: genet_scripted::LiveWindow) -> Self {
+impl<E: script_engine_api::ScriptEngine> Child<E> {
+    pub(super) fn new(view: genet_scripted::LiveWindow, group: Shared<E>) -> Self {
         Self {
+            group,
             seen: view.revision(),
             view,
             changed: false,
@@ -31,7 +35,21 @@ fn click(hit: bool) -> SessionClick {
     }
 }
 
-impl DocumentSession<Scene> for Child {
+impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene> for Child<E> {
+    fn set_window_policy(&mut self, policy: genet_host_api::WindowPolicy) {
+        self.view.set_window_policy(policy);
+    }
+    fn take_opened_window(
+        &mut self,
+    ) -> Option<document_session_api::session_engine::OpenedWindow<Scene>> {
+        let (id, request, view) = self.view.take_opened_window()?;
+        Some(document_session_api::session_engine::OpenedWindow {
+            id,
+            request,
+            session: Box::new(Self::new(view, self.group.clone())),
+        })
+    }
+
     fn current_address(&self) -> Option<String> {
         Some(self.view.address())
     }
@@ -162,16 +180,16 @@ impl DocumentSession<Scene> for Child {
             &self.cache,
         )
     }
-    fn pump(&mut self, _now: f64) {
+    fn pump(&mut self, now: f64) {
+        self.group.borrow_mut().pump(now);
         let revision = self.view.revision();
         self.changed = self.seen != revision;
         self.seen = revision;
     }
     fn pending_work(&mut self) -> SessionPendingWork {
-        SessionPendingWork {
-            external: self.changed || self.seen != self.view.revision(),
-            ..Default::default()
-        }
+        let mut work = self.group.borrow_mut().pending();
+        work.external |= self.changed || self.seen != self.view.revision();
+        work
     }
     fn as_any_ref(&self) -> &dyn Any {
         self

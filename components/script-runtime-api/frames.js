@@ -19,7 +19,6 @@
   delete globals.__loadFrameDocument;
   delete globals.__loadTopDocument;
   delete globals.__finishWindowClose;
-  delete globals.__runFrameTeardown;
   delete globals.__runNavigations;
   define(globals, '__queueFrameStep', { configurable: true, value: function(name) {
     var step = steps[name];

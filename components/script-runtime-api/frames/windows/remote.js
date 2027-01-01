@@ -90,6 +90,7 @@
     var view = new Proxy(target, {
       get: function(obj, key) {
         if (key === 'then' || typeof key === 'symbol') return undefined;
+        if (route === '' && id === tree.root && tree.nodes[id]) send('access', key);
         if (key in obj) return obj[key];
         var nested = child(route, id, key);
         if (nested) return nested;
@@ -97,6 +98,7 @@
       },
       set: function(obj, key, value) {
         if (key !== 'location') return denied();
+        if (route === '' && id === tree.root && tree.nodes[id]) send('access', key);
         issue('navigate', String(value));
         return true;
       },

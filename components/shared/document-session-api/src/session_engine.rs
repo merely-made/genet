@@ -48,6 +48,11 @@ impl HttpDocumentResponse {
                 .filter(|(name, _)| {
                     name.eq_ignore_ascii_case("referrer-policy")
                         || name.eq_ignore_ascii_case("content-security-policy")
+                        || name.eq_ignore_ascii_case("cross-origin-opener-policy")
+                        || name.eq_ignore_ascii_case("cross-origin-opener-policy-report-only")
+                        || name.eq_ignore_ascii_case("cross-origin-embedder-policy")
+                        || name.eq_ignore_ascii_case("cross-origin-embedder-policy-report-only")
+                        || name.eq_ignore_ascii_case("reporting-endpoints")
                 })
                 .collect(),
         }

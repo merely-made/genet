@@ -72,10 +72,15 @@ impl OpenerPolicies {
             let header = read(&format!("cross-origin-opener-policy{suffix}"));
             let mut policy = OpenerPolicy::parse(header);
             if policy == OpenerPolicy::SameOrigin {
-                let coep = read(&format!("cross-origin-embedder-policy{suffix}"))
-                    .and_then(|value| value.split(';').next())
-                    .map(str::trim);
-                if matches!(coep, Some("require-corp" | "credentialless")) {
+                let isolates = |name| {
+                    let value = read(name)
+                        .and_then(|value| value.split(';').next())
+                        .map(str::trim);
+                    matches!(value, Some("require-corp" | "credentialless"))
+                };
+                if isolates("cross-origin-embedder-policy")
+                    || (!suffix.is_empty() && isolates("cross-origin-embedder-policy-report-only"))
+                {
                     policy = OpenerPolicy::SameOriginPlusCoep;
                 }
             }
@@ -148,6 +153,31 @@ mod tests {
         assert_eq!(trial.report_endpoint.as_deref(), Some("demo"));
         let split = trial.group_switch(&OpenerPolicies::default(), false, false);
         assert!(split.report_only && !split.enforced);
+    }
+
+    #[test]
+    fn report_only_considers_both_embedder_policies() {
+        for suffix in ["", "-report-only"] {
+            let response = OpenerPolicies::from_headers(
+                &[
+                    ("cross-origin-opener-policy".into(), "same-origin".into()),
+                    (
+                        "cross-origin-opener-policy-report-only".into(),
+                        "same-origin".into(),
+                    ),
+                    (
+                        format!("cross-origin-embedder-policy{suffix}"),
+                        "credentialless".into(),
+                    ),
+                ],
+                true,
+            );
+            assert_eq!(response.report_only, OpenerPolicy::SameOriginPlusCoep);
+            assert_eq!(
+                response.enforced == OpenerPolicy::SameOriginPlusCoep,
+                suffix.is_empty()
+            );
+        }
     }
 
     #[test]

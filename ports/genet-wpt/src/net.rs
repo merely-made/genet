@@ -49,6 +49,13 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
             .expect("worker recv join");
             rx = Some(owned);
             match job {
+                Ok(Job::Report(report)) => {
+                    tokio::spawn(async move {
+                        if let Some(request) = netfetcher::Request::from_host(&report) {
+                            let _ = netfetcher::fetch(request, &fetch_context()).await;
+                        }
+                    });
+                },
                 Ok(Job::Get(url, reply)) => {
                     tokio::spawn(async move {
                         let _ = reply.send(do_get(&url).await);
@@ -469,6 +476,7 @@ async fn run_websocket(
 }
 
 pub enum Job {
+    Report(FetchRequest),
     Get(String, std::sync::mpsc::Sender<Option<String>>),
     GetDocument(
         String,
@@ -523,6 +531,10 @@ impl NetFetchHandler {
 }
 
 impl FetchHandler for NetFetchHandler {
+    fn send_report(&self, request: FetchRequest) {
+        let _ = worker_jobs().send(Job::Report(request));
+    }
+
     fn start(&self, id: u64, request: FetchRequest) -> Option<FetchOutcome> {
         let key = next_key();
         self.keys.borrow_mut().insert(id, key);

@@ -5,7 +5,10 @@ opening, naming, closing, sharing storage at creation, links, forms, policy
 callbacks and exchanging messages across sites. The default answer is still
 `Refuse`. The web tests include failures and timeouts. A host can take a
 live child session. A sign-in form accepted text and sent the result
-back across sites on both engines.
+back across sites on both engines. Child sessions can survive the
+opener and admit a further window through their own policy. Opener
+policy reports reached an HTTPS collector. Some reports differ from the
+web tests. See D1 and What remains.
 
 About 460 files of the web platform tests open a window, and
 sign-in and payment pages depend on it. This plan gives Genet several top windows, those of one
@@ -23,6 +26,16 @@ What binds it:
   suppresses the request.
 - [Page processes](2026-12-28_page_processes_plan.md) D2 (2026-12-28), Mark's yes to changing this plan: pages of
   different sites don't share a runtime. A site is the scheme and the registrable domain.
+
+## Decisions
+
+- **D1. Access reports use HTML's wire format (Mark, 2026-12-31).**
+  Given HTML's single type for all six directions and WPT's different
+  names, Mark answered "Follow the literal HTML field names and type, and
+  record the WPT mismatch." Outcome is new. The host still knows who
+  accessed whom.
+
+  Links: area web platform · plans opened-windows P4 · summary Use HTML's field names and type for access reports.
 
 ## Design
 
@@ -69,6 +82,21 @@ are.
 | `HandOver` | The host opens the address by its own means, without an opener |
 
 Without a policy the answer is `Refuse`. The web test runner always answers `Open`.
+
+**The group outlives its first presentation.** While the first document
+session is live it drives the agents. When it leaves, the remaining
+sessions share the driver and run it once per host time. The old
+document and its tasks retire. The other windows retain their storage,
+scripts and input routes. A request from a guest carries its source
+window identity even when it uses noopener. Each presentation installs
+its own decision function. Without one the guest cannot open a tile.
+
+**Reporting follows the response.** A report-only group change separates
+virtual groups while keeping the live connection. A cross-window
+access can then generate a report on each side. The runtime checks the
+origin of every ancestor before including a frame. It resolves endpoint
+names against that response's Reporting-Endpoints dictionary. The host
+fetches the reports under the reporting origin.
 
 **Names live in the browsing context.** `window.name` reads and writes the context's name, so a frame or
 window that renames itself is found under the new name. The name goes when the window moves to another
@@ -138,16 +166,26 @@ leftovers.
    first, with the expected cross-site metadata. Reading reload then
    raised SecurityError. The test counts messages before it checks the
    sender, so a different order can skip this branch.
-3. The opener owns the site agents and pumps the child sessions. Leaving
-   the opener session retires those presentations. Independent survival,
-   moving a running page to another owner and opening a further child
-   from a remote guest need a host that owns the whole group. The
-   [page processes plan](2026-12-28_page_processes_plan.md) covers the
-   process boundary. A URL-only surface event still takes the link path.
-4. The host can receive navigation policy reports. Sending them to
-   reporting endpoints and reporting cross-window property access remain
-   open. The policy suite also contains load errors and deadlines. Its
-   receipt lists every remaining file and subtest.
+3. A guest can open its own live child. The agent hierarchy still
+   follows the opener chain. Reuniting a nested guest with an existing
+   agent further up the chain and moving a running page to a different
+   process need the [page processes plan](2026-12-28_page_processes_plan.md).
+   A URL-only surface event still takes the link path.
+4. [HTML's access reports](https://html.spec.whatwg.org/multipage/browsers.html#coop-reporting)
+   all have type `access-to-opener`. The tests expect directional names
+   such as `access-from-coop-page-to-openee`, `openeeURL` in place of
+   `openedWindowURL` and `initialPopupURL` in place of
+   `openedWindowInitialURL`. D1 keeps these differences. The engine
+   callback provides the caller realm but lacks the script position.
+   The three source location fields therefore carry null. Endpoint
+   delivery covers HTTPS string entries. Retries, persisted queues
+   and the older Report-To header are outside this implementation.
+5. The navigation tests expect the opener URL for an initial previous
+   response, an empty string across origins and a lowercase coep suffix.
+   [HTML starts with the active document](https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching).
+   The new window still shows about:blank. The report uses null across
+   origins and the policy name same-origin-plus-COEP. Unmatched reports
+   now fail four checks that the collector is empty.
 
 ## Findings
 
@@ -182,6 +220,27 @@ leftovers.
   using the same host must allocate those numbers together. Otherwise
   their first requests collide and a popup waiting for an external script
   may never run. The same applies to module loads and streamed responses.
+
+- 2026-12-31. The opened-window queue did not identify the asking
+  presentation. A policy installed for the main tile could not answer
+  for a tile of another site. A weak decision reference per window now
+  keeps the policy with the presentation through navigation.
+- 2026-12-31. `HttpDocumentResponse` stripped the two opener and
+  embedder policy pairs and Reporting-Endpoints. Keeping them allows
+  the terminal response to govern a page supplied by the host.
+- 2026-12-31. In the four files with lost passes, collecting the entire
+  engine heap at every harness turn consumed more samples on the main
+  thread than installing the script environment. A diagnostic run
+  without the extra collections finished within the usual deadline.
+  The scored runner retains the collections.
+
+- 2026-12-31. A popup can lose its opener and still run the response.
+  [HTML's navigation steps](https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching)
+  require a network error when any sandbox flag remains and the response
+  enforces an opener policy other than unsafe-none. Check inherited
+  restrictions and the response's own sandbox before running its script.
+  Genet aborts the navigation and retires a popup that must separate.
+  It does not present an error document for that popup.
 
 ## Progress
 
@@ -222,3 +281,17 @@ leftovers.
   files and the generated anchor and area metadata files hit the drive
   deadline. All four passed with a longer deadline. This leaves a timing
   regression under the ordinary limits.
+
+- 2026-12-31. Both engines kept local and cross-site document sessions
+  interactive after their opener left. A third site replied to the
+  second and also survived both earlier sessions in a separate test.
+- 2026-12-31. The policy tests delivered navigation and property reports
+  for local and separate agents. An actual group change still severs
+  the connection. Report-only separation preserves it.
+
+- 2026-12-31. A three-site sign-in passed in Turnstone on both engines.
+  The verification site replied to the sign-in page. After it closed,
+  the sign-in page could reply to the original page and close in turn.
+  Tests of a forbidden sandboxed response failed on both engines before
+  the check above and passed afterwards. Report-only and explicit
+  permission to escape the sandbox still allowed the response.

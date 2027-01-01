@@ -41,12 +41,12 @@
     return value === undefined ? winRealm : value;
   }
 
-  function permitted() {
+  function permitted(property) {
     if (win === null) return false;
     if (hooks === null || winRealm === null) return true;
     var from = accessor();
     if (from === null || from === undefined || from === winRealm) return true;
-    return hooks('sameOrigin', from, winRealm) !== false;
+    return hooks('sameOrigin', from, winRealm, typeof property === 'string' ? property : '') !== false;
   }
 
   function denied() {
@@ -246,7 +246,7 @@
   var handler = create(null);
   handler.get = function (_, property, receiver) {
     if (win === null || hidden(property)) return undefined;
-    if (!permitted()) {
+    if (!permitted(property)) {
       var desc = crossDescriptor(property);
       if ('value' in desc) return desc.value;
       if (!desc.get) return denied();
@@ -256,7 +256,7 @@
   };
   handler.set = function (_, property, value, receiver) {
     if (win === null || hidden(property)) return true;
-    if (!permitted()) {
+    if (!permitted(property)) {
       var desc = crossDescriptor(property);
       if (!desc.set) return denied();
       reflect.apply(desc.set, receiver, [value]);

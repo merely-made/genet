@@ -49,6 +49,9 @@ impl From<FetchOutcome> for DocumentAnswer {
 }
 
 pub trait FetchHandler {
+    fn send_report(&self, request: FetchRequest) {
+        let _ = self.fetch(request);
+    }
     fn start(&self, _id: u64, request: FetchRequest) -> Option<FetchOutcome> {
         Some(self.fetch(request))
     }

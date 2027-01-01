@@ -612,6 +612,16 @@ impl ResourceFetcher for ScriptResourceBridge {
 }
 
 impl FetchHandler for ScriptResourceBridge {
+    fn send_report(&self, request: FetchRequest) {
+        if !self.state.closed.load(Ordering::Acquire) {
+            let request = self.placed(&request);
+            let fetcher = Arc::clone(&self.state.fetcher);
+            self.state.queue.submit(None, move |_slot| {
+                let _ = fetcher.fetch_request(&request);
+            });
+        }
+    }
+
     fn start(&self, id: u64, request: FetchRequest) -> Option<FetchOutcome> {
         if self.state.closed.load(Ordering::Acquire) {
             return Some(FetchOutcome::network_error());

@@ -610,6 +610,7 @@ pub struct LiveryScriptedDocument<E: ScriptEngine> {
     bridge: ScriptResourceBridge,
     cssom: Box<LiveryCssom>,
     windows: windows::Presentations,
+    new_windows: std::collections::VecDeque<windows::Admission>,
     received_window_input: bool,
     child_cssoms: std::rc::Rc<
         std::cell::RefCell<std::collections::BTreeMap<script_engine_api::RealmId, LiveryCssom>>,
@@ -1028,6 +1029,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             cssom: Box::new(cssom),
             child_cssoms,
             windows: Default::default(),
+            new_windows: Default::default(),
             received_window_input: false,
             pending_fragment: None,
             capture,

@@ -594,3 +594,6 @@ engines!(separate_groups);
 
 #[path = "opened_windows/agents.rs"]
 mod agents;
+
+#[path = "opened_windows/reporting.rs"]
+mod reporting;

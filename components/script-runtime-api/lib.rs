@@ -49,7 +49,7 @@ mod form_data;
 mod form_submission;
 pub use form_submission::FormKeyModifiers;
 mod frames;
-pub use frames::windows::reports::{OpenerReport, OpenerReportBody, ReportDisposition};
+pub use frames::windows::reports::{Access as OpenerAccess, OpenerReport, OpenerReportBody, Relation as OpenerRelation, ReportDisposition};
 pub use frames::windows::{WindowAnswer, WindowPlace, WindowRequest};
 mod harness;
 mod indexeddb;
@@ -583,6 +583,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__detailsToggles",
     "__toFragment",
     "__queueFrameStep",
+    "__runFrameTeardown",
     "__windowActivation",
     "__remoteEvent",
     "__remoteWire",

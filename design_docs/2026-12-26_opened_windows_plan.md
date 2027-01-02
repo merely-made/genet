@@ -263,6 +263,27 @@ leftovers.
   caused by the runner. A page can also treat that rejection as success.
   Matching the error text cannot distinguish these from real assertions.
 
+- 2027-01-01. On served pages, `drive_wall` in
+  `ports/genet-wpt/src/harness.rs` calls `Runtime::collect_garbage`
+  before draining fetch completions on every turn. Vano's
+  `nova_vm/src/heap/heap_gc.rs` spends most of that time marking
+  reachable objects. Looking up and tracing property descriptors on
+  small element vectors stood out. Starting the sweep threads took
+  much less time. The popup dispatcher needs many turns. On the link
+  and form pages, marking itself gets more expensive as successive
+  tests open and close windows. D2 keeps the forced collections in
+  the scored run.
+- 2027-01-01. In a local copy of the generated link test, the cleanup
+  registered by `induceRequest` kept the child window and link reachable
+  after `close()`. Clearing both variables let the same-origin children
+  go. For a different origin, even on the same site, weak references
+  to the proxy, the original realm's `Object` and the link survived
+  further forced collections while `closed` was true. Reversing the
+  destinations moved the survivors with the origin. Using only the
+  opener's origin kept marking cost flat. The remaining reference across
+  origins is unidentified. Check `frames/windows.rs` and
+  `window_proxy.js` in `components/script-runtime-api` when tracing it.
+
 ## Progress
 
 - 2026-12-26: plan.

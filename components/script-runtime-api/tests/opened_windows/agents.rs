@@ -60,6 +60,12 @@ fn mirrors<E: ScriptEngine>() {
     rt.eval("other.postMessage(1, '*')").unwrap();
     rt.run_event_loop(100).unwrap();
     check(&mut rt, "inner===other.newName");
+    rt.eval("var nested = inner.nested; other.close()").unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(
+        &mut rt,
+        "other.closed && inner.closed && nested.closed && inner.length === 0 && nested.top === null",
+    );
 }
 engines!(mirrors);
 

@@ -739,6 +739,7 @@ fn run_pending_teardown<E: ScriptEngine>(
                 let _ = invoke::<E>(cx, cancel, &[id]);
             }
             crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
+            windows::remote::retire::<E>(cx, agent, *realm);
             {
                 let mut a = agent.borrow_mut();
                 crate::modules::abandon(&mut a, *realm);
@@ -753,7 +754,6 @@ fn run_pending_teardown<E: ScriptEngine>(
             if let Some(context) = *context {
                 let mut a = agent.borrow_mut();
                 a.frames.pending_top_load.remove(realm);
-                a.frames.routes.retire(*realm);
                 if let Some(id) = a.frames.retire_window(context) {
                     a.page_storage.areas().close_window(id);
                 }
@@ -2115,11 +2115,11 @@ fn release_navigation_realms<E: ScriptEngine>(
             }
         }
         crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
+        windows::remote::retire::<E>(cx, agent, *realm);
         let context = {
             let mut a = agent.borrow_mut();
             crate::modules::abandon(&mut a, *realm);
             let context = a.frames.contexts.remove(realm);
-            a.frames.routes.retire(*realm);
             a.frames.detached_documents.insert(*realm);
             a.frames.records.remove(realm);
             a.frames.ancestor_origins.remove(realm);

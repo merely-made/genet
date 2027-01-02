@@ -1,6 +1,6 @@
 # Windows that pages open
 
-**Status (2027-01-01).** Partial. Both engines passed the focused tests for
+**Status (2027-01-02).** Partial. Both engines passed the focused tests for
 opening, naming, closing, sharing storage at creation, links, forms, policy
 callbacks and exchanging messages across sites. The default answer is still
 `Refuse`. The web tests include failures and timeouts. A host can take a
@@ -201,6 +201,11 @@ leftovers.
    origins and the policy name same-origin-plus-COEP. Unmatched reports
    now fail four checks that the collector is empty.
 
+6. The popup, link, area and form files can still hit the drive
+   deadline. The generated link test keeps the window and link in its
+   cleanup closure. Releasing the engine's handles allows collection
+   once the page releases its own references.
+
 ## Findings
 
 - 2026-12-26: `window.name` of a frame lives in the script only. It ignores the `name` attribute, and
@@ -280,9 +285,19 @@ leftovers.
   to the proxy, the original realm's `Object` and the link survived
   further forced collections while `closed` was true. Reversing the
   destinations moved the survivors with the origin. Using only the
-  opener's origin kept marking cost flat. The remaining reference across
-  origins is unidentified. Check `frames/windows.rs` and
-  `window_proxy.js` in `components/script-runtime-api` when tracing it.
+  opener's origin kept marking cost flat.
+- 2027-01-02. Vano's `Global::take` releases a heap root. Removing the
+  realm from the registry left its DOM wrapper handles registered with
+  the collector. In `components/script-engine-nova/lib.rs`,
+  `RealmRegistry::discard` now releases both the strong roots and the
+  handles to weak references. Wrappers transferred to a surviving
+  document have already moved to its tables.
+- 2027-01-02. On both engines even a denied property read can look for
+  a named child and save the remote window in the viewer's frame tree.
+  Removing the route in Rust left that JavaScript tree reachable.
+  `components/script-runtime-api/frames/windows/remote.rs` now tells
+  each viewer to retire the tree in `remote.js`. Held views of its
+  descendants see an empty tree and report that they are closed.
 
 ## Progress
 
@@ -343,3 +358,8 @@ leftovers.
   and failure when a fetch rejection triggered further assertions.
   The file still timed out. The form submission file can reach the
   deadline before a header lookup finishes.
+
+- 2027-01-02. Both engines released closed cross-origin windows after
+  the opener dropped its references. The served link diagnostic also
+  released the initial realm's `Object` and the link in either order
+  of destinations. The scored runs kept D2's deadlines and collections.

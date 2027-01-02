@@ -127,6 +127,12 @@ impl<E: ScriptEngine> Runtime<E> {
                 return Ok(());
             }
             let encoded = copy.encode();
+            local
+                .routes
+                .viewers
+                .entry(realm)
+                .or_default()
+                .insert(copy.viewer);
             trees.insert(realm, copy);
             encoded
         };
@@ -208,7 +214,7 @@ impl<E: ScriptEngine> Runtime<E> {
     pub(super) fn deliver(
         &mut self,
         root: RealmId,
-        route: &str,
+        route: Option<RealmId>,
         source: &FrameState,
         sender: RealmId,
         packet: Packet,
@@ -225,15 +231,26 @@ impl<E: ScriptEngine> Runtime<E> {
         if source.origin(from) != packet.origin {
             return Ok(0);
         }
+        let key = route.map(|id| id.to_string()).unwrap_or_default();
         if from == sender && to == root {
-            self.guest_event(to, &["message", route, &packet.origin, &packet.data])?;
+            self.guest_event(to, &["message", &key, &packet.origin, &packet.data])?;
         } else {
+            if let Some(owner) = route {
+                self.agent
+                    .borrow_mut()
+                    .frames
+                    .routes
+                    .viewers
+                    .entry(owner)
+                    .or_default()
+                    .insert(to);
+            }
             let snapshot = source.snapshot(to, sender);
             self.guest_event(
                 to,
                 &[
                     "frameMessage",
-                    route,
+                    &key,
                     &packet.origin,
                     &packet.data,
                     &source.frame_key(from).to_string(),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::Runtime;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 mod sites;
 pub(crate) mod tree;
 use sites::{Guest, Mount};
@@ -48,6 +48,7 @@ pub(crate) struct Routes {
     pub(crate) guest: bool,
 
     remote_trees: BTreeMap<RealmId, tree::Tree>,
+    viewers: BTreeMap<RealmId, BTreeSet<RealmId>>,
 }
 
 impl FrameState {
@@ -92,10 +93,37 @@ impl Routes {
         self.to_page.insert(realm, VecDeque::new());
     }
 
-    pub(crate) fn retire(&mut self, realm: RealmId) {
+    fn retire(&mut self, realm: RealmId) -> BTreeSet<RealmId> {
         self.pending.remove(&realm);
         self.to_page.remove(&realm);
         self.remote_trees.remove(&realm);
+        for viewers in self.viewers.values_mut() {
+            viewers.remove(&realm);
+        }
+        self.viewers.remove(&realm).unwrap_or_default()
+    }
+}
+
+pub(crate) fn retire<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    agent: &Rc<RefCell<crate::AgentState>>,
+    realm: RealmId,
+) {
+    let viewers = agent.borrow_mut().frames.routes.retire(realm);
+    for viewer in viewers {
+        let hook = agent
+            .borrow()
+            .task_hooks
+            .get(&(viewer, "__remoteEvent"))
+            .cloned();
+        let Some(hook) = hook.as_ref().and_then(|v| v.downcast_ref::<E::Value>()) else {
+            continue;
+        };
+        let event = cx.make_string("retire");
+        let key = cx.make_string(&realm.to_string());
+        if let (Ok(event), Ok(key)) = (event, key) {
+            let _ = invoke::<E>(cx, hook, &[event, key]);
+        }
     }
 }
 
@@ -347,7 +375,7 @@ impl<E: ScriptEngine> Runtime<E> {
             while let Some(message) = inbox.pop_front() {
                 if let Some(viewer) = opener {
                     work +=
-                        remote.deliver(top, "", &self.agent.borrow().frames, viewer, message)?;
+                        remote.deliver(top, None, &self.agent.borrow().frames, viewer, message)?;
                 }
             }
             let fired = if driven.insert(Rc::as_ptr(&handle)) {
@@ -399,7 +427,7 @@ impl<E: ScriptEngine> Runtime<E> {
                     Reply::Message(packet) => {
                         work += self.deliver(
                             viewer,
-                            &realm.to_string(),
+                            Some(realm),
                             &remote.agent.borrow().frames,
                             top,
                             packet,

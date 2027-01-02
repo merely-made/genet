@@ -33,6 +33,14 @@
     tree.nodes = nodes;
     tree.root = rows.length ? rows[0][0] : null;
   }
+  function retire(route) {
+    var tree = trees[route];
+    if (!tree) return;
+    tree.nodes = create(null);
+    tree.views = create(null);
+    delete tree.window;
+    delete trees[route];
+  }
   function at(route, id) {
     var tree = trees[route];
     if (id === tree.root) return tree.window;
@@ -119,8 +127,9 @@
   define(globals, '__remoteEvent', { configurable: true, value: function(kind, key, origin, data) {
     if (kind === 'mount') { send('mount'); return; }
     if (kind === 'navigate') { navigateOpener(key, origin, data); return; }
+    if (kind === 'retire') { retire(key); return; }
     if (kind === 'disconnect') {
-      update('', '[]');
+      retire('');
       openerView = null;
       return;
     }

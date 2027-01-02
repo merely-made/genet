@@ -219,6 +219,29 @@ mod native {
         modules: modules::ModuleTable,
     }
 
+    impl RealmRegistry {
+        fn discard(&self, agent: &Agent, realm: RealmId) -> Result<(), RealmError> {
+            let root = self
+                .realms
+                .borrow_mut()
+                .remove(&realm)
+                .ok_or(RealmError::NoSuchRealm(realm))?;
+            let host = root.take(agent).host_defined(agent);
+            if let Some(slot) = host
+                .as_ref()
+                .and_then(|host| host.downcast_ref::<NovaHostSlot>())
+            {
+                for table in [&slot.roots, &slot.reflectors] {
+                    for (_, handle) in table.borrow_mut().drain() {
+                        handle.take(agent);
+                    }
+                }
+            }
+            self.modules.release_realm(agent, realm);
+            Ok(())
+        }
+    }
+
     #[derive(Default)]
     struct AgentPromises {
         pending: RefCell<HashMap<u64, Global<Value<'static>>>>,
@@ -1898,9 +1921,7 @@ mod native {
                 cx.gc.reborrow(),
             );
             if result.is_err() {
-                if let Some(root) = registry.realms.borrow_mut().remove(&id) {
-                    root.take(cx.agent);
-                }
+                let _ = registry.discard(cx.agent, id);
             }
             result.map(|()| id)
         }
@@ -2033,15 +2054,7 @@ mod native {
             let slot = hd
                 .downcast_ref::<NovaHostSlot>()
                 .ok_or(RealmError::Refused("realm carries no host slot"))?;
-            let root = slot
-                .registry
-                .realms
-                .borrow_mut()
-                .remove(&realm)
-                .ok_or(RealmError::NoSuchRealm(realm))?;
-            root.take(cx.agent);
-            slot.registry.modules.release_realm(cx.agent, realm);
-            Ok(())
+            slot.registry.discard(cx.agent, realm)
         }
 
         fn call_from_call(
@@ -2318,18 +2331,9 @@ mod native {
             if realm == MAIN_REALM {
                 return Err(RealmError::Refused("the main realm cannot be discarded"));
             }
-            let root = self
-                .registry
-                .realms
-                .borrow_mut()
-                .remove(&realm)
-                .ok_or(RealmError::NoSuchRealm(realm))?;
-            let registry = self.registry.clone();
             self.agent.run_in_realm(&self.realm, |agent, _gc| {
-                root.take(agent);
-                registry.modules.release_realm(agent, realm);
-            });
-            Ok(())
+                self.registry.discard(agent, realm)
+            })
         }
 
         fn eval_in_realm(
